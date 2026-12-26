@@ -1,4 +1,4 @@
-import { convertTime, hasMicros, localTime, timestampAt, timestampUnit, timeUnits, zonedTime, type TimeUnit } from './time'
+import { convertTime, hasMicros, localTime, repeatedTime, timestampAt, timestampUnit, timeUnits, zonedTime, type TimeUnit } from './time'
 import type { Draft } from './catalog'
 import { useEffect, useId, useMemo, useState } from 'react'
 import {
@@ -343,13 +343,30 @@ function ZoneResult({ utc, unit, copy }: CopyProps & { utc: string; unit: TimeUn
   )
 }
 
-// The unit selector converts the instant. This shortcut instead keeps the
-// literal input and changes its interpretation, only after an explicit click.
-export function TimeCorrection({ text, mode, apply }: {
+function RepeatedTime({ pair, apply }: {
+  pair: NonNullable<ReturnType<typeof repeatedTime>>
+  apply: (value: string) => void
+}) {
+  return (
+    <div className="time-correction" role="status">
+      <span>本地时间重复，当前按 UTC{pair.current} 解析</span>
+      <button type="button" onClick={() => apply(pair.alternate)}>改用 UTC{pair.other}</button>
+    </div>
+  )
+}
+
+// The unit selector converts the instant. These shortcuts reinterpret an
+// input only after the user explicitly chooses a unit or offset.
+export function TimeCorrection({ text, mode, apply, applyDate }: {
   text: string
   mode: number
   apply: (unit: typeof timeUnits[number]) => void
+  applyDate?: (value: string) => void
 }) {
+  if (applyDate && timeUnits.some(unit => mode === unit.dateMode)) {
+    const pair = repeatedTime(text)
+    return pair ? <RepeatedTime pair={pair} apply={applyDate} /> : null
+  }
   const guess = timestampUnit(text)
   if (!guess || mode === guess.stampMode || !timeUnits.some(unit => mode === unit.stampMode)) return null
   return (
@@ -371,7 +388,12 @@ function Time({ copy, draft }: CopyProps & { draft: Draft }) {
   const [values, setValues] = useState(() => draft.input
     ? convertTime(draft.input.trim(), initial.dateMode === draft.mode, unit)
     : convertTime(timestampAt(new Date().toISOString(), unit), false, unit))
-  const explicit = values.utc && /(?:Z|[+-]\d\d:?\d\d)$/i.test(values.local.trim())
+  const pair = values.utc ? repeatedTime(values.local) : undefined
+  const explicit = values.utc && !pair && /(?:Z|[+-]\d\d:?\d\d)$/i.test(values.local.trim())
+  function editDate(text: string) {
+    setEditing('date')
+    setValues(convertTime(text, true, unit))
+  }
   function displayAs(next: TimeUnit) {
     // Only change how the timestamp is displayed. Never reparse the rounded
     // seconds or replace the date string the user pasted.
@@ -439,13 +461,11 @@ function Time({ copy, draft }: CopyProps & { draft: Draft }) {
                 id={localId}
                 value={values.local}
                 placeholder="YYYY-MM-DD HH:mm:ss，支持 Z 或 +08:00"
-                onChange={(event) => {
-                  setEditing('date')
-                  setValues(convertTime(event.target.value, true, unit))
-                }}
+                onChange={(event) => editDate(event.target.value)}
               />
               <CopyButton value={values.local} copy={copy} title="复制日期时间" />
             </div>
+            {pair && <RepeatedTime pair={pair} apply={editDate} />}
             {editing === 'date' && unit !== 'us' && hasMicros(values.utc) && (
               <div className="time-correction" role="status">
                 <span>日期包含微秒</span>

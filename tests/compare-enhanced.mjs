@@ -8,6 +8,7 @@ const browser = await chromium.launch(
 )
 try {
   const page = await browser.newPage()
+  await page.context().setOffline(true)
   page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -233,6 +234,81 @@ try {
   await current.getByText('"target"').waitFor()
   await search.fill('$[?(@.id==alert(1))].v')
   await page.getByText(/请输入有效的 JSONPath/).waitFor()
+
+  // Read two encoded payloads at once. The left log omitted outer quotes,
+  // the right file retained them. Detection must never rewrite either input.
+  const initial = await input.inputValue()
+  const before = '{\r\n  "order": {"id":9007199254740993,"status":"paid"}\r\n}'
+  const after = before.replace('paid', 'shipped')
+  const bare = JSON.stringify(before).slice(1, -1)
+  const quoted = JSON.stringify(after)
+  const first = label('原始 JSON')
+  const second = label('对比 JSON')
+  const firstOption = label('原始 JSON 还原后对比')
+  const secondOption = label('对比 JSON 还原后对比')
+  await input.evaluate((el, texts) => {
+    const dataTransfer = new DataTransfer()
+    texts.forEach((value, i) => dataTransfer.items.add(new File([value], i + '.json')))
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  }, [bare, quoted])
+  await button('直接对比').click()
+  await button('修改 1').waitFor()
+  assert.ok(await firstOption.isChecked())
+  assert.ok(await secondOption.isChecked())
+  assert.deepEqual((await exportRows()).changes, [
+    { path: '$.order.status', kind: '修改', before: '"paid"', after: '"shipped"' },
+  ])
+  await locate('原文', '$.order.status', '"paid"')
+  await locate('对比', '$.order.status', '"shipped"')
+  await button('退出定位').click()
+  assert.equal(await first.inputValue(), bare)
+  assert.equal(await second.inputValue(), quoted)
+  await secondOption.uncheck()
+  assert.ok(await firstOption.isChecked())
+  await firstOption.uncheck()
+  const raw = await exportRows()
+  assert.equal(raw.changes[0].path, '$')
+  assert.equal(raw.changes[0].after, quoted)
+  await button('交换两份 JSON').click()
+  await firstOption.check()
+  await secondOption.check()
+  await second.fill(before)
+  assert.equal(await secondOption.count(), 0)
+  await button('开始对比').click()
+  await locate('原文', '$.order.status', '"shipped"')
+  await button('退出定位').click()
+  await compare('{"nested":"{\\"a\\":1}"}', '"hello"')
+  await button('修改 1').waitFor()
+  assert.equal(await page.locator('.diff-decode').count(), 0)
+  await compare('{"id":1}', '"{\\"id\\":}"')
+  await button('修改 1').waitFor()
+  assert.equal(await secondOption.count(), 0)
+  await page.keyboard.press('Escape')
+  await button('放弃修改').click()
+  assert.equal(await input.inputValue(), initial)
+
+  // A direct comparison waits for background detection, keeping numeric
+  // literals outside JS's safe integer range exact on both sides.
+  await button('返回工作区').click()
+  const file = (name, text) => ({ name, mimeType: 'application/json', buffer: Buffer.from(text) })
+  const large = '{"padding":"' + 'x'.repeat(263000) + '","id":9007199254740993}'
+  const pair = async (a, b) => {
+    await label('在工作区打开文件').setInputFiles([file('a.json', a), file('b.json', b)])
+    await button('直接对比').click()
+    await button('修改 1').waitFor()
+  }
+  await pair(large, JSON.stringify(large.replace(big, '9007199254740992')))
+  assert.equal(await firstOption.count(), 0)
+  assert.ok(await secondOption.isChecked())
+  assert.equal((await exportRows()).changes[0].before, big)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await button('设置').click()
+  await button('关闭识别').click()
+  await page.keyboard.press('Escape')
+  await pair(JSON.stringify(before), quoted)
+  assert.equal(await page.locator('.diff-decode').count(), 0)
+  assert.equal((await exportRows()).changes[0].path, '$')
   assert.deepEqual(errors, [])
   console.log('JSON 对比规则、精确数字、相同行、重复项和分页导出测试通过')
 } finally {

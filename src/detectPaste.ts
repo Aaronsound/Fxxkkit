@@ -1,5 +1,5 @@
 import { convertTime, hasMicros, timestampUnit } from './time'
-import { unescapeHtml, unescapeJson } from './extraActions'
+import { unescapeHtml, unescapeJson, urlQuery } from './extraActions'
 import { base64, detectStructuredFormat, readCsv } from './transforms'
 
 // Match the UTF-8 decoder, including URL-safe and line-wrapped Base64. Checking the
@@ -24,6 +24,18 @@ export function looksLikeEscapedJson(text: string) {
   return /^\s*"/.test(text) || (/^\s*[{\[]/.test(text) && text.includes('\\"'))
 }
 
+// Decode exactly one layer. Keep the original tokens (including large numbers)
+// and never unwrap strings embedded inside an already valid document.
+export function restoredJson(text: string) {
+  if (looksLikeEscapedJson(text)) {
+    try {
+      const decoded = unescapeJson(text)
+      if (decoded !== text && /^\s*[{\[]/.test(decoded) && detectStructuredFormat(decoded) === 'json') return decoded
+    } catch { /* Still editing, or not an encoded document. */ }
+  }
+  return ''
+}
+
 export function detectPaste(text: string) {
   const source = text.trim()
   if (!source) return
@@ -31,14 +43,7 @@ export function detectPaste(text: string) {
   if (/^[{\[<"]/.test(source)) {
     const outer = detectStructuredFormat(text)
     if (outer) return outer
-    // Decode one layer only. A valid outer document always wins, including
-    // documents containing embedded JSON strings and escaped field values.
-    if (looksLikeEscapedJson(source)) {
-      try {
-        const decoded = unescapeJson(source)
-        if (/^\s*[{\[]/.test(decoded) && detectStructuredFormat(decoded) === 'json') return 'escapedJson'
-      } catch { /* Incomplete pasted text is not enough to pick an operation. */ }
-    }
+    if (restoredJson(source)) return 'escapedJson'
     if (!source.startsWith('"')) return
   }
   if (/^#{1,6}[ \t]+\S/.test(source) || /^(```|~~~)[^\r\n]*\r?\n[\s\S]*\n\1$/.test(source)) {
@@ -60,12 +65,21 @@ export function detectPaste(text: string) {
       if (keys.length > 1 && rows.length && keys.some((key) => /\p{L}/u.test(key))) return 'csv'
       return
     }
+    // A leading '?' disambiguates a single parameter from an assignment or
+    // padded Base64. Inspect delimiters before decoding any escaped values.
+    if (source.startsWith('?')) {
+      const query = urlQuery(source)
+      if (!/^[^\s?&=]+=[^\s&]*(?:&[^\s?&=]+(?:=[^\s&]*)?)*&?$/.test(query)) return
+      if (query.includes('%')) decodeURIComponent(query)
+      if (query.includes('&') && unescapeHtml(query) !== query) return 'htmlEntities'
+      return 'query'
+    }
     if (source.includes('%') && !/\s/.test(source)) {
       if (decodeURIComponent(source) !== source) return 'encodedUrl'
     }
     if (source.includes('&') && unescapeHtml(source) !== source) return 'htmlEntities'
     if (/^https?:\/\/\S+$/i.test(source) && new URL(source).hostname) return 'url'
-    if (/^\??[^\s?&#=]+=[^\s&#]*(?:&[^\s?&#=]+=[^\s&#]*)+$/.test(source)) return 'query'
+    if (/^[^\s?&#=]+=[^\s&#]*(?:&[^\s?&#=]+=[^\s&#]*)+(?:#\S*)?$/.test(source)) return 'query'
     if (/\\u[\da-fA-F]{4}/.test(source) && !/\\u(?![\da-fA-F]{4})/.test(source)) return 'unicode'
     if (isBase64Text(source)) return 'base64'
   } catch {

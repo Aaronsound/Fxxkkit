@@ -2,6 +2,16 @@ export function firstLineEnd(input: string) {
   return /\r\n?|\n/.exec(input)?.[0] ?? '\n'
 }
 
+// Both textarea and CodeMirror count a CRLF pair as one character.
+export function fileOffset(value: string, offset: number) {
+  let at = value.indexOf('\r\n')
+  while (at >= 0 && at < offset) {
+    offset++
+    at = value.indexOf('\r\n', at + 2)
+  }
+  return offset
+}
+
 // The last terminator belongs to the document. It is not a blank record
 // to move, number or deduplicate. Interior blank lines are real records.
 export function lines(input: string) {

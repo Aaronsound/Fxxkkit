@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { sample, tools, type Draft, type ToolId } from './catalog'
+import type { TreeView } from './Tree'
 
 export type TabKey = `tab-${number}`
 type Destination = TabKey | 'all' | 'opened'
 type EditorSettings = { indent: string; wrap: boolean }
-export type ToolTab = EditorSettings & {
+export type ToolTab = EditorSettings & TreeView & {
   key: TabKey
   id: ToolId
   number: number
@@ -48,7 +49,7 @@ export function useTabs(defaults: EditorSettings) {
       // Reuse the sidebar position, never the previous editor or its pending saves.
       // If the tab changed while the file was being read, open a separate one.
       if (placeholder && state.current === placeholder.key && state.tabs.includes(placeholder)) {
-        const next = { ...placeholder, key, draft: { ...placeholder.draft, ...initial } }
+        const next = { ...placeholder, key, treeFolds: undefined, draft: { ...placeholder.draft, ...initial } }
         return {
           tabs: state.tabs.map((tab) => tab === placeholder ? next : tab),
           current: key,
@@ -75,6 +76,8 @@ export function useTabs(defaults: EditorSettings) {
         temporary,
         indent: original?.indent ?? defaults.indent,
         wrap: original?.wrap ?? defaults.wrap,
+        tree: original?.tree,
+        treeFolds: original?.treeFolds,
       }
       return { tabs: [...state.tabs, tab], current: key, nextKey: state.nextKey + 1 }
     })
@@ -112,7 +115,7 @@ export function useTabs(defaults: EditorSettings) {
 
   function update(
     key: TabKey,
-    change: Partial<EditorSettings & { name: string; renamed: boolean; draft: Partial<Draft> }>,
+    change: Partial<EditorSettings & TreeView & { name: string; renamed: boolean; draft: Partial<Draft> }>,
   ) {
     setSession((state) => ({
       ...state,

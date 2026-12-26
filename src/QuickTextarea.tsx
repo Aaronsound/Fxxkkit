@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, type ComponentPropsWithoutRef, type RefObject } from 'react'
 import { localOffset, measureRow, type Jump } from './errorLocation'
+import { usePageTextarea } from './TextPages'
 
 type Props = ComponentPropsWithoutRef<'textarea'> & {
   area: RefObject<HTMLTextAreaElement | null>
@@ -10,6 +11,7 @@ type Props = ComponentPropsWithoutRef<'textarea'> & {
 }
 
 export default function QuickTextarea({ area, value, start, errorAt, jump, ...props }: Props) {
+  usePageTextarea(area)
   const offset = useMemo(() => localOffset(value, start, errorAt), [value, start, errorAt])
   useLayoutEffect(() => {
     const el = area.current

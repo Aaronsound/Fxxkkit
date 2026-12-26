@@ -1,6 +1,6 @@
 import { largeJson, largeXml } from './largeTransforms'
 import { sortJson } from './sortJson'
-import { runJsonSteps } from './jsonChain'
+import { jsonModes, runJsonSteps } from './jsonChain'
 import type { Draft, ToolId } from './catalog'
 import { base64, csv, formatJson, unicode } from './transforms'
 import { changeLines } from './textLines'
@@ -37,6 +37,9 @@ export async function convert(id: ToolId, draft: Draft, indent: string): Promise
       // loses the distinction between a character reference and indentation.
       return largeXml(input, mode ? '' : indent)
     case 'json':
+      // Older saved drafts can have a selected operation but no recipe.
+      if (jsonModes[mode] === '转义' || jsonModes[mode] === '还原')
+        return runJsonSteps(input, [jsonModes[mode]], indent)
       try {
         return mode === 2 ? sortJson(input, indent) : formatJson(input, mode ? '' : indent)
       } catch (error) {

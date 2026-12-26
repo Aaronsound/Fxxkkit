@@ -44,12 +44,14 @@ try {
     if (quick) {
       await open('origin.md', '# 原文')
       await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 原文')
+      await input.fill('# 原文修改')
     } else {
       await button('返回工作区').click()
       await page.locator('.open-card b').getByText('Markdown 编辑', { exact: true }).click()
     }
     await input.press('ControlOrMeta+s')
     assert.equal((await writes()).length, 1)
+    if (quick) assert.deepEqual((await writes())[0], ['origin.md', '# 原文修改', null])
     await open('demo.md', '# 示例')
     if (quick) await page.getByRole('dialog').getByRole('button', { name: '打开文件' }).click()
     await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 示例')

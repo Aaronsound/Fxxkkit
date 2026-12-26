@@ -16,11 +16,42 @@ export function timestampUnit(raw: string) {
   return timeUnits.find(unit => unit.digits === text.length)
 }
 
-export function localTime(date: Date, precision: TimeUnit | boolean, micros = '') {
-  const unit = unitOf(precision)
+function offsetText(minutes: number) {
+  const absolute = Math.abs(minutes)
+  return (minutes < 0 ? '-' : '+') + String(Math.floor(absolute / 60)).padStart(2, '0') +
+    ':' + String(absolute % 60).padStart(2, '0')
+}
+
+function offsetMinutes(text: string) {
+  const match = /^([+-])(\d\d):([0-5]\d)$/.exec(text)
+  if (!match || Number(match[2]) > 23) return NaN
+  return (Number(match[2]) * 60 + Number(match[3])) * (match[1] === '+' ? 1 : -1)
+}
+
+// During a backward clock change, two instants can share the same wall
+// time. Probe the offsets on either side, then verify the other instant
+// really uses that offset. The jump can be half an hour, not just one.
+function overlap(ms: number, current: number, offsetAt: (instant: number) => number) {
+  for (const day of [-86400000, 86400000]) {
+    const other = offsetAt(ms + day)
+    if (other === current || !Number.isFinite(other)) continue
+    if (offsetAt(ms + (current - other) * 60000) === other)
+      return { current: offsetText(current), other: offsetText(other) }
+  }
+}
+
+function localOverlap(date: Date) {
+  return overlap(date.getTime(), -date.getTimezoneOffset(), ms => -new Date(ms).getTimezoneOffset())
+}
+
+function localClock(date: Date, unit: TimeUnit, micros = '') {
   const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
   const time = d.toISOString().slice(0, unit === 's' ? 19 : 23).replace('T', ' ')
   return time + (unit === 'us' ? micros || '000' : '')
+}
+
+export function localTime(date: Date, precision: TimeUnit | boolean, micros = '') {
+  return localClock(date, unitOf(precision), micros) + (localOverlap(date)?.current ?? '')
 }
 
 // Keep offset-free values in the machine's local time. Validate the wall
@@ -34,8 +65,23 @@ function parseDate(text: string) {
   const check = new Date(clock + 'Z')
   if (!(check.getUTCFullYear() >= 1) || check.toISOString() !== clock + 'Z') return
   const date = new Date(clock + zone.toUpperCase())
-  if (!zone && localTime(date, 'ms') !== clock.replace('T', ' ')) return
-  return { date, micros: fraction.length > 3 ? fraction.slice(3).padEnd(3, '0') : '' }
+  if (!zone && localClock(date, 'ms') !== clock.replace('T', ' ')) return
+  return { date, micros: fraction.length > 3 ? fraction.slice(3).padEnd(3, '0') : '', zone }
+}
+
+// Leave typed dates intact until a user explicitly switches occurrences.
+// A date with a foreign offset is already unambiguous and should not be
+// offered a switch based on a different local wall time.
+export function repeatedTime(raw: string) {
+  const parsed = parseDate(raw.trim())
+  if (!parsed || !Number.isFinite(parsed.date.getTime())) return
+  const pair = localOverlap(parsed.date)
+  if (!pair) return
+  const zone = parsed.zone.toUpperCase().replace('Z', '+00:00')
+  if (zone && zone.replace(':', '') !== pair.current.replace(':', '')) return
+  const end = raw.trimEnd().length
+  const clock = raw.slice(0, end - parsed.zone.length)
+  return { ...pair, alternate: clock + pair.other + raw.slice(end) }
 }
 
 // Date stores whole milliseconds. Keep the 0–999 µs remainder separately,
@@ -101,23 +147,28 @@ export function zonedTime(utc: string, zone: string, offset: string, precision: 
   const fraction = unit !== 's' || micros || date.getUTCMilliseconds()
     ? date.toISOString().slice(19, 23) + (micros || (unit === 'us' ? '000' : '')) : ''
   if (zone === 'custom') {
-    const match = /^([+-])(\d\d):([0-5]\d)$/.exec(offset.trim())
-    if (!match || Number(match[2]) > 23)
+    const minutes = offsetMinutes(offset.trim())
+    if (!Number.isFinite(minutes))
       return { ...blank, error: '请输入 UTC 偏移，例如 +05:30 或 -04:00' }
-    const minutes = (Number(match[2]) * 60 + Number(match[3])) * (match[1] === '+' ? 1 : -1)
     const clock = new Date(date.getTime() + minutes * 60000)
     if (clock.getUTCFullYear() < 1 || clock.getUTCFullYear() > 9999)
       return { ...blank, error: '换算后的年份超出范围' }
     return { ...blank, value: clock.toISOString().slice(0, 19).replace('T', ' ') + fraction }
   }
-  const parts = new Intl.DateTimeFormat('en-GB', {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone === 'local' ? undefined : zone, timeZoneName: 'longOffset',
     year: 'numeric', month: '2-digit', day: '2-digit', era: 'short',
     hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).formatToParts(date)
+  })
+  const parts = formatter.formatToParts(date)
   const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
   if (p.era === 'BC' || p.year.length > 4) return { ...blank, error: '换算后的年份超出范围' }
   const value = p.year.padStart(4, '0') + '-' + p.month + '-' + p.day + ' ' +
     p.hour + ':' + p.minute + ':' + p.second + fraction
-  return { value, offset: p.timeZoneName.replace('GMT', 'UTC'), error: '' }
+  // Include the offset in the copyable date too, but only for repeated times.
+  const minutes = (name: string) => name === 'GMT' ? 0 : offsetMinutes(name.replace(/^GMT/, ''))
+  const current = minutes(p.timeZoneName)
+  const pair = Number.isFinite(current) && overlap(date.getTime(), current, ms =>
+    minutes(formatter.formatToParts(ms).find(part => part.type === 'timeZoneName')!.value))
+  return { value: value + (pair ? pair.current : ''), offset: p.timeZoneName.replace('GMT', 'UTC'), error: '' }
 }

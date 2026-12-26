@@ -29,7 +29,8 @@ async function fileDraft(file: File, detect: boolean, signal: AbortSignal): Prom
   const input = await readTextFile(file, signal)
   signal.throwIfAborted()
   const action = await fileAction(file.name, input, detect, signal) ?? textSummary
-  return { filename: file.name, openedFilename: file.name, input, label: action.label, jsonSteps: action.jsonSteps }
+  return { filename: file.name, openedFilename: file.name, input, label: action.label,
+    jsonSteps: action.jsonSteps, saved: action.id === 'md' ? true : undefined }
 }
 
 export function useQuickFiles(

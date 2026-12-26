@@ -384,3 +384,15 @@
     padding: 14px;
   }
 }
+/* Keep the offset visible beside microsecond dates in narrow previews. */
+@media (max-width: 455px) {
+  .gen-time .gen-input,
+  .gen-zone-value {
+    gap: 5px;
+    padding-inline: 8px 5px;
+  }
+  .gen-time .gen-input input,
+  .gen-zone-value output {
+    font-size: 12px;
+  }
+}

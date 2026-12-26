@@ -22,6 +22,12 @@
 .diff-label .diff-source {
   padding: 2px;
 }
+.diff-inputs:not([data-locating=true]) {
+  align-items: end;
+}
+.diff-inputs:not([data-locating=true]) .diff-label {
+  flex-wrap: wrap;
+}
 .diff-source button {
   font-size: 12px;
   padding-inline: 9px;
@@ -33,12 +39,25 @@
   font-size: 13px;
   color: var(--icon);
 }
-.diff-label input {
+.diff-label input[type=file] {
   position: absolute;
   inset: 0;
   opacity: 0;
   width: 100%;
   cursor: pointer;
+}
+.diff-label .diff-decode {
+  margin-left: auto;
+  gap: 5px;
+  font-size: 12px;
+}
+.diff-decode input {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.diff-decode:has(:checked) {
+  color: var(--accent);
 }
 .diff-label label:hover, .diff-label label:focus-within {
   color: var(--accent);

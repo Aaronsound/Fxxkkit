@@ -24,8 +24,8 @@ try {
     await button('选择操作').click()
     await page.getByRole('option', { name, exact: true }).click()
   }
-  const paste = async (area, text) => {
-    await area.press('ControlOrMeta+a')
+  const paste = async (area, text, whole = true) => {
+    if (whole) await area.press('ControlOrMeta+a')
     await area.evaluate((el, value) => {
       const clipboardData = new DataTransfer()
       clipboardData.setData('text/plain', value)
@@ -40,6 +40,32 @@ try {
   }
 
   const raw = 'A\r\nB'
+  const mixed = 'A\r\nB\nC\rD'
+  const fragment = 'E\nF\r\nG'
+  const end = async area => {
+    await area.press('ControlOrMeta+a')
+    await area.press('ArrowRight')
+  }
+  const checkMixed = async (area, getText) => {
+    await paste(area, mixed)
+    await end(area)
+    await area.press('x')
+    assert.equal(await getText(), mixed + 'x')
+    await paste(area, fragment, false)
+    assert.equal(await getText(), mixed + 'x' + fragment)
+    await area.press('ControlOrMeta+z')
+    assert.equal(await getText(), mixed + 'x')
+    await area.press('ControlOrMeta+Shift+z')
+    assert.equal(await getText(), mixed + 'x' + fragment)
+    // Deleting the lone CR must restore exactly that CR on undo.
+    await end(area)
+    for (let i = 0; i < 7; i++) await area.press('ArrowLeft')
+    await area.press('Backspace')
+    assert.equal(await getText(), 'A\r\nB\nCDx' + fragment)
+    await area.press('ControlOrMeta+z')
+    assert.equal(await getText(), mixed + 'x' + fragment)
+  }
+  const decodeResult = async () => Buffer.from(await copied(), 'base64').toString('utf8')
   await choose('Base64 编码')
   await paste(quick, raw)
   await button('执行').click()
@@ -51,6 +77,11 @@ try {
   assert.equal(await copied(), 'QQ0KQg==')
   await quick.press('ControlOrMeta+Shift+z')
   assert.equal(await copied('复制原文'), 'A\nB')
+  await checkMixed(quick, decodeResult)
+  await paste(quick, 'A\r\nB\nC')
+  await end(quick)
+  await quick.press('x')
+  assert.equal(await copied(), 'QQ0KQgpDeA==')
 
   for (const [operation, input, expected] of [
     ['升序排列', 'z\r\na\r\n', 'a\r\nz\r\n'],
@@ -83,6 +114,8 @@ try {
   assert.equal(await copied(), 'QQ0KQg==')
   await editor.press('ControlOrMeta+Shift+z')
   assert.equal(await copied(), 'QQpC')
+  await checkMixed(editor, decodeResult)
+  await paste(editor, 'A\nB')
   const large = 'a\r\n'.repeat(90000)
   await paste(editor, large)
   await page.locator('.input-pane:visible').getByLabel('输入所在段').waitFor()
@@ -106,8 +139,18 @@ try {
   assert.equal(await save(), note)
   await markdown.press('ControlOrMeta+z')
   assert.equal(await save(), '# before\n')
+  await checkMixed(markdown, save)
+  const longNote = '# Heading\r\n' + 'long text '.repeat(28000) + mixed
+  await paste(markdown, longNote)
+  const segments = page.locator('select[aria-label$="所在段"]:visible').first()
+  await segments.selectOption({ index: (await segments.locator('option').count()) - 1 })
+  await end(markdown)
+  await markdown.press('x')
+  assert.ok(await save() === longNote + 'x', '末段普通输入不改变原有换行')
+  await markdown.press('ControlOrMeta+z')
+  assert.ok(await save() === longNote)
   assert.deepEqual(errors, [])
-  console.log('整段粘贴、换行符撤销、保留文件末尾换行和分段文本处理测试通过')
+  console.log('混合换行编辑、片段与整段粘贴、撤销重做、末尾换行和分段文本处理测试通过')
 } finally {
   await browser.close()
 }

@@ -22,6 +22,21 @@ for (const invalid of [
 }
 assert.equal(zonedTime(utc, 'America/New_York', '', true).offset, 'UTC-05:00')
 assert.equal(zonedTime(utc.replace('-01-', '-07-'), 'America/New_York', '', true).offset, 'UTC-04:00')
+// Both sides of the overlap need their offset. The UTC offset can also
+// be zero, and a backward transition need not be a whole hour.
+for (const [zone, instant, expected] of [
+  ['America/New_York', '2026-11-01T04:59:59Z', '2026-11-01 00:59:59'],
+  ['America/New_York', '2026-11-01T05:00:00Z', '2026-11-01 01:00:00-04:00'],
+  ['America/New_York', '2026-11-01T06:59:59Z', '2026-11-01 01:59:59-05:00'],
+  ['America/New_York', '2026-11-01T07:00:00Z', '2026-11-01 02:00:00'],
+  ['Europe/London', '2026-10-25T01:30:00Z', '2026-10-25 01:30:00+00:00'],
+  ['Australia/Lord_Howe', '2026-04-04T14:45:00Z', '2026-04-05 01:45:00+11:00'],
+  ['Australia/Lord_Howe', '2026-04-04T15:15:00Z', '2026-04-05 01:45:00+10:30'],
+]) {
+  const { value } = zonedTime(instant, zone, '', 's')
+  assert.equal(value, expected)
+  if (expected.length > 19) assert.equal(convertTime(value, true, 's').stamp, timestampAt(instant, 's'))
+}
 assert.equal(zonedTime(utc, 'custom', '-03:30', false).value, '2025-12-31 20:30:00.123')
 assert.ok(zonedTime(utc, 'custom', '+04:60', true).error)
 const microDate = '2026-01-01T08:00:00.123456+08:00'
@@ -79,6 +94,8 @@ try {
   const date = page.locator('.gen-time .gen-input input').nth(1)
   const zone = field('目标时区')
   const out = field('换算结果')
+  const first = '1793511000', second = '1793514600'
+  const local = '2026-11-01 01:30:00'
   assert.equal(await unit.inputValue(), 'ms')
   assert.equal(await date.inputValue(), raw)
   assert.equal(await epoch.inputValue(), stamp)
@@ -88,6 +105,24 @@ try {
   assert.equal(await out.textContent(), '2025-12-31 19:00:00.123')
   await unit.selectOption('ms')
   assert.equal(await epoch.inputValue(), stamp)
+  for (const [start, offset] of [[first, '-04:00'], [second, '-05:00']]) {
+    const clock = local + '.123' + offset
+    await epoch.fill(start + '123')
+    assert.equal(await date.inputValue(), clock)
+    assert.equal(await out.textContent(), clock)
+    for (const buttonName of ['复制日期时间', '复制换算结果']) {
+      await button(buttonName).click()
+      assert.equal(await page.evaluate(() => window.copied), clock)
+    }
+  }
+  await button('改用 UTC-04:00').click()
+  assert.equal(await epoch.inputValue(), first + '123')
+  await button('改用 UTC-05:00').click()
+  assert.equal(await epoch.inputValue(), second + '123')
+  await date.fill(local + '.456-05:00')
+  assert.equal(await epoch.inputValue(), second + '456')
+  await date.fill('2026-11-01T06:30:00Z')
+  assert.equal(await page.locator('.time-correction:visible').count(), 0)
   await epoch.fill('-1')
   await unit.selectOption('s')
   assert.equal(await epoch.inputValue(), '-1')
@@ -157,6 +192,27 @@ try {
   await paste(microStamp)
   assert.equal(await button('选择操作').innerText(), '时间戳转日期（微秒）')
   await page.locator('.quick-output:visible').getByText('2025-12-31 19:00:00.123456', { exact: true }).waitFor()
+  const result = text => page.locator('.quick-output:visible').getByText(text, { exact: true }).waitFor()
+  for (const [start, offset] of [[first, '-04:00'], [second, '-05:00']]) {
+    for (const fraction of ['', '123', '123456']) {
+      const clock = local + (fraction && '.' + fraction) + offset
+      await paste(start + fraction)
+      await result(clock)
+      await button('复制结果').click()
+      const copied = await page.evaluate(() => window.copied)
+      assert.equal(copied, clock)
+      await paste(copied)
+      await result(start + fraction)
+    }
+  }
+  await paste(local)
+  await result(first)
+  await button('改用 UTC-05:00').click()
+  await result(second)
+  assert.equal(await input.inputValue(), local + '-05:00')
+  await input.press('ControlOrMeta+z')
+  await result(first)
+  assert.equal(await input.inputValue(), local)
   await button('设置').click()
   await button('手动优先').click()
   await page.keyboard.press('Escape')

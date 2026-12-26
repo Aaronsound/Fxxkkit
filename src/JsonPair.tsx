@@ -6,12 +6,13 @@ import JsonCompare from './CompareDialog'
 
 type Props = {
   files: File[]
+  autoDetectPaste: boolean
   close: () => void
   open: () => void
   copy: (value: string) => Promise<boolean>
 }
 
-export default function JsonPair({ files, close, open, copy }: Props) {
+export default function JsonPair({ files, autoDetectPaste, close, open, copy }: Props) {
   const [texts, setTexts] = useState<string[]>()
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
@@ -37,7 +38,7 @@ export default function JsonPair({ files, close, open, copy }: Props) {
   }
 
   if (texts) {
-    return <JsonCompare input={texts[0]} initialRight={texts[1]} close={close} copy={copy} />
+    return <JsonCompare input={texts[0]} initialRight={texts[1]} autoDetectPaste={autoDetectPaste} close={close} copy={copy} />
   }
   return (
     <Modal title="打开两份 JSON" close={close}>

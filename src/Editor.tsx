@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react'
-import { Annotation, EditorState, Compartment, StateEffect, Transaction } from '@codemirror/state'
+import { Annotation, EditorState, Compartment, StateEffect, StateField, Transaction } from '@codemirror/state'
 import {
   EditorView,
   drawSelection,
@@ -33,7 +33,8 @@ import {
 } from '@codemirror/commands'
 import { ShowWhitespace, type Match } from './TextTools'
 import { isLargeText } from './background'
-import { firstLineEnd } from './textLines'
+import { PageEditorContext } from './TextPages'
+import { fileOffset } from './textLines'
 import { useHistoryCommands, type EditContext, type Fields } from './useTextHistory'
 import { localOffset, type Jump } from './errorLocation'
 import { openSearchPanel, searchKeymap } from '@codemirror/search'
@@ -81,6 +82,49 @@ const fileEdit = StateEffect.define<{ before: FileState; after: FileState }>()
 const fileHistory = invertedEffects.of(tr => tr.effects.flatMap(effect =>
   effect.is(fileEdit) ? [fileEdit.of({ before: effect.value.after, after: effect.value.before })] : []))
 
+// CodeMirror only stores logical lines. Keep one character per break on
+// the visible page (D = CRLF) and share it across ordinary character edits.
+function endings(text: string) {
+  return text.replace(/[^\r\n]+|\r\n/g, token => token === '\r\n' ? 'D' : '')
+}
+const setEndings = StateEffect.define<string>()
+const lineMap = StateField.define<string>({
+  create: () => '',
+  update(old, tr) {
+    if (!tr.docChanged) return old
+    // A grouped undo lists effects newest first. The earliest saved state wins.
+    const saved = tr.effects.filter(effect => effect.is(setEndings)).at(-1)
+    if (saved) return saved.value
+    const file = tr.effects.find(effect => effect.is(fileEdit))
+    if (file) return endings(file.value.after.input)
+    const doc = tr.startState.doc
+    let previous = 0, next = ''
+    tr.changes.iterChanges((from, to, _a, _b, insert) => {
+      if (from === to && insert.lines === 1) return
+      const start = doc.lineAt(from).number - 1, end = doc.lineAt(to).number - 1
+      if (start === end && insert.lines === 1) return
+      next += old.slice(previous, start) + (old[0] ?? '\n').repeat(insert.lines - 1)
+      previous = end
+    })
+    return next + old.slice(previous)
+  },
+})
+const lineHistory = invertedEffects.of(tr => {
+  if (!tr.docChanged || (tr.startState.doc.lines === 1 && tr.newDoc.lines === 1)) return []
+  return [setEndings.of(tr.startState.field(lineMap))]
+})
+
+function sourceText(state: EditorState) {
+  const breaks = state.field(lineMap)
+  if (!/[D\r]/.test(breaks)) return state.doc.toString()
+  if (!/[\r\n]/.test(breaks)) return state.doc.sliceString(0, undefined, '\r\n')
+  let index = 0
+  return state.doc.toString().replace(/\n/g, () => {
+    const end = breaks[index++]
+    return end === 'D' ? '\r\n' : end
+  })
+}
+
 type EditorProps = {
   value: string
   language?: string
@@ -108,6 +152,20 @@ const syncFromProps = Annotation.define<boolean>()
 export function Editor(props: EditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const ref = useRef<EditorView>(null)
+  const pageEditor = useContext(PageEditorContext)
+  useLayoutEffect(() => {
+    if (!pageEditor || props.readOnly) return
+    pageEditor.current = {
+      read: () => ref.current?.hasFocus ? ref.current.state.selection.main : undefined,
+      restore({ anchor, head }) {
+        const view = ref.current
+        if (!view) return
+        view.dispatch({ selection: { anchor, head }, scrollIntoView: true })
+        view.focus()
+      },
+    }
+    return () => { pageEditor.current = null }
+  }, [pageEditor, props.readOnly])
   const latest = useRef(props)
   latest.current = props
   const whitespace = useContext(ShowWhitespace)
@@ -126,7 +184,6 @@ export function Editor(props: EditorProps) {
   })
   // CodeMirror stores normalized lines. Keep the source string for byte-sensitive tools.
   const source = useRef(value)
-  const lineEnd = useRef('\n')
   const previousCommand = useRef(props.command)
   function reportCursor(state: EditorState) {
     if (!latest.current.onCursor) return
@@ -134,7 +191,7 @@ export function Editor(props: EditorProps) {
     const line = state.doc.lineAt(pos)
     // The CodeMirror document uses one code unit per line break. The stored
     // source and TextPages navigation use the original (possibly CRLF) length.
-    const offset = pos + (line.number - 1) * (lineEnd.current.length - 1)
+    const offset = fileOffset(source.current, pos)
     latest.current.onCursor(line.number, pos - line.from + 1, offset)
   }
   const extensions = useMemo(
@@ -150,7 +207,8 @@ export function Editor(props: EditorProps) {
       marker.of([]),
       found.of([]),
       drawSelection(),
-      managed ? [] : [history(), fileHistory],
+      readOnly ? [] : lineMap.init(() => endings(latest.current.value)),
+      managed || readOnly ? [] : [history(), fileHistory, lineHistory],
       bracketMatching(),
       keymap.of([...editorKeys, ...foldKeymap, ...(managed ? [] : [...historyKeymap, ...searchKeymap]), indentWithTab]),
       syntaxHighlighting(highlighting),
@@ -182,9 +240,21 @@ export function Editor(props: EditorProps) {
         paste(event, view) {
           const before = latest.current.file
           const { selection, doc } = view.state
-          if (!before || selection.ranges.length !== 1 || selection.main.from || selection.main.to !== doc.length) return false
+          if (readOnly || selection.ranges.length !== 1) return false
           const text = event.clipboardData?.getData('text/plain')
           if (!text) return false
+          const { from, to } = selection.main
+          if (!before || from || to !== doc.length) {
+            if (!/[\r\n]/.test(text)) return false
+            const old = view.state.field(lineMap)
+            const insert = view.state.toText(text)
+            const breaks = old.slice(0, doc.lineAt(from).number - 1) + endings(text) + old.slice(doc.lineAt(to).number - 1)
+            view.dispatch({
+              changes: { from, to, insert }, selection: { anchor: from + insert.length },
+              effects: setEndings.of(breaks), userEvent: 'input.paste', scrollIntoView: true,
+            })
+            return true
+          }
           if (latest.current.onPasteDocument?.(text)) return true
           if (!text.includes('\r') && !before.input.includes('\r')) return false
           // After undoing a large paste, even the smaller source still
@@ -215,10 +285,9 @@ export function Editor(props: EditorProps) {
           if (file) {
             const saved = file.value.after
             source.current = saved.input
-            lineEnd.current = firstLineEnd(saved.input)
             latest.current.restoreFile?.(saved)
           } else {
-            const text = update.state.doc.sliceString(0, undefined, lineEnd.current)
+            const text = sourceText(update.state)
             source.current = text
             if (text !== latest.current.value) latest.current.onChange?.(text,
               update.transactions.some((t) => t.isUserEvent('input.type') || t.isUserEvent('delete')))
@@ -240,7 +309,6 @@ export function Editor(props: EditorProps) {
     const previous = snapshot.current?.extensions === extensions ? snapshot.current : null
     if (!previous) {
       source.current = latest.current.value
-      if (!readOnly) lineEnd.current = firstLineEnd(source.current)
     }
     const view = new EditorView({
       parent: host.current!,
@@ -278,14 +346,13 @@ export function Editor(props: EditorProps) {
     if (source.current !== value || command) {
       const before = source.current
       source.current = value
-      if (!readOnly) lineEnd.current = firstLineEnd(value)
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: value },
         // Even identical text can have a new conversion direction after a swap.
         effects: command ? fileEdit.of({
           before: { input: before, ...command.before.fields },
           after: { input: value, ...command.after.fields },
-        }) : [],
+        }) : readOnly ? [] : setEndings.of(endings(value)),
         // Undoing the first typed character must not undo the file load or a paste as well.
         annotations: [
           Transaction.addToHistory.of(!readOnly),

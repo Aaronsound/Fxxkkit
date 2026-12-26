@@ -71,6 +71,20 @@ try {
     assert.equal(await source.inputValue(), normal.replace('联调任务', '*联调任务*'))
     await source.press('ControlOrMeta+z')
     assert.equal(await source.inputValue(), normal)
+    // Headings, blank paragraphs and task list markers are not inline text.
+    const end = normal.indexOf('\n\n- [X]')
+    await source.evaluate((el, end) => el.setSelectionRange(2, end), end)
+    for (const [key, marker, tag] of [['b', '**', 'strong'], ['i', '*', 'em']]) {
+      await source.press('ControlOrMeta+' + key)
+      const words = ['联调任务', '核对支付状态', '验证退款']
+      const expected = words.reduce((text, word) => text.replace(word, marker + word + marker), normal)
+      assert.equal(await source.inputValue(), expected)
+      await preview.locator(tag).filter({ hasText: '验证退款' }).waitFor()
+      assert.deepEqual((await preview.locator(tag).allTextContents()).slice(0, 3), words)
+      assert.equal(await tasks.count(), 3)
+      await source.press('ControlOrMeta+' + key)
+      assert.equal(await source.inputValue(), normal)
+    }
     if (quick) {
       await button('清空输入').click()
       await button('撤销').waitFor()
@@ -140,6 +154,60 @@ try {
       await check('+z', wrapped)
       await check('+Shift+z', body + '\n')
       await save((body + '\n').replaceAll('\n', '\r\n'))
+
+      const inline = '开头\r\n我的订单记录\n末尾\r'
+      const plain = inline.replace(/\r\n?/g, '\n')
+      await open('inline.md', inline)
+      await page.locator('.md-status:visible').getByText('inline.md').waitFor()
+      const code = ['我的', ticks.repeat(3), '订单', ticks.repeat(3), '记录'].join('\n')
+      await select('订单')
+      await check('代码块', plain.replace('我的订单记录', code))
+      await check('代码块', plain)
+      await save(inline)
+      // Unwrapping a pre-existing block leaves its surrounding breaks intact.
+      await select('订单', code)
+      await check('代码块', '我的\n订单\n记录')
+      const paragraphs = '第一段  \n\n' + code + '\n\n第二段'
+      await select(paragraphs, paragraphs)
+      await check('加粗', '**第一段**  \n\n' + code.replace('我的', '**我的**').replace('记录', '**记录**') + '\n\n**第二段**')
+      await check('加粗', paragraphs)
+
+      const line = '订单明细和支付状态。'.repeat(10) + '\r\n\r\n'
+      await open('long.md', line.repeat(3000))
+      const segment = page.getByLabel('文档所在段').filter({ visible: true })
+      await segment.selectOption('2')
+      const frames = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const read = () => source.evaluate(el =>
+        [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop])
+      await source.evaluate(el => {
+        el.focus()
+        el.setSelectionRange(26514, 26520, 'backward')
+        el.scrollTop = (el.scrollHeight - el.clientHeight) * 0.41
+      })
+      await frames()
+      const before = await read()
+      assert.ok(before[3] > 0)
+      for (const view of ['预览', '编辑']) {
+        await button(view).click()
+        await frames()
+        assert.ok(await (view === '编辑' ? source : preview).evaluate(el => el.scrollTop > 0))
+        await button('分栏').click()
+        await frames()
+        assert.equal(await segment.inputValue(), '2')
+        const after = await read()
+        assert.deepEqual(after.slice(0, 3), before.slice(0, 3))
+        assert.ok(Math.abs(after[3] - before[3]) < 3)
+        assert.ok(await preview.evaluate(el => el.scrollTop > 0))
+      }
+      // A search can open the source pane without a toolbar click. Keep
+      // receiving subsequent characters in Find, never in the document.
+      await button('预览').click()
+      await page.keyboard.press('ControlOrMeta+f')
+      const find = page.getByLabel('查找内容')
+      await find.fill('订单')
+      await source.waitFor()
+      assert.equal(await find.evaluate(el => el === document.activeElement), true)
     }
     assert.deepEqual(errors, [])
     await page.close()

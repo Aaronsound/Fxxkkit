@@ -1,12 +1,15 @@
-import { Fragment, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { isLargeText } from './background'
+import { localOffset, measureRow } from './errorLocation'
+import { fileOffset } from './textLines'
 import { IconButton } from './ui'
 import type { SliceEdit } from './useTextHistory'
 import './pages.css'
 
 const pageSize = 64 * 1024
 function split(value: string) {
+  if (!isLargeText(value)) return { value, starts: [0, value.length], index: 0 }
   const starts = [0]
   let at = 0
   while (at + pageSize < value.length) {
@@ -25,6 +28,42 @@ function split(value: string) {
 
 export type PageLayout = ReturnType<typeof split>
 
+// Both textarea and CodeMirror expose LF offsets. Only read a selection when
+// the edit crosses the threshold, before React replaces the visible slice.
+type Selection = { anchor: number; head: number }
+type PageEditor = { read: () => Selection | undefined; restore: (selection: Selection, resized: boolean) => void }
+export const PageEditorContext = createContext<RefObject<PageEditor | null> | null>(null)
+export type ReplacePage = (next: string, typing?: boolean, selection?: Selection) => void
+
+export function usePageTextarea(area: RefObject<HTMLTextAreaElement | null>) {
+  const editor = useContext(PageEditorContext)
+  useLayoutEffect(() => {
+    if (!editor) return
+    editor.current = {
+      read() {
+        const el = area.current
+        if (!el || document.activeElement !== el) return
+        const { selectionStart: start, selectionEnd: end } = el
+        return el.selectionDirection === 'backward' ? { anchor: end, head: start } : { anchor: start, head: end }
+      },
+      restore({ anchor, head }, resized) {
+        const el = area.current
+        if (!el) return
+        el.focus({ preventScroll: true })
+        el.setSelectionRange(Math.min(anchor, head), Math.max(anchor, head), head < anchor ? 'backward' : 'forward')
+        if (resized) el.scrollTop = head === el.value.length
+          ? el.scrollHeight : Math.max(0, measureRow(el, head, false) - el.clientHeight / 2)
+      },
+    }
+    return () => { editor.current = null }
+  }, [area, editor])
+}
+
+function pageAt(starts: number[], offset: number) {
+  const page = starts.findIndex(pos => pos > offset) - 1
+  return page < 0 ? starts.length - 2 : page
+}
+
 type Props = {
   value: string
   name: string
@@ -33,18 +72,14 @@ type Props = {
   onNavigate?: (offset: number) => void
   layout?: PageLayout
   onLayout?: (layout: PageLayout) => void
-  children: (part: string, replace: (next: string, typing?: boolean) => void, start: number) => ReactNode
+  children: (part: string, replace: ReplacePage, start: number) => ReactNode
 }
 
 // Only the visible slice enters the editor. Actions and recovery always use the full string.
-export default function TextPages(props: Props) {
-  const { value, onChange, children } = props
-  if (!isLargeText(value)) return children(value, (text, typing = false) =>
-    onChange?.(text, { start: 0, before: value, after: text, typing }), 0)
-  return <Paged {...props} />
-}
-
-function Paged({ value, name, onChange, children, jump, onNavigate, layout, onLayout }: Props) {
+export default function TextPages({ value, name, onChange, children, jump, onNavigate, layout, onLayout }: Props) {
+  const editor = useRef<PageEditor>(null)
+  const pending = useRef<Selection & { resized: boolean }>(null)
+  const [visit, setVisit] = useState(0)
   const [local, setLocal] = useState<PageLayout | null>(null)
   const state = useMemo(() => local?.value === value ? local :
     layout?.value === value ? layout : split(value), [value, local, layout])
@@ -55,31 +90,64 @@ function Paged({ value, name, onChange, children, jump, onNavigate, layout, onLa
   const end = starts[index + 1]
 
   useLayoutEffect(() => {
-    if (!jump) return
-    const page = starts.findIndex((pos) => pos > jump.offset) - 1
-    move(page < 0 ? count - 1 : page, false)
+    if (jump && count > 1) move(pageAt(starts, jump.offset), false)
   }, [jump])
+
+  useLayoutEffect(() => {
+    if (pending.current) editor.current?.restore(pending.current, pending.current.resized)
+    pending.current = null
+  }, [value])
 
   function move(index: number, user = true) {
     if (index < 0 || index >= count) return
     setLocal({ ...state, index })
-    if (user) onNavigate?.(starts[index])
+    if (user) {
+      setVisit(n => n + 1)
+      onNavigate?.(starts[index])
+    }
   }
-  function replace(part: string, typing = false) {
+  function replace(part: string, typing = false, target?: Selection) {
     if (!onChange) return
     const next = value.slice(0, start) + part + value.slice(end)
-    // Keep the current page boundary stable as the user edits or undoes changes.
-    const delta = next.length - value.length
-    const shifted = starts.map((at, i) => (i <= index ? at : at + delta))
-    const edited = { value: next, starts: shifted, index }
-    setLocal(edited)
-    onLayout?.(edited)
+    pending.current = target ? { ...target, resized: false } : null
+    // Loading into an empty editor still opens page one. While editing an
+    // existing document, follow the caret to its new page in either direction.
+    if (value && isLargeText(next) !== isLargeText(value)) {
+      const edited = split(next)
+      const selection = target ?? editor.current?.read()
+      if (selection) {
+        const head = start + Math.min(part.length, fileOffset(part, selection.head))
+        const anchor = start + Math.min(part.length, fileOffset(part, selection.anchor))
+        // Keep a short formatting selection intact if a new page break
+        // would fall inside the selected run.
+        if (anchor !== head && Math.abs(head - anchor) <= pageSize)
+          edited.starts = edited.starts.filter(at => at <= Math.min(anchor, head) || at >= Math.max(anchor, head))
+        edited.index = pageAt(edited.starts, anchor < head ? head - 1 : head)
+        const offset = edited.starts[edited.index]
+        const slice = next.slice(offset, edited.starts[edited.index + 1])
+        pending.current = {
+          resized: true,
+          head: localOffset(slice, offset, head)!,
+          anchor: localOffset(slice, offset, anchor) ?? (anchor < offset ? 0 : slice.replace(/\r\n/g, '\n').length),
+        }
+        if (isLargeText(next)) onNavigate?.(offset)
+      }
+      setLocal(edited)
+      onLayout?.(edited)
+    } else if (count > 1) {
+      // Keep the current page boundary stable as the user edits.
+      const delta = next.length - value.length
+      const shifted = starts.map((at, i) => (i <= index ? at : at + delta))
+      const edited = { value: next, starts: shifted, index }
+      setLocal(edited)
+      onLayout?.(edited)
+    }
     onChange(next, { start, before: value.slice(start, end), after: part, typing })
   }
 
   return (
-    <>
-      <div className="text-pages" role="group" aria-label={name + '分段'}>
+    <PageEditorContext value={editor}>
+      {count > 1 && <div className="text-pages" role="group" aria-label={name + '分段'}>
         <span>{name === '文档' ? '分段预览 · 全文保存' : '分段显示 · 全文处理'}</span>
         <div className="spacer" />
         <IconButton
@@ -107,8 +175,8 @@ function Paged({ value, name, onChange, children, jump, onNavigate, layout, onLa
           disabled={index === count - 1}
           run={() => move(index + 1)}
         />
-      </div>
-      <Fragment key={index}>{children(value.slice(start, end), replace, start)}</Fragment>
-    </>
+      </div>}
+      <Fragment key={visit}>{children(value.slice(start, end), replace, start)}</Fragment>
+    </PageEditorContext>
   )
 }

@@ -43,6 +43,7 @@ import { Choice, IconButton, Popover, ToolIcon } from './ui'
 import { useMarkdownSave } from './documents'
 import { errorOffset, localOffset, type Jump } from './errorLocation'
 import { Editor, Tree } from './Editor'
+import type { TreeView } from './Tree'
 import { usePaneSplit } from './PaneDivider'
 import { background, isLargeText, processText } from './background'
 import { detectPaste, looksLikeEscapedJson } from './detectPaste'
@@ -63,6 +64,7 @@ type Props = {
   autoDetectPaste: boolean
   manualFirst: boolean
   update: (change: Partial<Draft>) => void
+  updateTree: (view: TreeView) => void
   copy: (value: string) => Promise<boolean>
   toast: (message: string) => void
   send: (id: ToolId, text: string, lang: string, destination?: TabKey) => void
@@ -110,7 +112,9 @@ export default function Workspace(props: Props) {
   const { id, name, draft, indent, wrap } = props.tab
   const { update, copy, toast, send, changeIndent, toggleWrap, openFile, confirmReplace } = props
   const { input, mode, filename, jsonSteps } = draft
-  const [tree, setTree] = useState(false)
+  // View changes do not alter the conversion draft or start a new worker.
+  const tree = !!props.tab.tree
+  const setTree = (tree: boolean) => props.updateTree({ tree })
   const [comparing, setComparing] = useState(false)
   const mdSave = useMarkdownSave(toast, input)
   const mdBaseline = useRef(id === 'md' && !draft.touched ? input : undefined)
@@ -210,6 +214,7 @@ export default function Workspace(props: Props) {
       history.reset()
       mdSave.reset()
       if (id === 'md') mdBaseline.current = sample(id).input
+      if (id === 'json') props.updateTree({ treeFolds: undefined })
       update({ ...sample(id), jsonSteps: undefined, filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
     })
   function clear() {
@@ -717,6 +722,8 @@ export default function Workspace(props: Props) {
               </div>
             ) : tree && !treeLimited && !plainResult && output ? (
               <Tree source={output} language={id} copy={copy}
+                treeFolds={props.tab.treeFolds}
+                onTreeFolds={id === 'json' ? treeFolds => props.updateTree({ treeFolds }) : undefined}
                 onOpenJson={unavailable ? undefined : props.openJson}
                 originalJson={editableTree ? input : undefined}
                 onEditJson={editableTree ? history.change : undefined} />
@@ -752,6 +759,7 @@ export default function Workspace(props: Props) {
         }
       />
       {comparing && <EditorCompare input={input} result={unavailable ? undefined : output} steps={jsonSteps}
+        autoDetectPaste={props.autoDetectPaste}
         step={id === 'csv' ? '转 CSV' : jsonModes[mode]} indent={indent} close={() => setComparing(false)} copy={copy} />}
     </>
   )

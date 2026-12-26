@@ -33,6 +33,8 @@ try {
   await button('树形').click()
   assert.equal(await copy(label('metadata'), '复制字段值'), JSON.stringify(string))
   await tree.getByTitle('展开内嵌 JSON').click()
+  assert.equal(await label('user.id').count(), 0)
+  await button('展开 request').click()
   assert.equal(await copy(label('user.id'), '复制 JSONPath'), '$.request["user.id"]')
   assert.equal(await copy(label('user.id'), '复制字段值'), '9007199254740993')
   await button('全部折叠').click()

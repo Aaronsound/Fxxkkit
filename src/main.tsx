@@ -357,15 +357,18 @@ function App() {
       // Honor a selected text tool on inconclusive input. A directory has
       // no such selection, so use the same neutral summary as quick mode.
       const id = action?.id ?? fallback?.id ?? textSummary.id
+      // Keep the mode, conversion direction and JSON recipe together. Never
+      // carry an old recipe into a file that selected its own operation.
+      const operation = action ?? fallback?.draft ?? textSummary
       const draft = {
         input: text,
-        jsonSteps: action?.jsonSteps,
+        jsonSteps: operation.jsonSteps,
         filename: file.name,
         openedFilename: file.name,
         touched: false,
         revealEnd: false,
-        mode: action?.mode ?? fallback?.draft.mode ?? textSummary.mode,
-        ...(action?.from ? { from: action.from, to: action.to } : {}),
+        mode: operation.mode,
+        ...(id === 'number' && operation.from && operation.to ? { from: operation.from, to: operation.to } : {}),
       }
       const reuse =
         !forceNew &&
@@ -776,6 +779,7 @@ function App() {
                 autoDetectPaste={prefs.autoDetectPaste}
                 manualFirst={prefs.manualFirst}
                 update={(draft) => session.update(tab.key, { draft })}
+                updateTree={(view) => session.update(tab.key, view)}
                 copy={copy}
                 toast={toast}
                 send={send}
@@ -897,7 +901,7 @@ function App() {
         />
       </Activity>
       {pair && (
-        <JsonPair files={pair} close={() => setPair(undefined)} copy={copy}
+        <JsonPair files={pair} autoDetectPaste={prefs.autoDetectPaste} close={() => setPair(undefined)} copy={copy}
           open={() => { setPair(undefined); loadFiles(pair, true) }} />
       )}
       {context && contextTab && (

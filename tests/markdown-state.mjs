@@ -11,6 +11,7 @@ try {
     await page.context().setOffline(true)
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
+    page.on('dialog', dialog => dialog.accept())
     await page.addInitScript(() => {
       window.fxxkkit = {
         async saveDocument(name, text, handle) {
@@ -25,28 +26,48 @@ try {
     const button = name => page.getByRole('button', { name, exact: true })
     const source = page.getByRole('textbox', { name: quick ? '输入内容' : 'Markdown 源码', exact: true })
     const key = keys => source.press('ControlOrMeta+' + keys)
-    const waitState = async dirty => {
+    const waitState = async (dirty, stored = Number(dirty)) => {
       assert.equal(await page.evaluate(() =>
         !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), dirty)
       if (!quick) assert.equal(await page.locator('.opened-row .draft-dot:visible').count(), Number(dirty))
-      await page.waitForFunction(async dirty => {
+      await page.waitForFunction(async stored => {
         const read = r => new Promise(resolve => { r.onsuccess = () => resolve(r.result) })
         const db = await read(indexedDB.open('workkit-drafts'))
         const count = await read(db.transaction('bodies').objectStore('bodies').count())
         db.close()
-        return count === Number(dirty)
-      }, dirty)
+        return count === stored
+      }, stored)
     }
     if (!quick) await button('返回工作区').click()
     const file = { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# 版本记录\r\n\r\nabc') }
     await page.getByLabel(quick ? '在极简模式打开文件' : '在工作区打开文件').setInputFiles(file)
     await source.waitFor()
     if (quick) await button('执行').click()
+    const original = '# 版本记录\n\nabc'
+    assert.equal(await source.inputValue(), original)
+    await waitState(false)
+    if (quick) {
+      for (const name of ['Base64 编码', 'Markdown 预览']) {
+        await button('选择操作').click()
+        await page.getByRole('option', { name, exact: true }).click()
+        await waitState(false)
+      }
+    }
+    await key('a')
+    await source.press('Backspace')
+    assert.equal(await source.inputValue(), '')
+    await waitState(true)
+    await key('w')
+    await page.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+    await key('z')
+    assert.equal(await source.inputValue(), original)
+    await waitState(false)
     await source.evaluate(el => { el.focus(); el.setSelectionRange(el.value.length, el.value.length) })
     await source.press('d')
     await waitState(true)
     await key('s')
     await page.getByText('已保存 notes.md', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.lastHandle), null)
     const saved = await source.inputValue()
     assert.equal(saved, '# 版本记录\n\nabcd')
     assert.equal(await page.evaluate(() => window.lastWrite), saved.replaceAll('\n', '\r\n'))
@@ -120,6 +141,53 @@ try {
     await page.locator('.quick-brand:visible').waitFor()
     await waitState(false)
     assert.equal(await page.locator('dialog[open]').count(), 0)
+    if (quick) {
+      // Batch import initializes all documents, including the hidden one.
+      const open = files => page.locator('.quick-mode:visible').getByLabel('在极简模式打开文件').setInputFiles(files)
+      const other = { ...file, name: 'review.markdown', buffer: Buffer.from('# 待审核') }
+      await open([file, other])
+      const tabs = page.locator('.quick-tab:visible')
+      await tabs.nth(1).waitFor()
+      await waitState(false)
+      await key('w')
+      await tabs.filter({ hasText: 'review.markdown' }).waitFor()
+      assert.equal(await tabs.count(), 1)
+      await waitState(false)
+      await button('在工作区打开').click()
+      await page.getByLabel('Markdown 源码').waitFor()
+      await waitState(false)
+      await button('极简模式').click()
+      await key('a')
+      await source.press('Backspace')
+      await waitState(true)
+      await page.reload()
+      await button('恢复草稿').click()
+      await tabs.filter({ hasText: 'review.markdown' }).waitFor()
+      assert.equal(await source.inputValue(), '')
+      await waitState(true)
+      await key('w')
+      await button('取消').click()
+      await key('s')
+      await page.getByText('已保存 review.markdown', { exact: true }).waitFor()
+      assert.deepEqual(await page.evaluate(() => [window.lastWrite, window.lastHandle]), ['', null])
+      await waitState(false)
+
+      // Temporary documents warn about actual edits but never create disk drafts.
+      await button('新建窗口选项').click()
+      await button('新建临时窗口').click()
+      await open(other)
+      await button('选择操作').getByText('Markdown 预览').waitFor()
+      await waitState(false)
+      await button('新建窗口选项').click()
+      await button('继续临时输入').click()
+      assert.equal(await source.inputValue(), '# 待审核')
+      await key('a')
+      await source.press('Backspace')
+      await waitState(true, 0)
+      await button('关闭临时窗口').click()
+      await button('关闭窗口').click()
+      await waitState(false)
+    }
     assert.deepEqual(errors, [])
     await page.close()
   }

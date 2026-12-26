@@ -7,8 +7,9 @@ import DOMPurify from 'dompurify'
 import { markdownContext, markdownHtml } from './markdownPage'
 import { mac, mod } from './catalog'
 import { formatMarkdown } from './markdownFormat'
+import { usePageTextarea, type ReplacePage } from './TextPages'
 import { firstLineEnd } from './textLines'
-import { keepLineEnd, TextMirror, useScrollPair, type Match } from './TextTools'
+import { editedText, pasteText, TextMirror, useScrollPair, type Match } from './TextTools'
 import type { Jump } from './errorLocation'
 import './markdown.css'
 
@@ -36,16 +37,9 @@ const shortcuts: Partial<Record<Tool, string>> = { bold: 'B', italic: 'I' }
 // Both textareas operate on one visible page. Return each command as a
 // single change to that page, so the document's undo stack stays intact.
 export function useMarkdownFormat(editor: RefObject<HTMLTextAreaElement | null>, source: string) {
-  const selection = useRef<{ start: number; end: number }>(null)
-  useLayoutEffect(() => {
-    const next = selection.current
-    if (!next) return
-    selection.current = null
-    editor.current?.focus()
-    editor.current?.setSelectionRange(next.start, next.end)
-  }, [editor, source])
-
-  return (command: Tool | ReactKeyEvent<HTMLTextAreaElement>, value: string, onChange: (text: string) => void) => {
+  type Range = ReturnType<typeof formatMarkdown>
+  const fence = useRef<{ before: Range; after: Range } | null>(null)
+  return (command: Tool | ReactKeyEvent<HTMLTextAreaElement>, value: string, onChange: ReplacePage) => {
     const input = editor.current
     if (!input) return
     if (typeof command !== 'string') {
@@ -56,10 +50,18 @@ export function useMarkdownFormat(editor: RefObject<HTMLTextAreaElement | null>,
       command.preventDefault()
       command = key === 'b' ? 'bold' : 'italic'
     }
-    const change = formatMarkdown(command, value, input.selectionStart, input.selectionEnd, firstLineEnd(source))
+    const { selectionStart: start, selectionEnd: end } = input
+    // Only the newly wrapped selection knows which surrounding newlines
+    // were inserted to separate a code block from the rest of its line.
+    const last = fence.current
+    fence.current = null
+    const change = command === 'code' && last && last.after.value === value &&
+      last.after.start === start && last.after.end === end
+      ? last.before : formatMarkdown(command, value, start, end, firstLineEnd(source))
+    if (command === 'code' && change.value.length > value.length)
+      fence.current = { before: { value, start, end }, after: change }
     if (change.value === value) return
-    selection.current = { start: change.start, end: change.end }
-    onChange(change.value)
+    onChange(change.value, false, { anchor: change.start, head: change.end })
   }
 }
 
@@ -156,15 +158,58 @@ export default function Markdown({
   match?: Match
   caret?: Jump
   start: number
-  onChange: (s: string, typing?: boolean) => void
+  onChange: ReplacePage
   revealEnd: boolean
 }) {
   const [hint, setHint] = useState<Tool>()
   const editor = useRef<HTMLTextAreaElement>(null)
+  usePageTextarea(editor)
   const format = useMarkdownFormat(editor, source)
   const preview = useRef<HTMLElement>(null)
   const syncScroll = useScrollPair()
   const count = useMemo(() => Array.from(value.replace(/\s/g, '')).length, [value])
+  const selection = useRef<[number, number, HTMLTextAreaElement['selectionDirection']] | null>(null)
+  const scroll = useRef<number | null>(null)
+
+  function switchMode(next: MarkdownMode) {
+    if (next === mode) return
+    const el = editor.current
+    if (el) selection.current = [el.selectionStart, el.selectionEnd, el.selectionDirection]
+    const pane = el ?? preview.current
+    if (scroll.current === null && pane && pane.scrollHeight > pane.clientHeight)
+      scroll.current = pane.scrollTop / (pane.scrollHeight - pane.clientHeight)
+    setMode(next)
+  }
+
+  function scrollPane(pane: HTMLElement, other: HTMLElement | null) {
+    // A short preview rounds many source rows to the same pixel. Keep
+    // the original fraction until the user actually scrolls either pane.
+    if (scroll.current !== null &&
+        Math.abs(scroll.current * (pane.scrollHeight - pane.clientHeight) - pane.scrollTop) < 1) return
+    scroll.current = null
+    syncScroll(pane, other)
+  }
+
+  // The two modes with only one pane unmount the other. Restore the native
+  // selection and the reading position after the new widths have taken effect.
+  useLayoutEffect(() => {
+    selection.current = null
+    scroll.current = null
+  }, [value, start, match])
+
+  useLayoutEffect(() => {
+    // Finding a match can also open the split view. Leave focus in Find.
+    if (match) return
+    const el = editor.current
+    if (el && selection.current) {
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(...selection.current)
+    }
+    if (scroll.current === null) return
+    for (const pane of [el, preview.current]) {
+      if (pane) pane.scrollTop = scroll.current * (pane.scrollHeight - pane.clientHeight)
+    }
+  }, [mode])
 
   useEffect(() => {
     if (!hint) return
@@ -184,10 +229,6 @@ export default function Markdown({
     }
     if (preview.current) preview.current.scrollTop = preview.current.scrollHeight
   }, [revealEnd, value])
-
-  function edit(text: string, typing = false) {
-    onChange(keepLineEnd(source, text), typing)
-  }
 
   return (
     <div className="md-work">
@@ -245,7 +286,7 @@ export default function Markdown({
         </div>
         <div className="md-modes" role="group" aria-label="视图">
           {modes.map(({ name, label }) => (
-            <button type="button" key={name} aria-pressed={mode === name} onClick={() => setMode(name)}>
+            <button type="button" key={name} aria-pressed={mode === name} onClick={() => switchMode(name)}>
               {label}
             </button>
           ))}
@@ -262,17 +303,10 @@ export default function Markdown({
               spellCheck={false}
               placeholder="输入 Markdown 内容…"
               value={value.replace(/\r\n?/g, '\n')}
-              onScroll={(event) => syncScroll(event.currentTarget, preview.current)}
-              onPaste={(event) => {
-                const input = event.currentTarget
-                if (source !== value || input.selectionStart || input.selectionEnd !== input.value.length) return
-                const text = event.clipboardData.getData('text/plain')
-                if (!text || (!text.includes('\r') && !source.includes('\r'))) return
-                event.preventDefault()
-                onChange(text)
-                requestAnimationFrame(() => input.setSelectionRange(input.value.length, input.value.length))
-              }}
-              onChange={(event) => edit(event.target.value, (event.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
+              onScroll={(event) => scrollPane(event.currentTarget, preview.current)}
+              onPaste={(event) => pasteText(event, value, onChange)}
+              onChange={(event) => onChange(editedText(source, value, event.currentTarget),
+                (event.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
               onKeyDown={(event) => format(event, value, onChange)}
             />
             <TextMirror area={editor} value={value} start={start} match={match} caret={caret} />
@@ -285,7 +319,7 @@ export default function Markdown({
               value={value}
               start={start}
               ref={preview}
-              onScroll={(event) => syncScroll(event.currentTarget, editor.current)}
+              onScroll={(event) => scrollPane(event.currentTarget, editor.current)}
               className="md-render"
             />
           </div>
@@ -297,7 +331,7 @@ export default function Markdown({
         </span>
         {focusButton}
         <div className="spacer" />
-        <span>{count.toLocaleString()} 字符</span>
+        <span>{source.length !== value.length && '本段 '}{count.toLocaleString()} 字符</span>
       </div>
     </div>
   )

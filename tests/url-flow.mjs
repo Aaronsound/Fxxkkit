@@ -44,6 +44,34 @@ try {
     assert.deepEqual(JSON.parse(await output.textContent()), expected)
   }
 
+  for (const [source, expected] of [
+    ['?orderId=123', { orderId: '123' }],
+    ['?orderId=123&status=paid#details', { orderId: '123', status: 'paid' }],
+    ['orderId=123&status=paid#details', { orderId: '123', status: 'paid' }],
+    ['?label=A%23B%26C&tag=1&tag=2&flag&empty=#ignore=1', { label: 'A#B&C', tag: ['1', '2'], flag: '', empty: '' }],
+    ['?body=' + 'a'.repeat(270000) + '#end', { body: 'a'.repeat(270000) }],
+  ]) {
+    await paste(source)
+    await button('执行').click()
+    if (source.length < 270000) {
+      await check(expected)
+      assert.equal(await input.inputValue(), source)
+    } else {
+      await button('输出下一段').waitFor()
+      assert.equal(await button('选择操作').innerText(), 'URL 参数转 JSON')
+      await button('清空输入').click()
+    }
+  }
+  // Bare assignments are ambiguous. Don't capture padded Base64 or a URL
+  // fragment as a query, or attempt to parse broken percent escapes.
+  await choose('文本统计')
+  for (const raw of ['orderId=123', '?orderId=%ZZ', '?order#id=123', '#ref?a=1&b=2']) {
+    await paste(raw)
+    assert.equal(await button('选择操作').innerText(), '文本统计')
+  }
+  await paste('aGVsbG8=')
+  assert.equal(await button('选择操作').innerText(), 'Base64 解码')
+
   const nested = 'https://example.org/orders?name=A%26B&id=12#info'
   const url = 'https://example.org/api?q=A%26B&lang=C%2B%2B&tag=x%23y&tag=z&name=Tom+Lee' +
     '&discount=10%25&next=' + encodeURIComponent(nested) + '&flag&empty=&after=ok#ignored=1'

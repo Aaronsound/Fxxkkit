@@ -1,0 +1,49 @@
+{
+  "code": 200,
+  "message": "查询成功",
+  "orders": [
+    {
+      "id": "ORD-2026-001",
+      "status": "已发货",
+      "address": {
+        "city": "杭州",
+        "district": "西湖区"
+      },
+      "items": [
+        {
+          "name": "机械键盘",
+          "qty": 1
+        },
+        {
+          "name": "无线鼠标",
+          "qty": 2
+        }
+      ]
+    },
+    {
+      "id": "ORD-2026-002",
+      "status": "待发货",
+      "address": {
+        "city": "广州",
+        "district": "天河区"
+      },
+      "items": [
+        {
+          "name": "显示器",
+          "qty": 1
+        }
+      ]
+    }
+  ],
+  "page": {
+    "current": 1,
+    "total": 2
+  },
+  "filters": {
+    "status": [
+      "已发货",
+      "待发货"
+    ],
+    "archived": false
+  }
+}

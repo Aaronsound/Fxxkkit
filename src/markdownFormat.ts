@@ -1,20 +1,11 @@
+import { fileOffset } from './textLines'
+
 type Format = 'heading' | 'bold' | 'italic' | 'bullet' | 'ordered' | 'quote' | 'link' | 'code'
 
 export function markdownFence(text: string) {
   let width = 3
   for (const match of text.matchAll(/\x60+/g)) width = Math.max(width, match[0].length + 1)
   return '\x60'.repeat(width)
-}
-
-// Textarea offsets count one character per line ending. Work in file offsets
-// so formatting one line never changes another line's CRLF or LF.
-function fileOffset(value: string, offset: number) {
-  let at = value.indexOf('\r\n')
-  while (at >= 0 && at < offset) {
-    offset++
-    at = value.indexOf('\r\n', at + 2)
-  }
-  return offset
 }
 
 function replace(value: string, from: number, to: number, text: string, prefix = '', suffix = '') {
@@ -28,6 +19,30 @@ function replace(value: string, from: number, to: number, text: string, prefix =
 }
 
 function emphasize(value: string, from: number, to: number, bold: boolean) {
+  const selected = value.slice(from, to)
+  if (/[\r\n]/.test(selected)) {
+    // Inline emphasis cannot span blocks. Leave blank lines, Markdown
+    // prefixes, hard breaks and the original line endings outside the marks.
+    const prefix = /^[ \t]*(?:>[ \t]*)*(?:#{1,6}[ \t]+|(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/
+    let fence = ''
+    const changed = selected.replace(/[^\r\n]+/g, (line, index) => {
+      const head = !index && from && !/[\r\n]/.test(value[from - 1]) ? '' : prefix.exec(line)![0]
+      const body = line.slice(head.length).trimEnd()
+      if (!body || /^(?:-{3,}|\*{3,}|_{3,})$/.test(body)) return line
+      const ticks = /^(?:\x60{3,}|~{3,})/.exec(body)?.[0]
+      if (fence || ticks) {
+        if (!fence) fence = ticks!
+        else if (ticks === body && ticks.startsWith(fence)) fence = ''
+        return line
+      }
+      return head + inlineEmphasis(body, 0, body.length, bold).value + line.slice(head.length + body.length)
+    })
+    return replace(value, from, to, changed)
+  }
+  return inlineEmphasis(value, from, to, bold)
+}
+
+function inlineEmphasis(value: string, from: number, to: number, bold: boolean) {
   const selected = value.slice(from, to)
   // Accept both the highlighted words and a freshly selected whole span.
   const mark = /^(\*{1,3}|_{1,3})/.exec(selected)?.[0]

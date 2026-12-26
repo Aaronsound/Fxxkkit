@@ -1,19 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
-import { tools } from './catalog'
 import { ToolIcon } from './ui'
-import { actions, categories, type Action, type Category } from './quickActions'
-
-function normalize(s: string) {
-  return s.replace(/[\s-]/g, '').toLowerCase()
-}
+import { categories, type Action, type Category } from './quickActions'
+import { choices, searchActions, type Choice } from './actionSearch'
 
 export default function ActionPicker({
   action,
   choose,
+  compare,
 }: {
   action: Action
   choose: (next: Action) => void
+  compare: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [category, setCategory] = useState<Category>('全部')
@@ -24,11 +22,7 @@ export default function ActionPicker({
   const panel = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
-  const matches = actions.filter(
-    (item) =>
-      (category === '全部' || category === item.category) &&
-      normalize(item.label + item.id + tools[item.id].name + item.category).includes(normalize(query)),
-  )
+  const matches = useMemo(() => searchActions(query, category), [query, category])
   useLayoutEffect(() => {
     if (!open) return
     function position() {
@@ -65,9 +59,10 @@ export default function ActionPicker({
     list.current?.querySelector('.highlight')?.scrollIntoView({ block: 'nearest' })
   }, [open, index, query, category])
 
-  function select(next: Action) {
+  function select(next: Choice) {
     setOpen(false)
-    choose(next)
+    if ('mode' in next) choose(next)
+    else compare()
   }
 
   return (
@@ -91,7 +86,7 @@ export default function ActionPicker({
           e.preventDefault()
           if (!matches.length) return
           const columns = getComputedStyle(list.current!).gridTemplateColumns.split(' ').length
-          const step =
+          const step = query ? (e.key === 'ArrowDown' ? 1 : -1) :
             e.key === 'ArrowDown'
               ? columns
               : e.key === 'ArrowUp'
@@ -99,7 +94,7 @@ export default function ActionPicker({
                 : e.key === 'ArrowLeft'
                   ? -1
                   : 1
-          setIndex((index + step + matches.length) % matches.length)
+          setIndex((index + step % matches.length + matches.length) % matches.length)
         } else if (e.key === 'Enter' && matches[index] && e.target === search.current) {
           e.preventDefault()
           select(matches[index])
@@ -114,7 +109,7 @@ export default function ActionPicker({
         onClick={() => {
           setQuery('')
           setCategory('全部')
-          setIndex(actions.indexOf(action))
+          setIndex(choices.indexOf(action))
           setOpen(!open)
         }}
       >
@@ -130,7 +125,7 @@ export default function ActionPicker({
               ref={search}
               autoFocus
               aria-label="搜索操作"
-              placeholder={'搜索 ' + actions.length + ' 项操作'}
+              placeholder={'搜索 ' + choices.length + ' 项操作'}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -154,7 +149,7 @@ export default function ActionPicker({
                 }}
               >
                 {group}
-                {group === '全部' && <small>{actions.length}</small>}
+                {group === '全部' && <small>{choices.length}</small>}
               </button>
             ))}
           </div>

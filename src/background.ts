@@ -15,6 +15,7 @@ export type Job =
   | SearchJob
   | { kind: 'file'; file: File }
   | { kind: 'detect'; text: string }
+  | { kind: 'compareSource'; text: string }
   | { kind: 'convert'; id: ToolId; draft: Draft; indent: string; extra?: string }
 
 // Each heavy task owns a short-lived worker. Terminating it interrupts even synchronous parsers.

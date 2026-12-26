@@ -16,8 +16,11 @@ type Outcome = {
   error?: string
 }
 
-export function useQuickResult(input: string, action: Action, indent: string, enabled: boolean, runOnMount = false, jsonSteps?: JsonStep[]) {
-  const [command, setCommand] = useState<Command>(() => runOnMount ? { type: 'run' } : null)
+export function useQuickResult(input: string, action: Action, indent: string, enabled: boolean,
+  initialCommand?: NonNullable<Command>['type'], jsonSteps?: JsonStep[]) {
+  // Restore the pause before computing busy. An effect would already have
+  // scheduled a conversion of the new source with the previous operation.
+  const [command, setCommand] = useState<Command>(() => initialCommand ? { type: initialCommand } : null)
   const [outcome, setOutcome] = useState<Outcome>()
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'password' || id === 'uuid'

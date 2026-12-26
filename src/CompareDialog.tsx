@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowLeftRight, ChevronDown, Copy, Download, FolderOpen, LocateFixed, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { background, isLargeText, processText } from './background'
 import { download, sample } from './catalog'
+import { looksLikeEscapedJson, restoredJson } from './detectPaste'
 import type { JsonStep } from './jsonChain'
 import { measureRow } from './errorLocation'
 import { readTextFile } from './readTextFile'
@@ -174,6 +175,8 @@ function Results({ changes, options, copy, focus, locate }: {
 
 type CompareProps = {
   input: string
+  autoDetectPaste: boolean
+  startWithInput?: boolean
   close: () => void
   copy: Copy
 }
@@ -218,16 +221,54 @@ export function EditorCompare({ result, steps, step, indent, ...props }: Compare
   return <JsonCompare {...props} result={current ?? undefined} resultLabel={last === '转 CSV' ? '转 CSV 前的 JSON' : '当前结果'} />
 }
 
-export default function JsonCompare({ input, result, resultLabel, initialRight, close, copy }: CompareProps & {
+type Source = { text: string; raw?: boolean }
+
+// A comparison always keeps editable source text. Detection produces a separate
+// read-only view, so switching sides or locating a result never rewrites it.
+function useDecodedSource(text: string, detect: boolean) {
+  const deferred = detect && isLargeText(text) && looksLikeEscapedJson(text)
+  const [resolved, setResolved] = useState<{ text: string; decoded: string; error?: string }>()
+  useEffect(() => {
+    if (!deferred) return setResolved(undefined)
+    const controller = new AbortController()
+    const { signal } = controller
+    background({ kind: 'compareSource', text }, signal).then(decoded => {
+      if (!signal.aborted) setResolved({ text, decoded })
+    }, () => {
+      if (!signal.aborted) setResolved({ text, decoded: '', error: '识别失败，请重新打开文件' })
+    })
+    return () => controller.abort()
+  }, [deferred, text])
+  const immediate = useMemo(() => ({ decoded: detect && !deferred ? restoredJson(text) : '', error: '' }),
+    [deferred, detect, text])
+  return deferred ? (resolved?.text === text ? resolved : undefined) : immediate
+}
+
+function comparisonText({ text, raw }: Source, decoded?: string) {
+  if (!decoded) return text
+  if (!raw) return decoded
+  // Some logs omit both outer quotes. When comparing the original string,
+  // supply just that envelope to the JSON parser, keeping all escapes intact.
+  return text.trimStart().startsWith('"') ? text : '"' + text.trim() + '"'
+}
+
+export default function JsonCompare({ input, result, resultLabel, initialRight, autoDetectPaste,
+  startWithInput, close, copy }: CompareProps & {
   initialRight?: string
   result?: string
   resultLabel?: string
 }) {
   const canChoose = result !== undefined && result !== input
-  const [values, setValues] = useState([result ?? input, initialRight ?? ''])
-  const [useResult, setUseResult] = useState(canChoose)
+  const [useResult, setUseResult] = useState(canChoose && !startWithInput)
+  const [values, setValues] = useState<Source[]>([{ text: useResult ? result! : input }, { text: initialRight ?? '' }])
   const [sourceSide, setSourceSide] = useState(0)
-  const [otherSource, setOtherSource] = useState(input)
+  const [otherSource, setOtherSource] = useState<Source>({ text: useResult ? input : result ?? input })
+  const left = useDecodedSource(values[0].text, autoDetectPaste)
+  const right = useDecodedSource(values[1].text, autoDetectPaste)
+  const reading = !left || !right
+  const detectError = left?.error || right?.error
+  const texts = useMemo(() => [comparisonText(values[0], left?.decoded), comparisonText(values[1], right?.decoded)],
+    [values, left, right])
   const [changes, setChanges] = useState<Change[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -241,15 +282,15 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
   })
   const hintsId = useId()
   function requestClose() {
-    const edited = sourceSide !== 0 || values[0] !== (useResult ? result : input) ||
-      values[1] !== (initialRight ?? '') || (canChoose && otherSource !== (useResult ? input : result))
+    const edited = sourceSide !== 0 || values[0].text !== (useResult ? result : input) ||
+      values[1].text !== (initialRight ?? '') || (canChoose && otherSource.text !== (useResult ? input : result))
     const configured = settings.ignoreFields !== '' || settings.arrayMode !== 'index' ||
       settings.arrayKey !== 'id' || settings.arrayRules.length > 0 || !settings.differencesOnly
     if (edited || configured) setConfirmClose(true)
     else close()
   }
   const offerHints = expanded && settings.arrayMode === 'key' && settings.arrayRules.length > 0
-  const hints = useMemo(() => offerHints ? ruleHints(values) : undefined, [offerHints, values])
+  const hints = useMemo(() => offerHints ? ruleHints(texts) : undefined, [offerHints, texts])
   const options: CompareOptions = {
     ...settings,
     ignoreFields: [...new Set(settings.ignoreFields.split(/[,，]/).map((key) => key.trim()).filter(Boolean))],
@@ -278,19 +319,29 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
     return () => document.removeEventListener('keydown', escape)
   }, [focus, confirmClose])
   const task = useRef<AbortController | null>(null)
+  const startPair = useRef(initialRight !== undefined)
+  useEffect(() => () => task.current?.abort(), [])
   useEffect(() => {
     // Only an explicit pair of files should run on open. The regular editor starts blank on the right.
-    if (initialRight !== undefined) {
-      if (values.every((value) => value.trim())) void run()
-      else setError('文件内容为空，请补全两份 JSON 后再对比')
-    }
-    return () => task.current?.abort()
-  }, [])
-  function update(next: string[]) {
+    if (!startPair.current || reading || detectError) return
+    startPair.current = false
+    if (texts.every(value => value.trim())) void run()
+    else setError('文件内容为空，请补全两份 JSON 后再对比')
+  }, [reading, detectError])
+  function update(next: Source[]) {
+    startPair.current = false
     locate(undefined)
     setChanges(undefined)
     setError('')
     setValues(next)
+  }
+  function toggleDecode(index: number) {
+    const next = values.map((v, i) => i === index ? { ...v, raw: !v.raw } : v)
+    update(next)
+    if (changes || error) {
+      const comparison = next.map((v, i) => comparisonText(v, (i ? right : left)?.decoded))
+      if (comparison.every(value => value.trim())) void run(undefined, 0, options, comparison)
+    }
   }
   function chooseSource(next: boolean) {
     if (next === useResult || busy) return
@@ -308,7 +359,7 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
       void run(undefined, 0, { ...options, differencesOnly: next.differencesOnly })
     }
   }
-  async function run(file?: File, index = 0, config = options) {
+  async function run(file?: File, index = 0, config = options, comparison = texts) {
     if (busy) return
     locate(undefined)
     setError('')
@@ -318,9 +369,9 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
     try {
       if (file) {
         const text = await readTextFile(file, controller.signal)
-        if (!controller.signal.aborted) update(values.map((v, i) => i === index ? text : v))
+        if (!controller.signal.aborted) update(values.map((v, i) => i === index ? { text } : v))
       } else {
-        const result = await background({ kind: 'compare', left: values[0], right: values[1], options: config }, controller.signal)
+        const result = await background({ kind: 'compare', left: comparison[0], right: comparison[1], options: config }, controller.signal)
         if (!controller.signal.aborted) setChanges(result)
       }
     } catch (error) {
@@ -333,7 +384,7 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
     <Modal title="JSON 对比" close={requestClose} className="json-compare">
       <div className="diff-inputs" data-locating={!!focus}>
         {['原始 JSON', '对比 JSON'].map((label, i) => focus && focus.side !== i
-          ? <FocusTree key="tree" focus={focus} text={values[focus.side]} copy={copy} close={() => locate(undefined)} />
+          ? <FocusTree key="tree" focus={focus} text={texts[focus.side]} copy={copy} close={() => locate(undefined)} />
           : (
           <div key={label}>
             <div className="diff-label">
@@ -343,7 +394,15 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
                   <button disabled={busy} aria-pressed={useResult} onClick={() => chooseSource(true)}>{resultLabel}</button>
                 </div>
               ) : <strong>{label}</strong>}
-              {focus ? <span>已定位 · 只读</span> : <label title={'打开' + label + '文件'}>
+              {!focus && (i ? right : left)?.decoded && (
+                <label className="diff-decode" title="已识别转义 JSON。取消勾选后按原始字符串对比，输入内容不变。">
+                  <input type="checkbox" aria-label={label + ' 还原后对比'} checked={!values[i].raw}
+                    onChange={() => toggleDecode(i)} disabled={busy || reading} />
+                  还原后对比
+                </label>
+              )}
+              {focus ? <span>{(i ? right : left)?.decoded && !values[i].raw ? '还原后定位' : '已定位'} · 只读</span>
+                : <label title={'打开' + label + '文件'}>
                 <FolderOpen size={16} /> 打开文件
                 <input type="file" aria-label={'打开' + label + '文件'} accept=".json,.txt" disabled={busy}
                   onChange={(event) => {
@@ -353,9 +412,10 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
                   }} />
               </label>}
             </div>
-            <textarea ref={(el) => { inputs.current[i] = el }} aria-label={label} value={values[i]} readOnly={busy || !!focus} spellCheck={false}
+            <textarea ref={(el) => { inputs.current[i] = el }} aria-label={label} value={focus ? texts[i] : values[i].text}
+              readOnly={busy || !!focus} spellCheck={false}
               autoFocus={i === (input ? 1 : 0)} placeholder="粘贴 JSON 或打开文件"
-              onChange={(event) => update(values.map((v, j) => i === j ? event.target.value : v))} />
+              onChange={(event) => update(values.map((v, j) => i === j ? { ...v, text: event.target.value } : v))} />
           </div>
         ))}
       </div>
@@ -375,7 +435,8 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
           update([...values].reverse())
         }} />
         {busy ? <button className="button" onClick={() => task.current?.abort()}>取消处理</button> :
-          <button className="primary" disabled={values.some((v) => !v.trim())} onClick={() => run()}>开始对比</button>}
+          <button className="primary" disabled={reading || !!detectError || texts.some(v => !v.trim())}
+            onClick={() => run()}>{reading ? '识别中…' : '开始对比'}</button>}
       </div>
       {expanded && (
         <fieldset className="diff-settings" disabled={busy} aria-label="对比设置">
@@ -441,7 +502,7 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
           </div>
         </fieldset>
       )}
-      {error && <div role="alert" className="diff-error">{error}</div>}
+      {(detectError || error) && <div role="alert" className="diff-error">{detectError || error}</div>}
       {changes && <Results changes={changes} options={options} copy={copy} focus={focus} locate={locate} />}
     </Modal>
   )

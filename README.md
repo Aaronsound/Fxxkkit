@@ -1,32 +1,43 @@
 <div align="center">
   <img alt="Fxxkkit" src="src/brand.png" width="88" />
   <h1>Fxxkkit</h1>
-  <p>macOS 和 Windows 离线开发工具箱 · 接口调试、文档编辑与账号管理</p>
+  <p>macOS 和 Windows 离线开发工具箱 · JSON 查看与对比、数据转换、文档编辑和账号管理</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.8.0">下载 v0.8.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.9.1">下载 v0.9.1</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
 </div>
 
-**Fxxkkit** 把 JSON、XML、Base64、时间戳转换、Markdown 编辑和本地加密密码库放在同一个桌面应用里。日常处理一段内容时，在极简模式粘贴并按 Enter，左侧保留原文，右侧显示结果。需要同时处理多份文件时，切到工作区，各个窗口可独立编辑、撤销和保存。
+**Fxxkkit** 把 JSON 和 XML 格式化、Base64 编解码、时间戳转换、Markdown 编辑和本地加密密码库放在同一个桌面应用里。在极简模式粘贴内容，按 Enter 就能在右侧看结果，左侧保留原文。要核对多份接口响应，可以同时打开多个 JSON 窗口，分别编辑、搜索和对比。
 
-**v0.8.0** 能直接识别日志里的转义 JSON，自动还原并格式化。对比接口响应时可以切换原文和当前结果。时间戳支持微秒精度，单位选错时可以保留原数字重新解析。[查看全部更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.8.0)
+**v0.9.1** 的 JSON 树默认只展开根节点，每个窗口单独记住展开的分支。对比两段日志时，可以分别还原两侧的转义 JSON，直接定位有变化的字段。[查看全部更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.9.1)
 
 ## 下载与安装
 
-| 平台 | 下载 v0.8.0 | 安装方式 |
+| 平台 | 下载 v0.9.1 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.9.1/Fxxkkit-0.9.1-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.9.1/Fxxkkit-0.9.1-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.9.1/Fxxkkit-0.9.1-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/SHA256SUMS-0.8.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.9.1/SHA256SUMS-0.9.1.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.8.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.8.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.9.1-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.9.1-Windows-x64-Setup.exe -Algorithm SHA256`
+
+## 用两个窗口查看同一份 JSON
+
+1. 把[示例订单](examples/orders-tree.json)的内容粘贴到极简模式，按 Enter，点右侧的「树形」。[初始画面](preview/fxxkkit-tree-root.png)中只有根节点展开，`orders (2)` 表示数组里有两笔订单。
+2. 右键点击左侧窗口，选择「复制窗口」。回到第一个窗口，依次点 `orders`、`[0]`、`address`，可以看到第一笔订单的收货城市是杭州。点击名称或加减号都可以单独展开、折叠这一层。
+3. 在第二个窗口依次展开 `orders → [1] → items → [0]`，可以看到商品「显示器」。切回第一个窗口，地址仍然展开。两个窗口的树形状态互不影响。
+4. 在第一个窗口的树形搜索框输入「广州」，第二笔订单的地址会临时展开。按 Esc 清空搜索，回到之前的展开状态。
+
+![两个 JSON 窗口分别查看地址和商品，当前窗口只展开了第一笔订单的地址](preview/fxxkkit-tree.png)
+
+工作区也支持逐层查看。切换「代码」和「树形」会保留展开状态。右键点击节点，或点对象、数组旁的「…」，可以复制路径、在新窗口打开或编辑可修改的节点。
 
 ## 从日志里还原 JSON
 
@@ -40,7 +51,7 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 
 1. 点「更多 → JSON 对比」。左侧默认选中「当前结果」，将它复制到右侧。
 2. 在右侧将 `status` 从 `paid` 改为 `shipped`，再将第一件商品的 `qty` 从 `2` 改为 `4`。点「开始对比」，结果中会列出两处修改。
-3. 想核对日志原文时，点「原始内容」。切回「当前结果」时，刚才在右侧编辑的订单仍会保留。
+3. 想核对日志原文时，点「原始内容」。开启智能识别时，两侧可以分别勾选「还原后对比」。编辑框保留原文，对比时只还原一层。切回「当前结果」时，右侧的修改仍会保留。
 
 ![用还原后的 JSON 对比订单状态和商品数量](preview/fxxkkit-json-source.png)
 
@@ -60,6 +71,8 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 若响应中还包含时间戳或请求编号，可在「忽略字段」填入 `timestamp, requestId`，排除各层级的同名字段。点击「导出结果」可以保存当前筛选条件下的全部差异。
 
 ## 选择粘贴后的操作
+
+点极简模式输入框下方的「选择操作」，试试搜索 `JSON 排序`、`b64 解码`、`时间戳 微秒` 或 `16转10`。用方向键选择，按 Enter 确认。搜索 `diff` 可以直接用原文打开 JSON 对比，关闭后保留原来的操作。要对比处理后的结果，可从结果区的「更多」进入。
 
 在[设置](preview/fxxkkit-settings.png)里找到「内容识别」，可以选择以下三种方式。
 
@@ -87,6 +100,8 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 
 如果把 `1767225600` 按毫秒解析，日期会落在 1970 年。点「按秒解析」可保留原数字，得到北京时间 2026 年 1 月 1 日 08:00。若想把同一时刻换成不同单位，请用下拉菜单切换秒、毫秒和微秒。
 
+夏令时结束时，同一个当地时间可能出现两次。以纽约的 `2026-11-01 01:30:00` 为例，两次分别对应 `UTC-04:00` 和 `UTC-05:00`。复制换算结果时会带上偏移量，便于区分这两个时刻。
+
 ## 常用操作
 
 | 场景 | 操作 |
@@ -97,7 +112,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | 全文编辑 | 工作区可以跨段查找和替换，保留 CRLF 换行。每个窗口单独撤销和重做，包括批量替换、修改树节点和应用 Markdown 格式。 |
 | 编码和实用工具 | Base64、URL、Unicode、HTML 实体、时间戳和进制转换，生成 UUID、密码或计算 SHA 摘要。 |
 | 同时处理多份内容 | 多次打开同一工具，拖动侧栏排序，双击重命名，右键复制窗口或关闭其他窗口。拖入多个文件可分别打开。 |
-| 大文件 | 支持单个文件最大 20 MiB，建议使用 UTF-8。长文本分段编辑，复制和保存使用全文。JSON 对比中，单侧超过 2,097,152 个字符时可以定位源码和复制路径，暂不显示该侧完整树。 |
+| 大文件 | 支持单个文件最大 20 MiB，建议使用 UTF-8。长文本分段编辑，复制和保存使用全文。JSON、XML 结果超过 2,097,152 个字符时使用分段代码视图。JSON 对比中，超过该限制的一侧仍可定位源码和复制路径。 |
 
 可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。在极简模式中，首次执行后输入才会出现在左侧列表。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
 
@@ -136,14 +151,14 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 ## 草稿与临时窗口
 
 - **关闭后恢复**只在本次运行内有效，最多保留最近 8 个普通窗口，大文本会减少保留数量。恢复时不复用原文件的写入权限。密码库、临时窗口和生成结果均排除在外。
-- **普通窗口**默认在本机明文保存草稿和处理步骤。重启时可选择“恢复草稿”。可以在[设置](preview/fxxkkit-settings.png)中关闭“自动保存草稿”并清除已有副本。重要文档请另存为文件。
+- **普通窗口**默认在本机明文保存草稿和处理步骤。重启时选择「恢复草稿」，可一并恢复已保存草稿的 JSON 树展开状态。极简模式还会保留收起的结果、等待选择的操作和已取消的任务。可以在[设置](preview/fxxkkit-settings.png)中关闭「自动保存草稿」并清除已有副本。重要文档请另存为文件。
 - **临时窗口**适合处理敏感文本。在粘贴前点“新建窗口”旁的箭头，选择“新建临时窗口”。侧栏隐藏原文和文件名，关闭后无法恢复内容，其他窗口的草稿不受影响。
 
 ## 密码库
 
 在极简模式中点「选择操作 → 打开密码库」，首次使用设置至少 8 个字符的主密码。在工作区打开同一个密码库时需要重新解锁，窗口搜索中只保留一条记录。
 
-用空格分隔关键词，例如输入「订单 生产」，再按分组或环境筛选。搜索范围包括名称、网址、用户名、分组、环境和备注。修改或清空筛选条件后，已显示的密码会重新隐藏。
+用空格分隔关键词，例如输入「订单 生产」，再按分组或环境筛选。搜索范围包括名称、网址、用户名、分组、环境和备注。列表里显示信息相同的账号会带有短编号，可以连同 `#` 一起输入完整编号查找。修改或清空筛选条件后，已显示的密码会重新隐藏。
 
 ![使用虚构账号演示组合搜索「订单 生产」](preview/fxxkkit-vault.png)
 

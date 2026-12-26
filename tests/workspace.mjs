@@ -68,11 +68,28 @@ try {
   const tree = page.locator('.tree:visible')
   const end = tree.getByText('[1000 … 1001]', { exact: true })
   await end.waitFor()
+  // The root array exposes ranges first. Opening one range reveals only
+  // its direct members. Expand those objects to check all their fields.
+  assert.equal(await tree.locator('.tree-line').count(), 12)
+  assert.equal(await tree.locator('.leaf').count(), 0)
+  await tree.getByText('[0 … 99]', { exact: true }).click()
+  const members = tree.getByRole('button', { name: /^展开 \[\d+\]$/ })
+  assert.equal(await members.count(), 100)
+  assert.equal(await tree.locator('.leaf').count(), 0)
+  // Each toggle inserts two new rows. Resolve the next button after that render.
+  for (let i = 0; i < 100; i++) {
+    await tree.locator(`button[aria-label="展开 [${i}]"]`).evaluate(el => el.click())
+  }
+  await tree.getByText('"row-99"', { exact: true }).waitFor()
   assert.equal(await tree.locator('.leaf').count(), 200)
   await end.click()
+  await button('展开 [1000]').click()
   await tree.getByText('"row-1000"', { exact: true }).waitFor()
   await end.click()
   await tree.getByText('"row-1000"', { exact: true }).waitFor({ state: 'detached' })
+  await end.click()
+  await tree.getByText('"row-1000"', { exact: true }).waitFor()
+  await button('展开 [1001]').waitFor()
   await button('JSON 格式化').click()
   assert.equal(await input.textContent(), draft)
   console.log('多开、拖放、粘贴保护、文件编码与树形视图测试通过')

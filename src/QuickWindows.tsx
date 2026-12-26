@@ -59,7 +59,7 @@ export default function QuickWindows({
   const activeWindow = items.find((item) => item.key === selected)
   const temporary = !!activeWindow?.temporary
   const pendingTemp = items.find((item) => item.temporary && !item.submitted)
-  const tempAction = hasQuickInput(pendingTemp?.draft) ? '继续临时输入' : '新建临时窗口'
+  const tempAction = pendingTemp?.draft?.filename || hasQuickInput(pendingTemp?.draft) ? '继续临时输入' : '新建临时窗口'
   const openTemp = () => navigate(() => create(true))
   const files = useQuickFiles(selected, temporary, props.autoDetectPaste, windows.openFiles, notify)
   const opened = items.filter((item) => item.submitted)
@@ -357,7 +357,8 @@ export default function QuickWindows({
         </div>
       )}
       {files.pair && (
-        <JsonPair files={files.pair} close={files.cancel} open={() => files.load(files.pair!)} copy={props.copy} />
+        <JsonPair files={files.pair} autoDetectPaste={props.autoDetectPaste} close={files.cancel}
+          open={() => files.load(files.pair!)} copy={props.copy} />
       )}
     </div>
   )

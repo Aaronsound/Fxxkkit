@@ -12,7 +12,8 @@ import { Modal, usePendingOperation } from './ui'
 import { download } from './catalog'
 import { localTime } from './time'
 import VaultAccounts from './VaultAccounts'
-import VaultReview from './VaultReview'
+import VaultReview, { type ImportPreview } from './VaultReview'
+import { accountReferences } from './VaultSite'
 import VaultSettings, { useVaultSettings } from './VaultSettings'
 import { copyVaultText } from './vaultClipboard'
 import {
@@ -27,7 +28,6 @@ import {
   unlockVault,
   VaultConflict,
   type Session,
-  type ImportPlan,
   type ImportSelection,
 } from './vaultStore'
 import './vault.css'
@@ -230,7 +230,7 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
   backup: () => Promise<boolean>
 }) {
   const [error, setError] = useState('')
-  const [preview, setPreview] = useState<ImportPlan>()
+  const [preview, setPreview] = useState<ImportPreview>()
   const [selected, setSelected] = useState<ImportSelection>(new Map())
   const [reading, setReading] = useState(false)
   const [exported, setExported] = useState(false)
@@ -266,7 +266,13 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
         const text = await file.text()
         if (!alive.current) return
         const backup = await unlockVault(text, master)
-        if (alive.current) setPreview(planImport(session.accounts, backup.accounts))
+        // Include unchanged records in numbering, even if the review lists
+        // only one of several identical-looking accounts.
+        if (alive.current) setPreview({
+          ...planImport(session.accounts, backup.accounts),
+          localRefs: accountReferences(session.accounts),
+          backupRefs: accountReferences(backup.accounts),
+        })
       } else {
         const next = String(form.get('next'))
         if (Array.from(next.trim()).length < minMasterLength) throw new Error('新主密码至少需要 8 个字符。')

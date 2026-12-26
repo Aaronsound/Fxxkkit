@@ -1,11 +1,11 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Braces, ChevronDown, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, CodeXml,
-  Copy, FileJson, Pencil, Search, SquareArrowOutUpRight, X,
+  Box, Brackets, Copy, Ellipsis, FileJson, Pencil, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, X,
 } from 'lucide-react'
 import { jsonEdit, jsonTree, xmlTree, type Branch } from './documentTree'
 import { matches } from './treeSearch'
-import { Modal } from './ui'
+import { DiscardChanges, Modal } from './ui'
 import { mod } from './catalog'
 import './tree.css'
 
@@ -17,13 +17,16 @@ type Props = {
   originalJson?: string
   onEditJson?: (newInput: string) => void
   focusPath?: string
+  treeFolds?: TreeFolds
+  onTreeFolds?: (folds: TreeFolds) => void
 }
 type Expansion = 'initial' | 'all' | 'none'
-type Folds = { mode: Expansion; toggles: Map<string, boolean> }
-type Row = { item: Branch; depth: number; open: boolean; id: string }
+export type TreeFolds = { mode: Expansion; toggles: ReadonlyMap<string, boolean> }
+export type TreeView = { tree?: boolean; treeFolds?: TreeFolds }
+type Row = { item: Branch; depth: number; open: boolean; id: string; defaultOpen: boolean }
 type Selection = { item: Branch; target: HTMLElement; point?: { x: number; y: number } }
-const initial: Folds = { mode: 'initial', toggles: new Map() }
-const expanded: Folds = { mode: 'all', toggles: new Map() }
+const initial: TreeFolds = { mode: 'initial', toggles: new Map() }
+const expanded: TreeFolds = { mode: 'all', toggles: new Map() }
 
 // A comparison points at a concrete node in the outer document. An embedded
 // JSON string may have the same relative path, but must never steal focus.
@@ -48,19 +51,31 @@ function locate(root: Branch, path: string) {
 function rowsOf(
   root: Branch,
   included: Set<Branch> | undefined,
-  { mode, toggles }: Folds,
+  { mode, toggles }: TreeFolds,
+  json: boolean,
   ancestors?: Set<Branch>,
 ) {
   const rows: Row[] = []
-  function visit(item: Branch, depth: number, index: number, prefix: string) {
+  function visit(item: Branch, depth: number, index: number, prefix: string, occurrence = 0) {
     if (included && !included.has(item)) return
-    // Keep the folder route stable when a value is edited, including duplicate keys.
-    const id = item.children ? prefix + index + '/' : ''
+    // JSON keys survive edits and sorting. The occurrence distinguishes duplicate
+    // keys, and the parent route disambiguates identical embedded documents.
+    const id = !item.children ? '' : json
+      ? prefix + JSON.stringify([item.name, item.type, occurrence])
+      : prefix + index + '/'
     const show = ancestors ? ancestors.has(item) :
-      depth <= 3 && !item.embedded && (item.type !== 'Range' || index === 0)
-    const open = toggles.get(id) ?? (mode === 'all' || (mode === 'initial' && show))
-    rows.push({ item, depth, open, id })
-    if (open) item.children?.forEach((child, i) => visit(child, depth + 1, i, id))
+      json ? depth === 0 : depth <= 3 && (item.type !== 'Range' || index === 0)
+    const defaultOpen = mode === 'all' || (mode === 'initial' && show)
+    const open = toggles.get(id) ?? defaultOpen
+    rows.push({ item, depth, open, id, defaultOpen })
+    if (!open || !item.children?.length) return
+    const seen = json && item.children.some(child => child.rawKey && child.children)
+      ? new Map<string, number>() : undefined
+    item.children.forEach((child, i) => {
+      const n = seen?.get(child.name) ?? 0
+      seen?.set(child.name, n + 1)
+      visit(child, depth + 1, i, id, n)
+    })
   }
   visit(root, 0, 0, '')
   return rows
@@ -152,8 +167,17 @@ function EditNode({ original, root, item, save, close }: {
   })
   const [value, setValue] = useState(edit?.value ?? '')
   const [invalid, setInvalid] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { field.current?.select() }, [])
+  function requestClose() {
+    if (!edit || value === edit.value) return close()
+    setDiscarding(true)
+  }
+  function resume() {
+    setDiscarding(false)
+    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }))
+  }
   function apply() {
     if (!edit) return
     let text: string
@@ -168,7 +192,7 @@ function EditNode({ original, root, item, save, close }: {
     save(text)
   }
   return (
-    <Modal title="编辑节点值" close={close} className="node-edit">
+    <Modal title="编辑节点值" close={requestClose} className="node-edit">
       <code>{item.inner && '内嵌 JSON · '}{item.path}</code>
       {!edit ? <p role="alert">节点已变化，请重新选择。</p> : <>
         <textarea ref={field} aria-label="节点值" spellCheck={false} value={value}
@@ -183,24 +207,28 @@ function EditNode({ original, root, item, save, close }: {
           : <p>使用 JSON 语法，字符串请加双引号。确认后同步修改原文。</p>}
       </>}
       <footer>
-        <button className="button" onClick={close}>取消</button>
+        <button className="button" onClick={requestClose}>取消</button>
         <button className="primary" disabled={!edit} title={mod + ' Enter'} onClick={apply}>应用修改</button>
       </footer>
+      {discarding && <DiscardChanges message="节点值尚未应用。放弃后会丢失本次编辑，原文保持不变。"
+        cancel={resume} discard={close} />}
     </Modal>
   )
 }
 
-export const Tree = memo(function Tree({ source, language, copy, onOpenJson, originalJson, onEditJson, focusPath }: Props) {
+export const Tree = memo(function Tree({ source, language, copy, onOpenJson, originalJson, onEditJson,
+  focusPath, treeFolds, onTreeFolds }: Props) {
   const [search, setSearch] = useState('')
   const query = useDeferredValue(search.trim())
   const [cursor, setCursor] = useState(0)
   const [editing, setEditing] = useState<{ item: Branch; original: string; root: Branch }>()
   const pendingEdit = useRef<{ text: string; hit: number } | undefined>(undefined)
   // Searching temporarily expands matching paths. Esc restores the original view.
-  const [normal, setNormal] = useState(initial)
+  const [local, setLocal] = useState(initial)
   const [results, setResults] = useState(expanded)
-  const folds = query ? results : normal
-  const setFolds = query ? setResults : setNormal
+  const json = language === 'json'
+  const folds = query ? results : treeFolds ?? local
+  const setFolds = query ? setResults : onTreeFolds ?? setLocal
   const [selection, setSelection] = useState<Selection>()
   const input = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -218,13 +246,11 @@ export const Tree = memo(function Tree({ source, language, copy, onOpenJson, ori
   const current = focus?.target ?? hits?.[cursor]
   const term = filtered?.query ?? ''
   const rows = useMemo(
-    () => tree ? rowsOf(tree, filtered?.included, folds, focus?.ancestors) : [],
-    [tree, filtered, folds, focus],
+    () => tree ? rowsOf(tree, filtered?.included, folds, json, focus?.ancestors) : [],
+    [tree, filtered, folds, json, focus],
   )
   useLayoutEffect(() => {
-    if (!pendingEdit.current || pendingEdit.current.text !== originalJson) {
-      setNormal((old) => old.toggles.size ? { ...old, toggles: new Map() } : old)
-    }
+    setLocal(old => old.toggles.size ? { ...old, toggles: new Map() } : old)
   }, [tree, focus])
   useLayoutEffect(() => {
     setSelection(undefined)
@@ -330,11 +356,20 @@ export const Tree = memo(function Tree({ source, language, copy, onOpenJson, ori
       }}>
         {!rows.length && <div className="tree-empty">{filtered?.empty}</div>}
         <div style={{ paddingTop: start * 1.95 + 'em', paddingBottom: (rows.length - end) * 1.95 + 'em' }}>
-          {rows.slice(start, end).map(({ item, depth, open, id }, index) => {
+          {rows.slice(start, end).map(({ item, depth, open, id, defaultOpen }, index) => {
             const folder = !!item.children?.length
-            const toggle = () => setFolds((old) => ({ ...old, toggles: new Map(old.toggles).set(id, !open) }))
+            const collection = json && (item.type === 'Object' || item.type === 'Array')
+            const toggle = () => {
+              const toggles = new Map(folds.toggles)
+              if (open === defaultOpen) toggles.set(id, !open)
+              else toggles.delete(id)
+              setFolds({ mode: folds.mode, toggles })
+            }
+            const FolderIcon = item.type === 'Array' ? Brackets : Box
+            const ToggleIcon = json ? open ? SquareMinus : SquarePlus : ChevronRight
             const label = <><b>{highlight(item.name || '""', term)}</b>
-              {!item.embedded && <span className={'tree-' + item.type}>{item.children ? item.value : highlight(item.value, term)}</span>}</>
+              {collection ? (!open || !folder) && <span className="tree-size">({item.value.slice(1, -1)})</span>
+                : !item.embedded && <span className={'tree-' + item.type}>{item.children ? item.value : highlight(item.value, term)}</span>}</>
             return (
               <div key={start + index} className={'tree-line' + (folder ? '' : ' leaf')}
                 aria-current={current === item ? 'true' : undefined}
@@ -349,13 +384,20 @@ export const Tree = memo(function Tree({ source, language, copy, onOpenJson, ori
                 {folder && (
                   <button className="tree-arrow" aria-expanded={open} onClick={toggle}
                     aria-label={(open ? '折叠 ' : '展开 ') + item.name}>
-                    <ChevronRight size={14} />
+                    <ToggleIcon size={14} />
                   </button>
                 )}
                 {item.path ? (
-                  <button className="node-label" title={item.xml ? '复制 XPath 或节点值' : '点击或右键查看节点操作'}
-                    onClick={(event) => setSelection({ item, target: event.currentTarget })}>{label}</button>
+                  <button className="node-label" title={collection && folder ? '点击展开或折叠，右键查看节点操作' :
+                    item.xml ? '复制 XPath 或节点值' : '点击或右键查看节点操作'}
+                    aria-expanded={collection && folder ? open : undefined}
+                    onClick={(event) => collection && folder ? toggle() : setSelection({ item, target: event.currentTarget })}>
+                    {collection && <FolderIcon size={14} className={'tree-kind tree-' + item.type} aria-hidden="true" />}
+                    {label}
+                  </button>
                 ) : <button className="tree-range" onClick={toggle}>{label}</button>}
+                {collection && folder && <button className="tree-more" title="节点操作" aria-label={'节点操作 ' + item.name}
+                  onClick={(event) => setSelection({ item, target: event.currentTarget })}><Ellipsis size={15} /></button>}
                 {item.embedded && (folder ? (
                   <button className="tree-embedded" aria-expanded={open} title={open ? '折叠内嵌 JSON' : '展开内嵌 JSON'}
                     onClick={toggle}>{item.value}</button>

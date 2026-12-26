@@ -1,19 +1,22 @@
 import { ids } from './catalog'
 import type { ToolTab } from './useTabs'
+import type { TreeView } from './Tree'
 
-export type QuickStep = {
+export type QuickStep = TreeView & {
   label: string
   jsonSteps?: import('./jsonChain').JsonStep[]
   input: string
   filename?: string
   openedFilename?: string
-  tree?: boolean
   manual?: boolean
   edited?: boolean
   paused?: 'cancel' | 'choose'
 }
 export type QuickDraft = QuickStep & {
-  // Undefined means this Markdown editor has no confirmed save to compare against.
+  detecting?: 'paste' | 'result'
+  folded?: boolean
+  // For Markdown, compare against the opened file or last confirmed write.
+  // Keep false even for an emptied file. Other inputs have no baseline.
   saved?: boolean
   name?: string
   steps?: QuickStep[]

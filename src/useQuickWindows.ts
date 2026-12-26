@@ -129,6 +129,8 @@ export function useQuickWindows() {
       const unchanged = item.draft?.input === draft.input && item.draft?.label === draft.label &&
         item.draft?.filename === draft.filename && item.draft?.openedFilename === draft.openedFilename &&
         item.draft?.manual === draft.manual && item.draft?.steps === draft.steps && item.draft?.jsonSteps === draft.jsonSteps &&
+        item.draft?.tree === draft.tree && item.draft?.treeFolds === draft.treeFolds && item.draft?.paused === draft.paused &&
+        item.draft?.folded === draft.folded && item.draft?.detecting === draft.detecting &&
         item.draft?.saved === draft.saved && item.draft?.future === draft.future && item.draft?.edited === draft.edited
       if (item.generator === generator && (generator || unchanged)) return old
       const next = {

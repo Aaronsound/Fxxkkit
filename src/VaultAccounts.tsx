@@ -73,23 +73,24 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
   }, [accounts])
   const selected = groups.find((group) => 'group:' + group === filter)
   const selectedEnv = usedEnvironments.find(item => 'env:' + item === envFilter)
+  const references = useMemo(() => accountReferences(accounts), [accounts])
   const matches = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-    return accounts.filter(({ name, url, username, group, environment, note }) => {
+    return accounts.filter(({ id, name, url, username, group, environment, note }) => {
       if (selected !== undefined && selected !== (group || '')) return false
       if (selectedEnv !== undefined && selectedEnv !== (environment || '')) return false
       if (!terms.length) return true
       // Search the account fields together, never its password.
       const text = [name, url, username, group, environment, note].join('\n').toLowerCase()
-      return terms.every(term => text.includes(term))
+      const reference = references.get(id)?.toLowerCase()
+      return terms.every(term => reference === term || text.includes(term))
     })
-  }, [accounts, selected, selectedEnv, query])
+  }, [accounts, references, selected, selectedEnv, query])
   const candidate = panel?.action === 'delete' ? undefined : panel?.entry
   const url = website(candidate?.url || '')
   const username = candidate?.username.trim()
   const login = url && username ? loginIdentity({ url: url.href, username }) : undefined
   const logins = useMemo(() => byLogin(accounts), [accounts])
-  const references = useMemo(() => accountReferences(accounts), [accounts])
   const environment = candidate?.environment?.trim() || ''
   // A previously accepted duplicate can still update its password or notes.
   // Recheck other records if the login changes or its environment now overlaps.
@@ -220,7 +221,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
               <Search size={16} />
               <input
                 aria-label="搜索账号"
-                placeholder="搜索账号，多个关键词用空格分隔"
+                placeholder={references.size ? '搜索账号或 #编号，空格分隔关键词' : '搜索账号，多个关键词用空格分隔'}
                 autoComplete="off"
                 spellCheck={false}
                 value={query}
