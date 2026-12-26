@@ -1,6 +1,7 @@
 {
   "name": "fxxkkit",
-  "version": "0.3.7",
+  "productName": "Fxxkkit",
+  "version": "0.3.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -45,6 +46,6 @@
     "vite-plugin-singlefile": "^2.3.4"
   },
   "main": "desktop/main.cjs",
-  "description": "fxxkkit 开发者工具箱",
-  "author": "fxxkkit"
+  "description": "Fxxkkit 开发者工具箱",
+  "author": "Fxxkkit"
 }

@@ -73,7 +73,7 @@ function Logo({ children }: { children?: React.ReactNode }) {
     <div className="brand">
       <img src={brand} width="33" height="33" alt="" />
       {children}
-      fxxkkit
+      Fxxkkit
     </div>
   )
 }
@@ -327,7 +327,7 @@ function App() {
   }
 
   useEffect(() => {
-    document.title = (minimal ? '极简模式' : active?.name || titleOf(page)) + ' · fxxkkit'
+    document.title = (minimal ? '极简模式' : active?.name || titleOf(page)) + ' · Fxxkkit'
     if (!minimal && !searching)
       sidebar.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
   }, [page, current, active?.name, searching, collapsed, focused, minimal])

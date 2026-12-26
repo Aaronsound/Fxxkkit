@@ -1,11 +1,11 @@
 <div align="center">
-  <img alt="fxxkkit" src="src/brand.png" width="96" />
-  <h1>fxxkkit</h1>
+  <img alt="Fxxkkit" src="src/brand.png" width="96" />
+  <h1>Fxxkkit</h1>
   <p>在本机格式化 JSON 和 XML、编辑 Markdown、转换文本与管理账号。</p>
   <p>macOS · Windows · 简体中文</p>
 </div>
 
-把接口响应粘贴到 fxxkkit，按 Enter 就能在左侧编辑原文、右侧查看结果。修改原文时结果自动更新。打开多个窗口，可以同时对照不同环境的响应，或把格式化后的数据插入 Markdown 文档。
+把接口响应粘贴到 Fxxkkit，按 Enter 就能在左侧编辑原文、右侧查看结果。修改原文时结果自动更新。打开多个窗口，可以同时对照不同环境的响应，或把格式化后的数据插入 Markdown 文档。
 
 ![极简模式中的 JSON 树形视图](preview/fxxkkit-json.png)
 
@@ -15,9 +15,9 @@
 
 | 平台 | 文件 | 安装方式 |
 | --- | --- | --- |
-| macOS Apple 芯片 | `fxxkkit-0.3.7-macOS-arm64.dmg` | 打开磁盘映像，将 fxxkkit 拖到“应用程序” |
-| macOS Intel | `fxxkkit-0.3.7-macOS-x64.dmg` | 打开磁盘映像，将 fxxkkit 拖到“应用程序” |
-| Windows 64 位 | `fxxkkit-0.3.7-Windows-x64-Setup.exe` | 运行安装程序，选择安装目录 |
+| macOS Apple 芯片 | `Fxxkkit-0.3.8-macOS-arm64.dmg` | 打开磁盘映像，将 Fxxkkit 拖到“应用程序” |
+| macOS Intel | `Fxxkkit-0.3.8-macOS-x64.dmg` | 打开磁盘映像，将 Fxxkkit 拖到“应用程序” |
+| Windows 64 位 | `Fxxkkit-0.3.8-Windows-x64-Setup.exe` | 运行安装程序，选择安装目录 |
 
 也可以运行 `npm run build`，用浏览器直接打开 `dist/index.html`。
 
@@ -62,6 +62,6 @@
 
 | 目标 | 构建命令 | 在目标平台验证打包后的程序 |
 | --- | --- | --- |
-| macOS Apple 芯片 | `npm run pack:mac` | `npm run test:desktop -- release/fxxkkit/mac-arm64/fxxkkit.app` |
-| macOS Intel | `npm run pack:mac-intel` | `npm run test:desktop -- release/fxxkkit/mac/fxxkkit.app` |
-| Windows x64 | `npm run pack:win` | `npm run test:desktop -- release/fxxkkit/win-unpacked/fxxkkit.exe` |
+| macOS Apple 芯片 | `npm run pack:mac` | `npm run test:desktop -- release/fxxkkit/mac-arm64/Fxxkkit.app` |
+| macOS Intel | `npm run pack:mac-intel` | `npm run test:desktop -- release/fxxkkit/mac/Fxxkkit.app` |
+| Windows x64 | `npm run pack:win` | `npm run test:desktop -- release/fxxkkit/win-unpacked/Fxxkkit.exe` |

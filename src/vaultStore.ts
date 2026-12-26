@@ -33,7 +33,7 @@ function connect(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => request.result.createObjectStore(store)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(new Error(storageError))
-    request.onblocked = () => reject(new Error('请关闭其他 fxxkkit 窗口后重试。'))
+    request.onblocked = () => reject(new Error('请关闭其他 Fxxkkit 窗口后重试。'))
   })
 }
 

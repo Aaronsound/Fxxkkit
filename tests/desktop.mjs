@@ -1,4 +1,4 @@
-// node tests/desktop.mjs "/path/to/fxxkkit.app" or "C:\path\to\fxxkkit.exe"
+// node tests/desktop.mjs "/path/to/Fxxkkit.app" or "C:\path\to\Fxxkkit.exe"
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 
 const target = process.argv[2] || process.env.FXXKKIT_EXECUTABLE || '--dev'
-const binary = target.endsWith('.app') ? path.join(target, 'Contents/MacOS/fxxkkit') : target
+const binary = target.endsWith('.app') ? path.join(target, 'Contents/MacOS/Fxxkkit') : target
 const root = fileURLToPath(new URL('..', import.meta.url))
 const profile = await mkdtemp(path.join(tmpdir(), 'fxxkkit-smoke-'))
 const args = ['--user-data-dir=' + profile]
@@ -31,15 +31,15 @@ try {
   assert.equal(await realpath(dataDir), await realpath(profile))
   assert.equal(await desktop.evaluate(({ app }) => app.hasSingleInstanceLock()), true)
   assert.equal(await desktop.evaluate(({ app }) => app.isPackaged), !dev)
-  if (!dev) assert.equal(await desktop.evaluate(({ app }) => app.getName()), 'fxxkkit')
+  if (!dev) assert.equal(await desktop.evaluate(({ app }) => app.getName()), 'Fxxkkit')
   const page = await desktop.firstWindow({ timeout: 12000 })
   // Cold starts under Rosetta can delay the first render and input event.
   page.setDefaultTimeout(20000)
   // Electron's native close handler may already have dismissed Chromium's beforeunload dialog.
   page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}))
   const button = (name) => page.getByRole('button', { name, exact: true })
-  await page.locator('.quick-brand').getByText('fxxkkit', { exact: true }).waitFor()
-  assert.match(await page.title(), /fxxkkit$/)
+  await page.locator('.quick-brand').getByText('Fxxkkit', { exact: true }).waitFor()
+  assert.match(await page.title(), /Fxxkkit$/)
   await button('返回工作区').click()
   assert.match(page.url(), /^file:.*\/dist\/index\.html$/)
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined')

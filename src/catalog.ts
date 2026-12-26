@@ -149,7 +149,7 @@ export const tools = {
     icon: Hash,
     color: '#7d5ce5',
     info: '计算文本的 SHA 系列摘要',
-    sample: 'Hello, fxxkkit!',
+    sample: 'Hello, Fxxkkit!',
   },
   uuid: {
     name: 'UUID 生成',

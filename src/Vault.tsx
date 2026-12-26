@@ -377,7 +377,7 @@ export default function Vault({ title, notify }: VaultProps) {
         notify(new VaultConflict().message)
         return
       }
-      download(current, 'fxxkkit-密码库-' + new Date().toISOString().slice(0, 10) + '.fxxkkit')
+      download(current, 'Fxxkkit-密码库-' + new Date().toISOString().slice(0, 10) + '.fxxkkit')
     } catch {
       if (epoch.current === attempt) notify('备份失败，请检查本地存储后重试。')
     } finally {

@@ -101,7 +101,7 @@ function showWindow() {
     return mainWindow
   }
   const win = new BrowserWindow({
-    title: 'fxxkkit',
+    title: 'Fxxkkit',
     width: 1280,
     height: 845,
     minWidth: 840,
@@ -150,7 +150,7 @@ function showWindow() {
   })
   win.loadURL(entry).catch(() => {
     if (win.isDestroyed()) return
-    dialog.showErrorBox('无法启动 fxxkkit', '应用文件加载失败，请重新安装。')
+    dialog.showErrorBox('无法启动 Fxxkkit', '应用文件加载失败，请重新安装。')
     app.quit()
   })
   return win
@@ -198,21 +198,21 @@ function installMenu() {
         { label: '最小化', role: 'minimize' },
         { label: '切换全屏', role: 'togglefullscreen' },
         { type: 'separator' },
-        { label: '显示 fxxkkit', click: showWindow },
+        { label: '显示 Fxxkkit', click: showWindow },
       ],
     },
   ]
   if (mac)
     menu.unshift({
-      label: 'fxxkkit',
+      label: 'Fxxkkit',
       submenu: [
-        { label: '关于 fxxkkit', role: 'about' },
+        { label: '关于 Fxxkkit', role: 'about' },
         { type: 'separator' },
-        { label: '隐藏 fxxkkit', role: 'hide' },
+        { label: '隐藏 Fxxkkit', role: 'hide' },
         { label: '隐藏其他应用', role: 'hideOthers' },
         { label: '显示全部', role: 'unhide' },
         { type: 'separator' },
-        { label: '退出 fxxkkit', role: 'quit' },
+        { label: '退出 Fxxkkit', role: 'quit' },
       ],
     })
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu))

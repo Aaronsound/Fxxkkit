@@ -66,7 +66,7 @@ try {
   const downloaded = first.waitForEvent('download')
   await button(first, '加密备份').click()
   const file = await downloaded
-  assert.match(file.suggestedFilename(), /^fxxkkit-密码库-.*\.fxxkkit$/)
+  assert.match(file.suggestedFilename(), /^Fxxkkit-密码库-.*\.fxxkkit$/)
   assert.equal(await file.failure(), null)
   await context.close()
   console.log('密码库显示、并发更新、锁定与备份测试通过')

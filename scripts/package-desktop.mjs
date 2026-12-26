@@ -13,10 +13,10 @@ for (const file of ['dist/index.html', 'desktop/main.cjs', 'desktop/preload.cjs'
   await mkdir(path.dirname(destination), { recursive: true })
   await copyFile(file, destination)
 }
-const { name, version, main, description, author } = pkg
+const { name, productName, version, main, description, author } = pkg
 await writeFile(
   path.join(app, 'package.json'),
-  JSON.stringify({ name, version, main, description, author }),
+  JSON.stringify({ name, productName, version, main, description, author }),
 )
 
 // Local preview builds never use the developer's signing identities.
@@ -29,7 +29,7 @@ await build({
   publish: 'never',
   config: {
     appId: 'com.workkit.desktop',
-    productName: pkg.name,
+    productName,
     directories: { app, output: 'release/fxxkkit', buildResources: 'build-assets' },
     files: ['desktop/*.cjs', 'dist/index.html', '!**/node_modules/**', '!node_modules/**/*'],
     electronVersion: pkg.devDependencies.electron,
@@ -44,7 +44,7 @@ await build({
       artifactName: '${productName}-${version}-macOS-${arch}.${ext}',
     },
     dmg: {
-      title: pkg.name,
+      title: productName,
       contents: [
         { x: 135, y: 156, type: 'file' },
         { x: 405, y: 156, type: 'link', path: '/Applications' },

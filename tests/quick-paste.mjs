@@ -42,7 +42,7 @@ try {
 
   await area.waitFor()
   assert.equal(await page.locator('.quick-tab:visible').count(), 0)
-  await page.locator('.quick-brand').getByText('fxxkkit').waitFor()
+  await page.locator('.quick-brand').getByText('Fxxkkit', { exact: true }).waitFor()
   await button('圣诞帽').click({ button: 'right' })
   await button('不挂').click()
   await button('开启挂饰').click()
@@ -67,7 +67,7 @@ try {
     ['0o77', '8 进制转 10 进制', '63'],
     ['0b101', '2 进制转 10 进制', '5'],
     ['name,id\nTom,001', 'CSV 转 JSON', JSON.stringify([{ name: 'Tom', id: '001' }], null, 2)],
-    ['# fxxkkit', 'Markdown 预览', 'fxxkkit'],
+    ['# Fxxkkit', 'Markdown 预览', 'Fxxkkit'],
     ['{"url":"%20"}', 'JSON 格式化', '{\n  "url": "%20"\n}'],
   ]) {
     await paste(text, action)
