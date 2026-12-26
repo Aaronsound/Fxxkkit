@@ -1,5 +1,47 @@
 # 版本说明
 
+## [v0.7.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.7.0) · JSON 连续处理、粘贴识别策略与时区转换
+
+2026-12-27
+
+接口返回了带转义的 `{\"id\":1}`？在 JSON 工具中依次点「还原」「格式化」，就能切换到树形视图，或用还原后的结果做对比。左侧始终保留原文。
+
+### 新功能
+
+- **JSON 连续处理**　极简模式和工作区都能接着上一步结果处理。点步骤名可回退，点「从原文开始」可重新选择操作。经过转义、还原等改变结构的操作后，树形视图只读。
+- **内容识别**　在「设置 → 内容识别」选择「智能识别」「手动优先」或「关闭识别」。手动优先时，选定 Base64 编码后再粘贴 JSON，当前窗口仍会编码。点图钉可恢复自动识别。撤销整段粘贴时，原文与操作一起恢复。
+- **时间戳转换**　支持带 `Z` 或 `+08:00` 等偏移的日期。工作区可选择目标地区或自定义 UTC 偏移。毫秒切换到秒再切回来，原有毫秒值会保留。
+- **密码库单实例**　从另一种模式打开密码库后，按 `⌘P` 或 `Ctrl+P` 只会搜到一个密码库窗口。离开密码库时仍会锁定。
+- **账号搜索与隐私**　可搜索「订单 生产」等多个关键词，叠加分组和环境筛选。修改或清空筛选条件会隐藏已显示的密码。加密备份文件名使用本地日期和时间，精确到毫秒。
+- **Markdown 保存状态**　桌面端成功保存后，继续输入再撤销到保存时的内容，修改标记会消失，关闭时也不会再提示保存。保存期间追加的修改仍会保留为草稿。
+
+### 修复与改进
+
+本版包含 v0.6.1 本地预览中的六项修复。
+
+- **工作区清空撤销**　恢复全文、文件名和原有换行格式。分段文件还能回到清空前的段落和光标位置。
+- **Windows 换行**　分段文件中的正则查找按实际行数匹配行首、行尾，避免在 CRLF 中间重复插入替换内容。
+- **极简模式生成器**　已有原文时，选择生成 UUID 或密码，执行后才会新开窗口。关闭生成器可回到原文。
+- **防止误关**　改过 JSON 对比内容、匹配规则或密码库账号后，关闭弹窗会先确认，默认选中「继续编辑」。
+- **插入 Markdown**　向已有文档追加代码块时保留末尾空格和换行格式，自动定位到插入处。撤销一次即可移除这次追加的内容。
+- **取消备份检查**　按 Esc 取消检查后，可以重新导入备份或修改主密码。已经开始写入时需等待写入完成。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。普通窗口默认在本机明文保存草稿，处理敏感内容请使用临时窗口。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.7.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/Fxxkkit-0.7.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.7.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/Fxxkkit-0.7.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.7.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/Fxxkkit-0.7.0-Windows-x64-Setup.exe) |
+
+macOS 请打开 DMG，将 Fxxkkit 拖到「应用程序」。Windows 请运行 EXE，按提示选择安装目录。
+
+34 组回归测试和大文件 JSON、XML 测试均已通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/SHA256SUMS-0.7.0.txt) · [查看 v0.6.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.6.0...v0.7.0)
+
 ## [v0.6.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.6.0) · JSON 嵌套数组对比、全文编辑与密码库环境标签
 
 2026-12-27

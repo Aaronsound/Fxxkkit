@@ -16,6 +16,7 @@ import {
   Maximize,
   Minimize,
   Paperclip,
+  Pin,
   RefreshCw,
   PanelRightClose,
   PanelRightOpen,
@@ -35,7 +36,8 @@ import { IconButton } from './ui'
 import { MarkdownPreview } from './Markdown'
 import { Tree } from './Editor'
 import JsonCompare from './CompareDialog'
-import { JsonTools, JsonViewSwitch } from './QuickJsonTools'
+import { JsonTools, JsonTrail, JsonViewSwitch } from './QuickJsonTools'
+import { changesJsonStructure, jsonModes, jsonStep, nextJsonSteps, type JsonStep } from './jsonChain'
 import { useQuickResult } from './useQuickResult'
 import { resolveDetectedAction } from './quickDetection'
 import QuickUndo from './QuickUndo'
@@ -49,8 +51,19 @@ import ActionPicker from './ActionPicker'
 import { actions, type Action } from './quickActions'
 
 type Detection = 'paste' | 'result'
+type PasteState = {
+  action: Action
+  manual: boolean
+  tree: boolean
+  edited: boolean
+  jsonSteps?: QuickStep['jsonSteps']
+  detect?: boolean
+  paused?: QuickStep['paused']
+  wasSaved?: boolean
+}
 type Cleared = {
   input: string
+  jsonSteps?: JsonStep[]
   filename?: string
   openedFilename?: string
   savedText?: string
@@ -69,12 +82,15 @@ type Props = {
   active: boolean
   submitted: boolean
   onSubmit: (key: string) => void
+  launchOption?: string
+  onGenerate: (origin: string, generator: string, option: string) => void
   logo: ReactNode
   focused: boolean
   toggleFocus: () => void
   windowKey: string
   charm: ReactNode
   autoDetectPaste: boolean
+  manualFirst: boolean
   indent: string
   onVault: () => void
   copy: (text: string) => Promise<boolean>
@@ -86,19 +102,22 @@ type Props = {
   openJson: (input: string) => void
   onOpenFiles: (files: File[]) => void
   onOpen: (id: ToolId, draft: Partial<Draft>, temporary?: boolean) => void
-  confirmReplace: (kind: 'file' | 'result' | 'branch', task: () => void) => void
+  confirmReplace: (kind: 'file' | 'result' | 'reuse' | 'branch', task: () => void) => void
 }
 
 export default function QuickMode({
   active,
-  submitted,
+  submitted: hasTab,
   onSubmit,
+  launchOption,
+  onGenerate,
   logo,
   focused,
   toggleFocus,
   windowKey,
   charm,
   autoDetectPaste,
+  manualFirst,
   indent,
   onVault,
   copy,
@@ -112,10 +131,16 @@ export default function QuickMode({
   openJson,
   confirmReplace,
 }: Props) {
-  const [action, setAction] = useState(
+  const [documentAction, setAction] = useState(
     () => actions.find((item) => item.label === initialDraft?.label) ?? actions[0],
   )
+  // Choosing a generator in an occupied editor prepares parameters only.
+  // Execution opens a separate window, leaving the source and its history intact.
+  const [preparing, setPreparing] = useState<Action>()
+  const action = preparing ?? documentAction
+  const submitted = hasTab && !preparing
   const [sourceText, setSourceText] = useState(initialDraft?.input ?? '')
+  const [jsonSteps, setJsonSteps] = useState(initialDraft?.jsonSteps)
   const [filename, setFilename] = useState(initialDraft?.filename)
   const [openedFilename, setOpenedFilename] = useState(initialDraft?.openedFilename ?? initialDraft?.filename)
   const [steps, setSteps] = useState<QuickStep[]>(initialDraft?.steps ?? [])
@@ -130,7 +155,10 @@ export default function QuickMode({
     setMdPage(undefined)
     setSavedText(undefined)
   }
-  const [options, setOptions] = useState({ uuid: '', password: '' })
+  const [options, setOptions] = useState(() => ({
+    uuid: action.id === 'uuid' ? launchOption ?? '' : '',
+    password: action.id === 'password' ? launchOption ?? '' : '',
+  }))
   const [reveal, setReveal] = useState(false)
   const [tree, setTree] = useState(false)
   const [comparing, setComparing] = useState(false)
@@ -146,7 +174,9 @@ export default function QuickMode({
   const [detecting, setDetecting] = useState<Detection>()
   const [cleared, setCleared] = useState<Cleared>()
   const expireUndo = useCallback(() => setCleared(undefined), [])
-  const manualChoice = useRef(!!initialDraft?.label && !action.paste)
+  const [manualChoice, setManualChoice] = useState(!!initialDraft?.manual)
+  const pinned = autoDetectPaste && manualFirst && manualChoice
+  const canDetect = autoDetectPaste && !pinned
   const showing = submitted && !folded
   const { ratio, divider } = usePaneSplit(245, showing)
   const focusButton = (
@@ -161,11 +191,20 @@ export default function QuickMode({
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'uuid' || id === 'password'
   const input = generator ? options[id] : sourceText
-  function changeInput(text: string) {
-    if (!generator) setEdited(true)
-    edit(text)
+  function changeInput(text: string, paste?: PasteState) {
+    if (preparing) return setOptions((old) => ({ ...old, [id]: text }))
+    if (!generator) setEdited(paste?.edited ?? true)
+    edit(text, paste?.action)
+    if (paste) {
+      setManualChoice(paste.manual)
+      setTree(paste.tree)
+      setJsonSteps(paste.jsonSteps)
+      if (paste.wasSaved && action.id !== 'md') setSavedText(text)
+      if (paste.detect) setDetecting('paste')
+      if (paste.paused) conversion.pause(paste.paused)
+    }
   }
-  const history = useTextHistory(input, changeInput, {
+  const history = useTextHistory<PasteState>(input, changeInput, {
     disabled: generator || !active, undoClear: cleared ? undoClear : undefined,
     onRestore: markdown ? setMdPage : undefined,
   })
@@ -178,15 +217,17 @@ export default function QuickMode({
   // editor must use that same boundary rather than re-splitting at 64 KiB.
   const [editedPages, setEditedPages] = useState<PageLayout>()
   useEffect(() => {
-    if (editedPages && editedPages.value !== input && editedPages.value !== cleared?.input) setEditedPages(undefined)
-  }, [editedPages, input, cleared])
+    if (editedPages && editedPages.value !== sourceText && editedPages.value !== cleared?.input) setEditedPages(undefined)
+  }, [editedPages, sourceText, cleared])
   const navigatePage = linked ? (offset: number) => setMdPage({ offset }) : undefined
   const targetPage = find.match ?? (linked ? mdPage : jump ?? history.caret)
-  const conversion = useQuickResult(input, action, generator ? '' : indent, submitted && !detecting)
+  const conversion = useQuickResult(input, action, generator ? '' : indent, submitted && !detecting,
+    launchOption !== undefined, preparing ? undefined : jsonSteps)
   const { result, paused } = conversion
-  const error = fileError || conversion.error
+  const error = preparing ? '' : fileError || conversion.error
   const busy = conversion.busy || loading || !!detecting
-  const errorAt = useMemo(() => errorOffset(input, conversion.error), [input, conversion.error])
+  const errorAt = useMemo(() => jsonSteps && jsonSteps.length > 1 ? undefined : errorOffset(input, conversion.error),
+    [input, conversion.error, jsonSteps])
   const json = id === 'json' || (id === 'csv' && mode === 1)
   const nextAction = useNextAction(action, !busy && !json && autoDetectPaste ? result : undefined, input)
   const limited = !!result && result.length > 2 * 1024 * 1024
@@ -201,8 +242,16 @@ export default function QuickMode({
     }
   }, [action, result, limited, id])
   const showTree = tree && treeAvailable
-  const editableTree = !busy && id === 'json' && (!action.transform || action.label === 'JSON 键名排序')
-  const draft = { ...sample(id), filename, openedFilename, input, mode, from, to, touched: true }
+  const currentJson = jsonStep(action)
+  const jsonMode = jsonModes.findIndex(step => step === currentJson)
+  // Tree edits target exact source ranges. A decoded document no longer has
+  // those ranges, but still supports viewing, searching and opening a node.
+  const editableTree = !busy && id === 'json' && !changesJsonStructure(jsonSteps) &&
+    (!action.transform || action.label === 'JSON 键名排序')
+  const comparison = (jsonSteps || action.transform) && jsonMode >= 0 && result !== undefined ? result : input
+  const draft = { ...sample(id), filename, openedFilename, input, from, to, touched: id !== 'time',
+    mode: jsonMode >= 0 ? jsonMode : mode,
+    jsonSteps: jsonSteps ?? (currentJson && jsonMode >= 2 ? [currentJson] : undefined) }
 
   async function save(saveAs = false) {
     if (generator) return
@@ -213,6 +262,7 @@ export default function QuickMode({
     }
     const suggested = resultFilename(action, filename, result)
     if (!markdown) return downloadResult(result!, suggested, notify)
+    history.checkpoint()
     const name = await mdSave.save(suggested, input, saveAs)
     if (name) {
       setFilename(name)
@@ -254,10 +304,13 @@ export default function QuickMode({
 
   useLayoutEffect(() => {
     // Generator settings and generated results never enter draft storage.
+    if (preparing) return
     const saved = markdown && savedText !== undefined ? savedText === sourceText : undefined
-    const draft = { input: sourceText, label: action.label, steps, future, edited, filename, openedFilename, saved }
+    const draft = { input: sourceText, label: action.label, steps, future, edited, filename, openedFilename,
+      saved, jsonSteps, manual: manualChoice }
     onDraft(windowKey, draft, generator ? action.label : undefined)
-  }, [sourceText, action, generator, onDraft, windowKey, steps, future, edited, filename, openedFilename, markdown, savedText])
+  }, [sourceText, action, generator, onDraft, windowKey, steps, future, edited, filename, openedFilename,
+    markdown, savedText, preparing, jsonSteps, manualChoice])
   useEffect(() => {
     if (!showing && !find.bar) area.current?.focus()
     return () => {
@@ -265,6 +318,19 @@ export default function QuickMode({
       setReveal(false)
     }
   }, [showing])
+
+  useEffect(() => {
+    if (!preparing || !active) return
+    function dismiss(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return
+      if (event.key !== 'Escape' && !((event.ctrlKey || event.metaKey) &&
+        !event.altKey && !event.shiftKey && event.code === 'KeyW')) return
+      event.preventDefault()
+      setPreparing(undefined)
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [preparing, active])
 
   function stopFile() {
     fileTask.current?.abort()
@@ -276,6 +342,7 @@ export default function QuickMode({
     stopFile()
     setJump(undefined)
     if (value === '') setMdPage(undefined)
+    if (next !== action || value === '') setJsonSteps(undefined)
     if (next !== action) resetDocument()
     setFileError('')
     setCleared(undefined)
@@ -288,7 +355,7 @@ export default function QuickMode({
     }
     setReveal(false)
     if (next !== action) {
-      manualChoice.current = false
+      setManualChoice(false)
       setAction(next)
       setTree(false)
     }
@@ -297,16 +364,37 @@ export default function QuickMode({
   function choose(next: Action) {
     if (next.id === 'vault') return onVault()
     if (next === action && generator) return
+    const occupied = !generator && (hasTab || sourceText || filename || steps.length || future.length || cleared)
+    if ((next.id === 'uuid' || next.id === 'password') && (preparing || occupied)) {
+      stopFile()
+      setDetecting(undefined)
+      setPreparing(next)
+      return
+    }
+    if (preparing) {
+      setPreparing(undefined)
+      if (next === documentAction) return
+    }
     edit(undefined, next)
-    manualChoice.current = true
+    const step = jsonStep(next)
+    if (step && submitted && input) setJsonSteps(nextJsonSteps(jsonSteps, currentJson, step,
+      !!conversion.error || conversion.sourceChanged))
+    setManualChoice(true)
     if (submitted && !generator && next === action && input) conversion.run()
+  }
+
+  function revisitJson(path: JsonStep[]) {
+    const target = path.at(-1) ?? '格式化'
+    choose(actions.find(item => jsonStep(item) === target)!)
+    setJsonSteps(path.length ? path : undefined)
+    setTree(false)
   }
 
   // React Activity stops effects in hidden windows. Keep the pending intent in state
   // so returning to the window starts a fresh worker for exactly this input.
   useEffect(() => {
     if (!detecting) return
-    if (!autoDetectPaste) {
+    if (!canDetect) {
       setDetecting(undefined)
       return
     }
@@ -315,11 +403,12 @@ export default function QuickMode({
       const kind = await background({ kind: 'detect', text: sourceText }, controller.signal)
         .catch(() => undefined)
       if (controller.signal.aborted) return
-      const next = resolveDetectedAction(action, kind || undefined, manualChoice.current)
+      const next = resolveDetectedAction(action, kind || undefined, manualChoice)
       if (next !== action) {
         resetDocument()
-        manualChoice.current = false
+        setManualChoice(false)
         setAction(next)
+        setJsonSteps(undefined)
         setTree(false)
       }
       if (!kind && detecting === 'result') conversion.pause('choose')
@@ -327,26 +416,35 @@ export default function QuickMode({
     }
     detect()
     return () => controller.abort()
-  }, [detecting, sourceText, autoDetectPaste, action])
+  }, [detecting, sourceText, canDetect, action, manualChoice])
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (!autoDetectPaste || generator || isLargeText(input)) return
+    if (generator || isLargeText(input)) return
     const { value, selectionStart, selectionEnd } = event.currentTarget
     // Preserve the selected operation when inserting a fragment into existing text.
     if (value.slice(0, selectionStart).trim() || value.slice(selectionEnd).trim()) return
     const text = event.clipboardData.getData('text/plain')
-    if (isLargeText(text)) {
-      event.preventDefault()
-      history.change(value.slice(0, selectionStart) + text + value.slice(selectionEnd))
-      setDetecting('paste')
-      return
-    }
-    const next = resolveDetectedAction(action, detectPaste(text), manualChoice.current)
-    if (next !== action) edit(undefined, next)
+    if (!text) return
+    const large = isLargeText(text)
+    const next = canDetect && !large ? resolveDetectedAction(action, detectPaste(text), manualChoice) : action
+    const pasted = value.slice(0, selectionStart) + text + value.slice(selectionEnd)
+    const updated = large ? pasted : keepLineEnd(input, pasted.replace(/\r\n?/g, '\n'))
+    event.preventDefault()
+    if (updated === input && next === action && !jsonSteps?.length) return
+    // Whole-source paste and the operation it selects form a single edit.
+    // Small, partial insertions continue through the normal textarea path.
+    const before = { action, manual: manualChoice, tree, edited, jsonSteps, paused,
+      wasSaved: markdown && input === savedText }
+    const after = { action: next, manual: next === action && manualChoice, tree: next === action && tree,
+      edited: true, detect: large && canDetect }
+    history.change(updated, undefined, {
+      before: { fields: before, offset: selectionEnd },
+      after: { fields: after, offset: large ? 0 : selectionStart + text.length },
+    })
   }
 
   function currentStep(): QuickStep {
-    return { input, label: action.label, tree, edited, filename, openedFilename, manual: manualChoice.current, paused }
+    return { input, label: action.label, tree, edited, filename, openedFilename, manual: manualChoice, paused, jsonSteps }
   }
 
   function visit(index: number) {
@@ -358,11 +456,12 @@ export default function QuickMode({
     history.reset()
     resetDocument()
     edit(step.input, target)
+    setJsonSteps(step.jsonSteps)
     setFilename('filename' in step ? step.filename : filename)
     setOpenedFilename('openedFilename' in step ? step.openedFilename : openedFilename)
     setTree(!!step.tree)
     setEdited(!!step.edited)
-    manualChoice.current = !!step.manual
+    setManualChoice(!!step.manual)
     if (step.paused) conversion.pause(step.paused)
     setSteps(path.slice(0, index))
     setFuture(path.slice(index + 1))
@@ -373,7 +472,7 @@ export default function QuickMode({
     const apply = () => reuse(value, next)
     if (future.some((step) => step.edited)) confirmReplace('branch', apply)
     else if (next) apply()
-    else confirmReplace('result', apply)
+    else confirmReplace(canDetect ? 'result' : 'reuse', apply)
   }
 
   function reuse(value: string, next?: Action) {
@@ -381,19 +480,20 @@ export default function QuickMode({
     history.reset()
     resetDocument()
     setSteps((old) => [...old, current])
+    setJsonSteps(undefined)
     setFuture([])
     setEdited(false)
     setTree(false)
-    if (!next && autoDetectPaste) next = urlQueryStep(action, input, value)
+    if (!next && canDetect) next = urlQueryStep(action, input, value)
     if (next) {
       edit(nextActionInput(action, input, value, next), next)
       return
     }
-    if (!autoDetectPaste) {
+    if (!canDetect) {
       edit(value)
     } else {
       // A result is a new source. For instance, decoded Base64 may now be JSON.
-      manualChoice.current = false
+      setManualChoice(false)
       if (isLargeText(value)) {
         edit(value)
         setDetecting('result')
@@ -407,6 +507,7 @@ export default function QuickMode({
   }
 
   function clearInput() {
+    if (preparing) return changeInput('')
     const el = area.current
     const view = el ? {
       offset: Number(el.dataset.start ?? 0), start: el.selectionStart, end: el.selectionEnd,
@@ -416,7 +517,7 @@ export default function QuickMode({
     const restoreDocument = generator ? undefined : mdSave.detach()
     edit('')
     const expiresAt = Date.now() + 5000
-    setCleared({ input, filename, openedFilename, savedText, steps, future, edited, expiresAt, detection: detecting,
+    setCleared({ input, filename, openedFilename, savedText, steps, future, edited, jsonSteps, expiresAt, detection: detecting,
       paused, view, restoreEdits, restoreDocument })
     if (!generator) {
       setSteps([])
@@ -439,6 +540,7 @@ export default function QuickMode({
     if (!cleared || input || Date.now() >= cleared.expiresAt) return
     const saved = cleared.restoreDocument?.()
     edit(cleared.input)
+    setJsonSteps(cleared.jsonSteps)
     cleared.restoreEdits()
     setSteps(cleared.steps)
     setFuture(cleared.future)
@@ -472,6 +574,12 @@ export default function QuickMode({
 
   function run() {
     if ((!input && !generator) || detecting || loading) return
+    if (preparing) {
+      setPreparing(undefined)
+      setOptions({ uuid: '', password: '' })
+      onGenerate(windowKey, action.label, input)
+      return
+    }
     setCleared(undefined)
     setFileError('')
     setReveal(false)
@@ -495,22 +603,23 @@ export default function QuickMode({
     try {
       const text = await readTextFile(source, controller.signal)
       if (controller.signal.aborted) return
-      const next = await fileAction(source.name, text, autoDetectPaste, controller.signal,
-        manualChoice.current ? action : undefined)
+      const next = pinned ? action : await fileAction(source.name, text, autoDetectPaste, controller.signal,
+        manualChoice ? action : undefined)
       if (controller.signal.aborted) return
       const replace = () => {
         history.reset()
         resetDocument()
         setSteps([])
+        setJsonSteps(undefined)
         setFuture([])
         setEdited(false)
         setFilename(source.name)
         setOpenedFilename(source.name)
-        const fallback = autoDetectPaste && !manualChoice.current ? actions.find((item) => item.label === '文本统计') : action
+        const fallback = canDetect && !manualChoice ? actions.find((item) => item.label === '文本统计') : action
         edit(text, next ?? fallback ?? action)
         area.current?.focus()
       }
-      if (steps.length || future.length || (input && (!markdown || input !== savedText))) confirmReplace('file', replace)
+      if (steps.length || future.length || (markdown && savedText !== undefined ? input !== savedText : input)) confirmReplace('file', replace)
       else replace()
     } catch (error) {
       if (!controller.signal.aborted) setFileError(error instanceof Error ? error.message : '文件读取失败')
@@ -541,8 +650,8 @@ export default function QuickMode({
         attachFiles(e.dataTransfer.files)
       }}
     >
-      <div className={'quick-stage' + (showing ? ' split-result' : '') + (!submitted ? ' quick-home' : '')}>
-        {!submitted && !focused && <div className="quick-brand">{logo}</div>}
+      <div className={'quick-stage' + (showing ? ' split-result' : '') + (!hasTab ? ' quick-home' : '')}>
+        {!hasTab && !focused && <div className="quick-brand">{logo}</div>}
         <div className="quick-board" style={showing ? {
           gridTemplateColumns: ratio + '% 0 minmax(0, 1fr)',
         } : undefined}>
@@ -600,11 +709,17 @@ export default function QuickMode({
                     inputMode={generator ? 'numeric' : 'text'}
                     placeholder={action.placeholder || '粘贴内容，或将文件拖到这里…'}
                     onPaste={handlePaste}
-                    onChange={(e) => replace(keepLineEnd(input, e.target.value), (e.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
+                    onChange={(e) => {
+                      const event = e.nativeEvent as InputEvent
+                      // Replacing the entire document starts a fresh conversion.
+                      // Ordinary edits re-run the current steps on the changed source.
+                      if (jsonSteps && part === input && event.data === e.target.value) setJsonSteps(undefined)
+                      replace(keepLineEnd(input, e.target.value), event.inputType !== 'insertFromPaste')
+                    }}
                     onScroll={(e) => { if (markdown) syncScroll(e.currentTarget, preview.current) }}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing) return
-                      if (cleared && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ') {
+                      if (cleared && !preparing && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ') {
                         e.preventDefault()
                         undoClear()
                         return
@@ -620,11 +735,14 @@ export default function QuickMode({
                 </>
               )}
             </TextPages>
-            {cleared && !input && (
+            {cleared && !input && !preparing && (
               <QuickUndo expiresAt={cleared.expiresAt} onUndo={undoClear} onExpire={expireUndo} />
             )}
             {(!showing || result !== undefined) && errorMessage}
             <div className="quick-tools">
+              {preparing && <button className="subtle" title="返回原文 (Esc)" onClick={() => setPreparing(undefined)}>
+                <ChevronLeft size={15} />返回原文
+              </button>}
               <input
                 type="file"
                 aria-label={active ? '在极简模式打开文件' : undefined}
@@ -654,6 +772,10 @@ export default function QuickMode({
                   if (next.id !== 'vault') requestAnimationFrame(() => area.current?.focus())
                 }}
               />
+              {pinned && !generator && (
+                <IconButton className="manual-pin" label="已固定当前操作，点击恢复自动识别"
+                  icon={Pin} size={14} run={() => setManualChoice(false)} />
+              )}
               <span className="spacer" />
               {!submitted && focusButton}
               {!!input && !generator && (
@@ -695,10 +817,11 @@ export default function QuickMode({
                     <ArrowRight size={14} />{nextAction.label}
                   </button>
                 )}
-                {json && <JsonTools action={action} choose={choose} compare={() => setComparing(true)} />}
+                {json && <JsonTools action={action} choose={choose} pending={busy} compare={() => setComparing(true)} />}
                 <IconButton label="收起结果" icon={PanelRightClose} run={() => setFolded(true)} />
                 {focusButton}
               </div>
+              {json && <JsonTrail steps={jsonSteps} revisit={revisitJson} />}
               {error && result === undefined ? (
                 errorMessage
               ) : result === undefined ? (
@@ -743,7 +866,7 @@ export default function QuickMode({
                     )}
                   </div>
                   <div className="quick-tools">
-                    {!generator && !action.transform && (
+                    {!generator && (!action.transform || id === 'time' || jsonMode >= 0) && (
                       <button className="subtle open-workspace" disabled={busy} aria-label="在工作区打开"
                         title="在工作区打开" onClick={() => onOpen(action.id, draft, temporary)}>
                         <ArrowUpRight size={16} /><span>在工作区打开</span>
@@ -778,7 +901,7 @@ export default function QuickMode({
           )}
         </div>
       </div>
-      {comparing && <JsonCompare input={input} close={() => setComparing(false)} copy={copy} />}
+      {comparing && <JsonCompare input={comparison} close={() => setComparing(false)} copy={copy} />}
     </div>
   )
 }

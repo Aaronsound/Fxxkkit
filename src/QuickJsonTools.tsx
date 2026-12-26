@@ -1,10 +1,33 @@
-import { Check, ChevronDown, Code2, GitCompare, ListTree } from 'lucide-react'
+import { Check, ChevronDown, Code2, GitCompare, ListTree, RotateCcw } from 'lucide-react'
+import type { JsonStep } from './jsonChain'
 import { Popover } from './ui'
 import { actions, type Action } from './quickActions'
 
 const jsonActions = actions.filter((item) => item.id === 'json' || (item.id === 'csv' && item.mode === 1))
 const shortcuts = ['JSON 格式化', 'JSON 压缩', 'JSON 字符串转义', 'JSON 字符串还原']
 const shortLabels = ['格式化', '压缩', '转义', '还原']
+
+export function JsonTrail({ steps, revisit }: {
+  steps?: JsonStep[]
+  revisit: (steps: JsonStep[]) => void
+}) {
+  if (!steps || steps.length < 2) return null
+  return (
+    <div className="json-trail" role="group" aria-label="JSON 处理步骤">
+      <div className="json-stages" title={steps.join(' → ')}>
+        {steps.map((step, index) => index === steps.length - 1
+          ? <span key={index}>{step}</span>
+          : <button key={index} title={'回到第 ' + (index + 1) + ' 步'} aria-label={'回到第 ' + (index + 1) + ' 步 ' + step}
+              onClick={() => revisit(steps.slice(0, index + 1))}>
+              {step}
+            </button>)}
+      </div>
+      <button title="清除处理步骤，重新格式化原文" onClick={() => revisit([])}>
+        <RotateCcw size={13} />从原文开始
+      </button>
+    </div>
+  )
+}
 
 export function JsonViewSwitch({ tree, setTree, disabled, limited, language = 'json' }: {
   language?: 'json' | 'xml'
@@ -27,10 +50,11 @@ export function JsonViewSwitch({ tree, setTree, disabled, limited, language = 'j
   )
 }
 
-export function JsonTools({ action, choose, compare }: {
+export function JsonTools({ action, choose, compare, pending }: {
   action: Action
   choose: (next: Action) => void
   compare: () => void
+  pending: boolean
 }) {
   return (
     <div className="quick-json-tools">
@@ -52,7 +76,7 @@ export function JsonTools({ action, choose, compare }: {
             {item === action && <Check size={15} />}
           </button>
         ))}
-        <button onClick={compare}><GitCompare size={15} />JSON 对比</button>
+        <button disabled={pending} onClick={compare}><GitCompare size={15} />JSON 对比</button>
       </Popover>
     </div>
   )

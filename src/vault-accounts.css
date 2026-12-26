@@ -54,7 +54,8 @@
   margin: 0 0 18px;
 }
 .va-groups {
-  max-width: 32%;
+  max-width: min(18%, 220px);
+  text-overflow: ellipsis;
   height: 35px;
   padding: 0 10px;
   font: inherit;
@@ -63,6 +64,8 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+.va-groups:last-of-type {
   margin-right: auto;
 }
 .va-group {
@@ -457,7 +460,8 @@
     grid-row: 1;
   }
 }
-@container (max-width: 330px) {
-  .va-groups { flex-basis: 100%; }
-  .va-actions > button { flex: 1; }
+@container (max-width: 448px) {
+  .va-groups,
+  .va-actions > button { flex: 1 0 45%; }
+  .va-groups:only-of-type { flex-basis: 100%; }
 }

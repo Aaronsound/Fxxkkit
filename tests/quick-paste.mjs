@@ -18,7 +18,7 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true })
   const area = page.getByRole('textbox', { name: '输入内容' })
   const result = page.locator('.quick-output:visible')
-  const toggle = page.getByRole('switch', { name: '粘贴时自动识别' })
+  const toggle = page.getByRole('button', { name: '关闭识别', exact: true })
 
   async function paste(text, action, replace = true) {
     await area.evaluate(
@@ -146,7 +146,7 @@ try {
   await page.keyboard.press('Escape')
   await page.reload()
   await button('设置').click()
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
   await page.keyboard.press('Escape')
   await paste('1767225600', 'JSON 格式化')
   await paste('aGVsbG8=', 'JSON 格式化')

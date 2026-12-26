@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { background, isLargeText, processText } from './background'
 import { sample } from './catalog'
 import type { Action } from './quickActions'
+import type { JsonStep } from './jsonChain'
 
 // A new object identifies each explicit run, even if the action and input didn't change.
 type Command = { type: 'run' | 'cancel' | 'choose' } | null
@@ -10,18 +11,19 @@ type Outcome = {
   action: Action
   indent: string
   command: Command
+  jsonSteps?: JsonStep[]
   value?: string
   error?: string
 }
 
-export function useQuickResult(input: string, action: Action, indent: string, enabled: boolean) {
-  const [command, setCommand] = useState<Command>(null)
+export function useQuickResult(input: string, action: Action, indent: string, enabled: boolean, runOnMount = false, jsonSteps?: JsonStep[]) {
+  const [command, setCommand] = useState<Command>(() => runOnMount ? { type: 'run' } : null)
   const [outcome, setOutcome] = useState<Outcome>()
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'password' || id === 'uuid'
   const requested = command?.type === 'run'
   const current = outcome?.input === input && outcome.action === action &&
-    outcome.indent === indent && outcome.command === command
+    outcome.indent === indent && outcome.command === command && outcome.jsonSteps === jsonSteps
   const busy = enabled && !current && (requested || (!command && !generator && !!input))
 
   useEffect(() => {
@@ -29,11 +31,12 @@ export function useQuickResult(input: string, action: Action, indent: string, en
     const controller = new AbortController()
     const { signal } = controller
     async function convert() {
-      const job = { input, action, indent, command }
-      const draft = { ...sample(id), input, mode, from, to, touched: true }
+      const job = { input, action, indent, command, jsonSteps }
+      const draft = { ...sample(id), input, mode, from, to, touched: true, jsonSteps }
       try {
         let value: string
         if (id === 'md') value = input
+        else if (jsonSteps?.length) value = await processText(id, draft, indent, signal)
         else if (action.transform) {
           value = isLargeText(input) && !generator && id !== 'time'
             ? await background({ kind: 'convert', id, draft, indent, extra: action.label }, signal)
@@ -50,7 +53,7 @@ export function useQuickResult(input: string, action: Action, indent: string, en
       clearTimeout(timer)
       controller.abort()
     }
-  }, [busy, command, requested, input, action, indent, id, mode, from, to, generator])
+  }, [busy, command, requested, input, action, indent, id, mode, from, to, generator, jsonSteps])
 
   function reset(clear: boolean) {
     setCommand(null)
@@ -63,6 +66,7 @@ export function useQuickResult(input: string, action: Action, indent: string, en
 
   return {
     // Keep the preview in place during typing. Only a matching result can be acted on.
+    sourceChanged: !!outcome && outcome.input !== input,
     result: current || (busy && !generator && outcome?.action === action) ? outcome?.value : undefined,
     error: current ? outcome.error : undefined,
     paused: command?.type === 'cancel' || command?.type === 'choose' ? command.type : undefined,

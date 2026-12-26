@@ -3,6 +3,7 @@ import type { ToolTab } from './useTabs'
 
 export type QuickStep = {
   label: string
+  jsonSteps?: import('./jsonChain').JsonStep[]
   input: string
   filename?: string
   openedFilename?: string
@@ -53,7 +54,7 @@ const lockName = (id: string) => 'workkit-drafts:' + id
 const eligible = (tab: ToolTab) =>
   !tab.temporary &&
   tab.draft.touched &&
-  tab.draft.input &&
+  (tab.id === 'md' || tab.draft.input) &&
   ids.includes(tab.id) &&
   !['vault', 'password', 'uuid', 'time'].includes(tab.id)
 

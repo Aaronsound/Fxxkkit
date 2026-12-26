@@ -1,13 +1,20 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isLargeText } from './background'
+import type { Draft } from './catalog'
 import type { Jump } from './errorLocation'
+
+// File-level commands may change the filename and editor position as well
+// as text. Keep only the fields those commands own, never a whole draft.
+type Fields = Pick<Draft, 'filename' | 'openedFilename' | 'touched' | 'revealEnd'>
+type Endpoint<T> = { fields?: T; offset: number }
+type EditContext<T> = { before: Endpoint<T>; after: Endpoint<T> }
 
 // One history for the document, never one per rendered page. Keep only changed
 // spans, with a bounded budget and at least one undo even for a whole-file edit.
-type Edit = { at: number; removed: string; added: string }
-type Stack = Edit[]
+type Edit<T = unknown> = { at: number; removed: string; added: string; context?: EditContext<T> }
+type Stack<T> = Edit<T>[]
 const budget = 8 * 1024 * 1024
-function push(stack: Stack, edit: Edit) {
+function push<T>(stack: Stack<T>, edit: Edit<T>) {
   stack.push(edit)
   let remaining = budget
   for (let i = stack.length - 1; i >= 0; i--) {
@@ -20,7 +27,7 @@ function push(stack: Stack, edit: Edit) {
 }
 
 export type SliceEdit = { start: number; before: string; after: string; typing: boolean }
-function difference({ start, before, after }: SliceEdit): Edit {
+function difference<T>({ start, before, after }: SliceEdit): Edit<T> {
   let left = 0, a = before.length, b = after.length
   while (left < a && left < b && before[left] === after[left]) left++
   while (a > left && b > left && before[a - 1] === after[b - 1]) { a--; b-- }
@@ -39,8 +46,8 @@ function join(previous: Edit, next: Edit) {
   return true
 }
 
-function empty() {
-  return { past: [] as Stack, future: [] as Stack, typedAt: 0, current: undefined as string | undefined }
+function empty<T>() {
+  return { past: [] as Stack<T>, future: [] as Stack<T>, typedAt: 0, current: undefined as string | undefined }
 }
 
 // React Activity suspends this listener in hidden windows. Never take over a
@@ -79,13 +86,13 @@ export function useHistoryCommands(enabled: boolean, run: (redo: boolean) => voi
   }, [enabled, run])
 }
 
-export function useTextHistory(value: string, apply: (text: string) => void, options: {
+export function useTextHistory<T = Fields>(value: string, apply: (text: string, fields?: T) => void, options: {
   disabled?: boolean
   code?: boolean
   undoClear?: () => void
   onRestore?: (caret: Jump) => void
 } = {}) {
-  const ref = useRef(empty())
+  const ref = useRef(empty<T>())
   const [caret, setCaret] = useState<Jump>()
   const state = ref.current
   // Small, unsegmented code editors retain CodeMirror's native multi-cursor
@@ -93,7 +100,7 @@ export function useTextHistory(value: string, apply: (text: string) => void, opt
   const managed = !options.disabled && (!options.code || isLargeText(value) ||
     (state.current === value && !!(state.past.length || state.future.length)))
   function reset() {
-    ref.current = empty()
+    ref.current = empty<T>()
     setCaret(undefined)
   }
   function detach() {
@@ -105,23 +112,25 @@ export function useTextHistory(value: string, apply: (text: string) => void, opt
       setCaret(caret)
     }
   }
-  function change(next: string, slice?: SliceEdit) {
-    if (value === next) return
-    setCaret(undefined)
+  function change(next: string, slice?: SliceEdit, context?: EditContext<T>) {
+    if (value === next && !context) return
+    setCaret(context ? { offset: context.after.offset } : undefined)
     if (managed || (!options.disabled && isLargeText(next))) {
-      if (state.current !== value) ref.current = empty()
+      if (state.current !== value) ref.current = empty<T>()
       const history = ref.current
-      const edit = difference(slice ?? { start: 0, before: value, after: next, typing: false })
+      const edit = difference<T>(slice ?? { start: 0, before: value, after: next, typing: false })
+      edit.context = context
       const now = Date.now()
       const previous = history.past.at(-1)
-      if (!slice?.typing || !previous || now - history.typedAt > 650 || !join(previous, edit)) {
+      const typing = slice?.typing && !context
+      if (!typing || !previous || now - history.typedAt > 650 || !join(previous, edit)) {
         push(history.past, edit)
       }
       history.future = []
-      history.typedAt = slice?.typing ? now : 0
+      history.typedAt = typing ? now : 0
       history.current = next
     }
-    apply(next)
+    apply(next, context?.after.fields)
   }
   useHistoryCommands(managed, (redo) => {
     if (!redo && options.undoClear) return options.undoClear()
@@ -134,10 +143,13 @@ export function useTextHistory(value: string, apply: (text: string) => void, opt
     push(redo ? state.past : state.future, edit)
     state.typedAt = 0
     state.current = next
-    apply(next)
-    const target = { offset: at + insert.length }
+    const endpoint = redo ? edit.context?.after : edit.context?.before
+    apply(next, endpoint?.fields)
+    const target = { offset: endpoint?.offset ?? at + insert.length }
     setCaret(target)
     options.onRestore?.(target)
   })
-  return { change, reset, detach, caret, managed }
+  // Typing on either side of a save must undo in separate steps, even within 650 ms.
+  function checkpoint() { ref.current.typedAt = 0 }
+  return { change, reset, detach, checkpoint, caret, managed }
 }

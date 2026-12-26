@@ -7,6 +7,7 @@ import { decodeText } from './decodeText'
 import { sortJson } from './sortJson'
 import { compareJson } from './jsonCompare'
 import { searchSource } from './fullSearch'
+import { runJsonSteps } from './jsonChain'
 
 async function perform(job: Job) {
   if (job.kind === 'compare') return compareJson(job.left, job.right, job.options)
@@ -26,6 +27,7 @@ async function perform(job: Job) {
   }
 
   const { id, draft, indent, extra } = job
+  if (draft.jsonSteps?.length) return runJsonSteps(draft.input, draft.jsonSteps, indent)
   if (extra) {
     const action = extras.find((item) => item.id === id && item.label === extra)
     if (!action) throw new Error('操作不可用')

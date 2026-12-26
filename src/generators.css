@@ -286,6 +286,57 @@
 .gen-utc code {
   font: 13px var(--mono);
 }
+.gen-zone {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.gen-zone .gen-row,
+.gen-zone label,
+.gen-zone-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gen-zone label {
+  min-width: 0;
+}
+.gen-zone select,
+.gen-zone input {
+  padding: 6px 9px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+  max-width: 100%;
+}
+.gen-zone select {
+  cursor: pointer;
+}
+.gen-zone input,
+.gen-zone span {
+  font: 13px var(--mono);
+}
+.gen-zone span {
+  color: var(--muted);
+}
+.gen-zone input {
+  width: 80px;
+  margin-right: auto;
+}
+.gen-zone-value {
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 7px 10px 7px 15px;
+  font: 15px var(--mono);
+  background: var(--gen-tint);
+  border-radius: 8px;
+}
+.gen-zone-value output {
+  user-select: all;
+}
 .gen-fields [role='alert'] {
   color: #d45149;
 }

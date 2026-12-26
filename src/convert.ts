@@ -1,5 +1,6 @@
 import { largeJson, largeXml } from './largeTransforms'
 import { sortJson } from './sortJson'
+import { runJsonSteps } from './jsonChain'
 import type { Draft, ToolId } from './catalog'
 import { base64, csv, formatJson, unicode } from './transforms'
 
@@ -26,6 +27,7 @@ function changeBase(text: string, from: number, to: number) {
 export async function convert(id: ToolId, draft: Draft, indent: string): Promise<string> {
   const { input, mode } = draft
   if (!input) return ''
+  if (draft.jsonSteps?.length) return runJsonSteps(input, draft.jsonSteps, indent)
   const decode = mode === 1
   switch (id) {
     case 'xml':

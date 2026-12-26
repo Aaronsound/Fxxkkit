@@ -8,7 +8,7 @@ function parseJson(input: string, message: string): unknown {
   }
 }
 
-function unescapeJson(input: string) {
+export function unescapeJson(input: string) {
   const message = '请输入带双引号的 JSON 字符串或含转义引号的 JSON 文本'
   const source = input.trim()
   const structured = source.startsWith('{') || source.startsWith('[')
@@ -27,7 +27,7 @@ function unescapeJson(input: string) {
   return value
 }
 
-function jsonKeys(input: string) {
+export function jsonKeys(input: string) {
   const message = '请输入 JSON 对象或由对象组成的数组'
   const value = parseJson(input, message)
   const keys = new Set<string>()

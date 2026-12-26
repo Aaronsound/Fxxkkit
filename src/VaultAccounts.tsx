@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { newPassword } from './Generators'
-import { IconButton, Modal } from './ui'
+import { DiscardChanges, IconButton, Modal } from './ui'
 import VaultGroups from './VaultGroups'
 import { accountLabel, environments, EnvironmentTag, siteLabel, SiteAddress } from './VaultSite'
 import { byLogin, loginIdentity, type Account } from './vaultStore'
@@ -38,6 +38,7 @@ type Panel = {
   focusNote?: boolean
 }
 const labels = { add: '添加账号', edit: '编辑账号', delete: '删除账号' }
+const fields = ['name', 'url', 'username', 'password', 'group', 'environment', 'note'] as const
 
 function website(raw: string): URL | null {
   const address = raw.trim()
@@ -54,22 +55,35 @@ function website(raw: string): URL | null {
 export default function VaultAccounts({ accounts, onSave, copy, notify, managing }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
+  const [envFilter, setEnvFilter] = useState('')
   const [revealed, setRevealed] = useState<string>()
-  const [panel, setPanel] = useState<Panel>()
+  const [panel, setPanel] = useState<Panel & { initial: Account }>()
+  const [discarding, setDiscarding] = useState(false)
   const [grouping, setGrouping] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const keyword = query.trim().toLowerCase()
   const groups = useMemo(() => [...new Set(accounts.map((entry) => entry.group || ''))]
     .sort((a, b) => a.localeCompare(b, 'zh-CN')), [accounts])
-  const environmentOptions = useMemo(() => [...new Set([
-    ...environments, ...accounts.map((entry) => entry.environment || '').filter(Boolean),
-  ])], [accounts])
+  const { environmentOptions, usedEnvironments } = useMemo(() => {
+    const used = new Set(accounts.map(entry => entry.environment || ''))
+    const environmentOptions = [...new Set([...environments, ...used])].filter(Boolean)
+    const usedEnvironments = environmentOptions.filter(item => used.has(item))
+    if (usedEnvironments.length && used.has('')) usedEnvironments.push('')
+    return { environmentOptions, usedEnvironments }
+  }, [accounts])
   const selected = groups.find((group) => 'group:' + group === filter)
-  const matches = useMemo(() => accounts.filter(({ name, url, username, group, environment, note }) =>
-    (selected === undefined || selected === (group || '')) &&
-    (!keyword || [name, url, username, group, environment, note].some((value) => value?.toLowerCase().includes(keyword))),
-  ), [accounts, selected, keyword])
+  const selectedEnv = usedEnvironments.find(item => 'env:' + item === envFilter)
+  const matches = useMemo(() => {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
+    return accounts.filter(({ name, url, username, group, environment, note }) => {
+      if (selected !== undefined && selected !== (group || '')) return false
+      if (selectedEnv !== undefined && selectedEnv !== (environment || '')) return false
+      if (!terms.length) return true
+      // Search the account fields together, never its password.
+      const text = [name, url, username, group, environment, note].join('\n').toLowerCase()
+      return terms.every(term => text.includes(term))
+    })
+  }, [accounts, selected, selectedEnv, query])
   const candidate = panel?.action === 'delete' ? undefined : panel?.entry
   const url = website(candidate?.url || '')
   const username = candidate?.username.trim()
@@ -95,16 +109,31 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
     }
   }, [revealed])
 
+  function search(value: string) {
+    setRevealed(undefined)
+    setQuery(value)
+  }
+
   function show(next?: Panel) {
     setRevealed(undefined)
     setError('')
-    setPanel(next)
+    setDiscarding(false)
+    setPanel(next && { ...next, initial: next.entry })
+  }
+
+  function requestClose() {
+    if (!panel || saving) return
+    const changed = fields.some(key => (panel.initial[key] ?? '') !== (panel.entry[key] ?? ''))
+    if (!changed) return show()
+    setRevealed(undefined)
+    setDiscarding(true)
   }
 
   function add() {
     show({
       action: 'add',
-      entry: { id: crypto.randomUUID(), name: '', url: '', username: '', password: '', group: selected },
+      entry: { id: crypto.randomUUID(), name: '', url: '', username: '', password: '',
+        group: selected, environment: selectedEnv },
     })
   }
 
@@ -122,7 +151,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
   async function move(ids: Set<string>, group: string) {
     await onSave(accounts.map((entry) => ids.has(entry.id) ? { ...entry, group } : entry))
     setFilter('group:' + group)
-    setQuery('')
+    search('')
     notify('已更新 ' + ids.size + ' 个账号的分组')
   }
 
@@ -149,8 +178,9 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
     setError('')
     try {
       await onSave(next)
-      if (action === 'add' || !next.length) setQuery('')
+      if (action === 'add' || !next.length) search('')
       if (action === 'add' || !next.some((item) => (item.group || '') === selected)) setFilter('')
+      if (action === 'add' || !next.some((item) => (item.environment || '') === selectedEnv)) setEnvFilter('')
       show()
       notify(action === 'delete' ? '已删除账号' : '已保存账号')
     } catch {
@@ -183,22 +213,26 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
               <Search size={16} />
               <input
                 aria-label="搜索账号"
-                placeholder="搜索网站、用户名、环境、分组或备注"
+                placeholder="搜索账号，多个关键词用空格分隔"
                 autoComplete="off"
                 spellCheck={false}
                 value={query}
-                onChange={(e) => {
-                  setRevealed(undefined)
-                  setQuery(e.target.value)
-                }}
+                onChange={(e) => search(e.target.value)}
               />
-              {query && <IconButton label="清空搜索" icon={X} size={15} run={() => setQuery('')} />}
+              {query && <IconButton label="清空搜索" icon={X} size={15} run={() => search('')} />}
             </div>
             <select className="va-groups" aria-label="筛选分组" value={selected === undefined ? '' : filter}
               onChange={(e) => { setRevealed(undefined); setFilter(e.target.value) }}>
               <option value="">全部分组</option>
               {groups.map((group) => <option key={group} value={'group:' + group}>{group || '未分组'}</option>)}
             </select>
+            {usedEnvironments.length > 0 && (
+              <select className="va-groups" aria-label="筛选环境" value={selectedEnv === undefined ? '' : envFilter}
+                onChange={(e) => { setRevealed(undefined); setEnvFilter(e.target.value) }}>
+                <option value="">全部环境</option>
+                {usedEnvironments.map(item => <option key={item} value={'env:' + item}>{item || '未设置环境'}</option>)}
+              </select>
+            )}
             <button className="button" disabled={!matches.length} onClick={() => {
               setRevealed(undefined)
               setGrouping(true)
@@ -294,17 +328,9 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
         <Modal
           title={labels[panel.action]}
           className={panel.action === 'delete' ? 'va-modal' : 'va-modal va-account'}
-          close={() => {
-            if (!saving) show()
-          }}
+          close={requestClose}
         >
-          <form
-            onSubmit={save}
-            autoComplete="off"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && saving) event.preventDefault()
-            }}
-          >
+          <form onSubmit={save} autoComplete="off">
             {panel.action === 'delete' ? (
               <p>
                 确认删除账号「{accountLabel(panel.entry)}」？删除后无法恢复。
@@ -429,7 +455,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
               </div>
             )}
             <footer>
-              <button type="button" className="button" disabled={saving} onClick={() => show()}>
+              <button type="button" className="button" disabled={saving} onClick={requestClose}>
                 取消
               </button>
               <button
@@ -442,6 +468,10 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
             </footer>
           </form>
         </Modal>
+      )}
+      {discarding && (
+        <DiscardChanges message="关闭后，未保存的账号信息将丢失。"
+          cancel={() => setDiscarding(false)} discard={() => show()} />
       )}
     </div>
   )

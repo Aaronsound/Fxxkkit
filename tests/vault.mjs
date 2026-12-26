@@ -7,7 +7,8 @@ const browser = await chromium.launch({
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
 })
 try {
-  const context = await browser.newContext()
+  const context = await browser.newContext({ timezoneId: 'Asia/Shanghai' })
+  await context.setOffline(true)
   context.setDefaultTimeout(5000)
   const master = 'test-only-123'
   const button = (scope, name) => scope.getByRole('button', { name, exact: true })
@@ -25,6 +26,7 @@ try {
   }
 
   const first = await openVault()
+  await first.clock.setFixedTime(new Date('2026-01-01T16:05:06.017Z'))
   const downloads = []
   first.on('download', (file) => downloads.push(file.suggestedFilename()))
   await first.getByLabel('主密码', { exact: true }).fill(master)
@@ -42,7 +44,42 @@ try {
   await button(form, '显示密码').click()
   assert.equal(await password.getAttribute('type'), 'text')
   assert.equal(await first.locator('.va-secret span').textContent(), '••••••••')
+  // Every manual close path must guard edits. Dismissing the confirmation
+  // keeps the account, with the password hidden again.
   await button(form, '取消').click()
+  const keep = button(first, '继续编辑')
+  const discard = button(first, '放弃修改')
+  await keep.waitFor()
+  assert.equal(await first.locator('#va-password').getAttribute('type'), 'password')
+  await keep.click()
+  assert.equal(await password.inputValue(), 'test-new')
+  await first.keyboard.press('Escape')
+  await discard.waitFor()
+  await first.mouse.click(10, 10)
+  await discard.waitFor({ state: 'hidden' })
+  assert.equal(await password.inputValue(), 'test-new')
+  await first.mouse.click(10, 10)
+  await discard.waitFor()
+  await first.keyboard.press('Escape')
+  await discard.waitFor({ state: 'hidden' })
+  assert.equal(await password.inputValue(), 'test-new')
+  await button(form, '关闭').click()
+  await discard.click()
+  await form.waitFor({ state: 'hidden' })
+  await button(first, '编辑账号').click()
+  assert.equal(await password.inputValue(), 'test-old')
+  // Returning an optional field to its initial empty state needs no prompt.
+  const note = form.getByLabel('备注（选填）')
+  await note.fill('test note')
+  await note.fill('')
+  await button(form, '取消').click()
+  await form.waitFor({ state: 'hidden' })
+  await button(first, '添加账号').click()
+  await button(form, '生成随机密码').click()
+  await first.keyboard.press('Escape')
+  await discard.click()
+  await form.waitFor({ state: 'hidden' })
+  assert.equal(await first.locator('.va-row:not(.va-head)').count(), 1)
 
   const second = await openVault()
   await unlock(second)
@@ -63,13 +100,19 @@ try {
   })
   await unlock(first)
   assert.deepEqual(downloads, [], '过期或已锁定的会话不应导出备份')
+  // UTC is still on the previous date. Two backups in one second must have
+  // distinct, local and Windows-compatible filenames.
   const downloaded = first.waitForEvent('download')
   await button(first, '加密备份').click()
   const file = await downloaded
-  assert.match(file.suggestedFilename(), /^Fxxkkit-密码库-.*\.fxxkkit$/)
+  assert.equal(file.suggestedFilename(), 'Fxxkkit-密码库-2026-01-02_00-05-06-017.fxxkkit')
   assert.equal(await file.failure(), null)
+  await first.clock.setFixedTime(new Date('2026-01-01T16:05:06.123Z'))
+  const secondDownload = first.waitForEvent('download')
+  await button(first, '加密备份').click()
+  assert.equal((await secondDownload).suggestedFilename(), 'Fxxkkit-密码库-2026-01-02_00-05-06-123.fxxkkit')
   await context.close()
-  console.log('密码库显示、并发更新、锁定与备份测试通过')
+  console.log('密码库显示、账号误关保护、并发更新、锁定与备份测试通过')
 } finally {
   await browser.close()
 }

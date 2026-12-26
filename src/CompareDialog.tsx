@@ -5,7 +5,7 @@ import { download } from './catalog'
 import { measureRow } from './errorLocation'
 import { readTextFile } from './readTextFile'
 import { Tree } from './Tree'
-import { IconButton, Modal } from './ui'
+import { DiscardChanges, IconButton, Modal } from './ui'
 import { propertyPath, type Change, type CompareOptions, type Location } from './jsonCompare'
 import './json-compare.css'
 
@@ -182,6 +182,7 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
   const [focus, locate] = useState<Focus>()
   const inputs = useRef<(HTMLTextAreaElement | null)[]>([])
   const [settings, setSettings] = useState({
@@ -189,6 +190,13 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
     arrayRules: [] as NonNullable<CompareOptions['arrayRules']>,
   })
   const hintsId = useId()
+  function requestClose() {
+    const edited = values[0] !== input || values[1] !== (initialRight ?? '')
+    const configured = settings.ignoreFields !== '' || settings.arrayMode !== 'index' ||
+      settings.arrayKey !== 'id' || settings.arrayRules.length > 0 || !settings.differencesOnly
+    if (edited || configured) setConfirmClose(true)
+    else close()
+  }
   const offerHints = expanded && settings.arrayMode === 'key' && settings.arrayRules.length > 0
   const hints = useMemo(() => offerHints ? ruleHints(values) : undefined, [offerHints, values])
   const options: CompareOptions = {
@@ -208,7 +216,7 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
     area.closest('.diff-inputs')?.scrollIntoView({ block: 'nearest' })
   }, [focus])
   useEffect(() => {
-    if (!focus) return
+    if (!focus || confirmClose) return
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing ||
           document.querySelector('.node-menu:popover-open')) return
@@ -217,7 +225,7 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
-  }, [focus])
+  }, [focus, confirmClose])
   const task = useRef<AbortController | null>(null)
   useEffect(() => {
     // Only an explicit pair of files should run on open. The regular editor starts blank on the right.
@@ -263,8 +271,8 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
       if (task.current === controller) setBusy(false)
     }
   }
-  return (
-    <Modal title="JSON 对比" close={close} className="json-compare">
+  const dialog = (
+    <Modal title="JSON 对比" close={requestClose} className="json-compare">
       <div className="diff-inputs" data-locating={!!focus}>
         {['原始 JSON', '对比 JSON'].map((label, i) => focus && focus.side !== i
           ? <FocusTree key="tree" focus={focus} text={values[focus.side]} copy={copy} close={() => locate(undefined)} />
@@ -370,5 +378,15 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
       {error && <div role="alert" className="diff-error">{error}</div>}
       {changes && <Results changes={changes} options={options} copy={copy} focus={focus} locate={locate} />}
     </Modal>
+  )
+  return (
+    <>
+      {dialog}
+      {confirmClose && <DiscardChanges
+        message="关闭后，本次对比中修改的内容和设置将丢失。"
+        cancel={() => setConfirmClose(false)}
+        discard={close}
+      />}
+    </>
   )
 }

@@ -1,5 +1,6 @@
-import { convertTime, localTime } from './time'
-import { useEffect, useId, useState } from 'react'
+import { convertTime, localTime, zonedTime } from './time'
+import type { Draft } from './catalog'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   ArrowDownUp,
   CalendarClock,
@@ -13,7 +14,7 @@ import {
 import './generators.css'
 
 type CopyProps = { copy: (text: string) => void }
-type GeneratorProps = CopyProps & { id: 'password' | 'uuid' | 'time' }
+type GeneratorProps = CopyProps & { id: 'password' | 'uuid' | 'time'; draft: Draft }
 
 const groups = [
   ['大写字母', 'A–Z', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'],
@@ -47,14 +48,14 @@ export function newPassword(length: number, enabled = groups.map(() => true), ex
   return chars.join('')
 }
 
-function CopyButton({ value, copy, label }: CopyProps & { value: string; label?: string }) {
+function CopyButton({ value, copy, label, title }: CopyProps & { value: string; label?: string; title?: string }) {
   return (
     <button
       type="button"
       className={label ? 'gen-button gen-primary' : 'gen-icon'}
       onClick={() => copy(value)}
-      aria-label={label || '复制'}
-      title={label || '复制'}
+      aria-label={title || label || '复制'}
+      title={title || label || '复制'}
       disabled={!value}
     >
       <Copy size={15} />
@@ -287,24 +288,76 @@ function Clock({ copy, ms }: CopyProps & { ms: boolean }) {
       </div>
       <div>
         <strong>{stamp}</strong>
-        <CopyButton value={stamp} copy={copy} />
+        <CopyButton value={stamp} copy={copy} title="复制当前时间戳" />
       </div>
       <time>{localTime(new Date(now), ms)}</time>
     </div>
   )
 }
 
-function Time({ copy }: CopyProps) {
+const commonZones: Record<string, string> = {
+  'Asia/Shanghai': '上海',
+  'Asia/Tokyo': '东京',
+  'Asia/Singapore': '新加坡',
+  'Europe/London': '伦敦',
+  'Europe/Paris': '巴黎',
+  'America/New_York': '纽约',
+  'America/Los_Angeles': '洛杉矶',
+  'Australia/Sydney': '悉尼',
+}
+
+function ZoneResult({ utc, ms, copy }: CopyProps & { utc: string; ms: boolean }) {
+  const [zone, setZone] = useState('local')
+  const [offset, setOffset] = useState('+08:00')
+  const target = zonedTime(utc, zone, offset, ms)
+  const otherZones = useMemo(() => (Intl.supportedValuesOf?.('timeZone') ?? [])
+    .filter(id => !(id in commonZones))
+    .map(id => <option value={id} key={id}>{id}</option>), [])
+  return (
+    <div className="gen-zone">
+      <div className="gen-row">
+        <label>目标时区
+          <select aria-label="目标时区" value={zone} onChange={(event) => setZone(event.target.value)}>
+            <option value="local">本地 · {Intl.DateTimeFormat().resolvedOptions().timeZone}</option>
+            <option value="UTC">UTC</option>
+            <option value="custom">自定义 UTC 偏移</option>
+            <optgroup label="常用地区">
+              {Object.entries(commonZones).map(([id, city]) =>
+                <option value={id} key={id}>{city} · {id}</option>)}
+            </optgroup>
+            <optgroup label="其他地区">{otherZones}</optgroup>
+          </select>
+        </label>
+        {zone === 'custom' ? (
+          <input aria-label="UTC 偏移" placeholder="+08:00" value={offset} maxLength={6}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => setOffset(event.target.value)} />
+        ) : <span>{target.offset}</span>}
+      </div>
+      <div className="gen-zone-value">
+        <output aria-label="换算结果">{target.value || '—'}</output>
+        <CopyButton value={target.value} copy={copy} title="复制换算结果" />
+      </div>
+      {target.error && <div role="alert">{target.error}</div>}
+    </div>
+  )
+}
+
+function Time({ copy, draft }: CopyProps & { draft: Draft }) {
   const epochId = useId()
   const localId = useId()
-  const [ms, setMs] = useState(false)
-  const [values, setValues] = useState(() =>
-    convertTime(String(Math.floor(Date.now() / 1000)), false, false),
-  )
+  const [ms, setMs] = useState(draft.mode % 2 === 1)
+  const [values, setValues] = useState(() => draft.input
+    ? convertTime(draft.input, draft.mode >= 2, ms)
+    : convertTime(String(Math.floor(Date.now() / 1000)), false, false))
+  const explicit = values.utc && /(?:Z|[+-]\d\d:?\d\d)$/i.test(values.local.trim())
   function setUnit(next: boolean) {
-    const date = values.utc ? new Date(values.utc) : null
-    const stamp = date ? String(next ? date.getTime() : Math.floor(date.getTime() / 1000)) : values.stamp
-    setValues(convertTime(stamp || values.local, !stamp, next))
+    // Only change how the timestamp is displayed. Never reparse the rounded
+    // seconds or replace the date string the user pasted.
+    if (values.utc) {
+      const instant = Date.parse(values.utc)
+      setValues({ ...values, stamp: String(next ? instant : Math.floor(instant / 1000)) })
+    } else if (values.stamp) setValues(convertTime(values.stamp, false, next))
     setMs(next)
   }
   return (
@@ -343,39 +396,40 @@ function Time({ copy }: CopyProps) {
                 <option value="s">秒 (s)</option>
                 <option value="ms">毫秒 (ms)</option>
               </select>
-              <CopyButton value={values.stamp} copy={copy} />
+              <CopyButton value={values.stamp} copy={copy} title="复制时间戳" />
             </div>
           </div>
           <ArrowDownUp className="gen-arrows" size={18} />
           <div>
             <label htmlFor={localId}>
-              本地时间 · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+              {explicit ? '日期时间 · 按输入时区' : '本地时间 · ' + Intl.DateTimeFormat().resolvedOptions().timeZone}
             </label>
             <div className="gen-input">
               <input
                 id={localId}
                 value={values.local}
-                placeholder="YYYY-MM-DD HH:mm:ss"
+                placeholder="YYYY-MM-DD HH:mm:ss，支持 Z 或 +08:00"
                 onChange={(event) => setValues(convertTime(event.target.value, true, ms))}
               />
-              <CopyButton value={values.local} copy={copy} />
+              <CopyButton value={values.local} copy={copy} title="复制日期时间" />
             </div>
           </div>
           {values.error && <div role="alert">{values.error}</div>}
           {values.utc && (
             <div className="gen-utc">
               UTC <code>{values.utc}</code>
-              <CopyButton value={values.utc} copy={copy} />
+              <CopyButton value={values.utc} copy={copy} title="复制 UTC 时间" />
             </div>
           )}
+          <ZoneResult utc={values.utc} ms={ms} copy={copy} />
         </div>
       </section>
     </div>
   )
 }
 
-export default function Generators({ id, copy }: GeneratorProps) {
+export default function Generators({ id, copy, draft }: GeneratorProps) {
   if (id === 'password') return <Password copy={copy} />
   if (id === 'uuid') return <UUIDs copy={copy} />
-  return <Time copy={copy} />
+  return <Time copy={copy} draft={draft} />
 }

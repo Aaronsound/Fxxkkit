@@ -78,7 +78,7 @@ try {
   await paste('https%3A%2F%2Fexample.com', 'URL 解码')
 
   await button('设置').click()
-  await page.getByRole('switch', { name: '粘贴时自动识别' }).click()
+  await page.getByRole('button', { name: '关闭识别', exact: true }).click()
   await page.keyboard.press('Escape')
   await choose('JSON 压缩')
   await paste('<order/>', 'JSON 压缩')

@@ -2,6 +2,30 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
+import { searchSource } from '../src/fullSearch.ts'
+
+// The worker searches logical lines but reports offsets in the original file,
+// including for a capture or a lookahead spanning two different line endings.
+const windows = 'A\r\nB\r\nC'
+const search = (text, query, value, position = 0, all = true) => searchSource({
+  kind: 'search', text, query, position, sensitive: true, word: false, regexp: true,
+  replace: { all, value, limit: 4096 },
+})
+assert.equal(search(windows, '^', 'tag:').changed, 'tag:A\r\ntag:B\r\ntag:C')
+assert.equal(search(windows, '$', '!').changed, 'A!\r\nB!\r\nC!')
+assert.equal(search(windows, '^$', 'X').count, 0)
+assert.equal(search('a\r\n\r\nc\r\n', '^$', 'X').changed, 'a\r\nX\r\nc\r\nX')
+assert.equal(search(windows, '(A\\nB)', '$1-$&').changed, 'A\r\nB-A\r\nB\r\nC')
+assert.equal(search(windows, 'B', '1\\n2').changed, 'A\r\n1\r\n2\r\nC')
+assert.equal(search('A\r\nB\nC', '\\r\\n', '/').changed, 'A/B\nC')
+assert.equal(search('A\r\nB\nC', '\\r?\\n', '/').changed, 'A/B/C')
+assert.equal(search(windows, '(^|\\rZ)', '>').changed, '>A\r\n>B\r\n>C')
+assert.equal(search('a\r\nb\nc\rd', '(b\\nc\\nd)', '$1').changed, 'a\r\nb\nc\rd')
+assert.equal(search('a\r\nb\nc', '(?=(b\\nc))', '[$1]').changed, 'a\r\n[b\nc]b\nc')
+const single = search(windows, '(B\\nC)', '$1!', 3, false)
+assert.deepEqual(single.match, { offset: 3, length: 4 })
+assert.equal(single.changed, 'A\r\nB\r\nC!')
+assert.equal(single.resume, 8)
 
 const browser = await chromium.launch(
   process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
@@ -140,6 +164,31 @@ try {
   await undo()
   await verify('paid')
 
+  // Clearing a paged source unmounts the current editor. An undo must
+  // restore the entire file, its page and name, and retain previous edits.
+  await pageNumber.selectOption('2')
+  await cm.press('ControlOrMeta+Home')
+  await cm.press('ArrowRight')
+  await button('清空输入').click()
+  await button('继续').click()
+  await pageNumber.waitFor({ state: 'hidden' })
+  await cm.press('ControlOrMeta+z')
+  await pageNumber.waitFor()
+  assert.equal(await pageNumber.inputValue(), '2')
+  const saved = page.waitForEvent('download')
+  await verify('paid')
+  assert.equal((await saved).suggestedFilename(), 'orders-result.json')
+  await redo()
+  await pageNumber.waitFor({ state: 'hidden' })
+  assert.ok(await button('清空输入').isDisabled())
+  await undo()
+  await pageNumber.waitFor()
+  assert.equal(await pageNumber.inputValue(), '2')
+  await undo()
+  await verify('pending')
+  await redo()
+  await verify('paid')
+
   // A match straddling the 64 KiB cut, followed by an edit which shrinks
   // the document below the paging threshold. Undo must still work.
   const str = 'a'.repeat(65532) + 'pending' + 'z'.repeat(196610)
@@ -159,8 +208,47 @@ try {
   await pageNumber.waitFor()
   await undo()
   assert.ok(JSON.parse(await download(button('保存结果'))) === str)
+
+  // 3,000 CRLF lines used to report 5,999 starts in the paged editor.
+  // Round-trip the bytes through Base64 so that even lone CRs are visible.
+  const rows = Array.from({ length: 3000 }, (_, i) => i + '-' + 'x'.repeat(88))
+  await button('全部工具').click()
+  await page.getByText('Base64 编解码', { exact: true }).last().click()
+  await button('编码').click()
+  await open('rows.log', rows.join('\r\n'))
+  await page.locator('.heading:visible .filename').getByText('rows.log').waitFor()
+  await pageNumber.waitFor()
+  await find(cm, '^', 'TAG:')
+  await button('正则').click()
+  await count.getByText('全文 1 / 3000').waitFor()
+  await button('上一处').click()
+  await count.getByText('全文 3000 / 3000').waitFor()
+  assert.ok(Number(await pageNumber.inputValue()) > 1)
+  await button('全部替换').click()
+  await page.getByText('全文已替换 3000 处', { exact: true }).waitFor()
+  await button('关闭查找').click()
+  const bytes = async () => Buffer.from(await download(button('保存结果')), 'base64').toString()
+  assert.ok(await bytes() === rows.map(row => 'TAG:' + row).join('\r\n'))
+  await undo()
+  assert.ok(await bytes() === rows.join('\r\n'))
+  // Small files use CodeMirror's native history. A toolbar clear must
+  // restore the same source bytes and export name as a paged document.
+  const short = 'header\r\n第一行\r\n第二行\r\n'
+  await open('short.log', short)
+  await page.locator('.heading:visible .filename').getByText('short.log').waitFor()
+  await button('编码').click()
+  assert.equal(await bytes(), short)
+  await button('清空输入').click()
+  await cm.press('ControlOrMeta+z')
+  const restored = page.waitForEvent('download')
+  assert.equal(await bytes(), short)
+  assert.equal((await restored).suggestedFilename(), 'short-result.txt')
+  await redo()
+  assert.ok(await button('清空输入').isDisabled())
+  await undo()
+  assert.equal(await bytes(), short)
   assert.deepEqual(errors, [])
-  console.log('工作区跨段全文替换和导出、跨窗口撤销与重做、树节点编辑、Markdown 格式与 CRLF 测试通过')
+  console.log('分段清空与恢复、CRLF 正则替换与导出、跨窗口撤销与重做、树节点编辑和 Markdown 格式测试通过')
 } finally {
   await browser.close()
 }

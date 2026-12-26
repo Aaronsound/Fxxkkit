@@ -48,6 +48,7 @@ const defaults = {
   dark: false,
   startMinimal: true,
   autoDetectPaste: true,
+  manualFirst: false,
   autoSaveDrafts: true,
   charm: 'hat' as CharmId,
   toolOrder: groups.map((group) => group.ids),
@@ -63,6 +64,8 @@ function readPreferences(): typeof defaults {
     delete saved.favorites
     delete saved.minimal
     if (typeof saved.startMinimal !== 'boolean') delete saved.startMinimal
+    if (typeof saved.autoDetectPaste !== 'boolean') delete saved.autoDetectPaste
+    if (typeof saved.manualFirst !== 'boolean') delete saved.manualFirst
     saved.charm = readCharm(saved.charm, saved.festive)
     delete saved.festive
     return { ...defaults, ...saved, toolOrder: readOrder(saved.toolOrder) }
@@ -86,6 +89,7 @@ function Logo({ children }: { children?: React.ReactNode }) {
 function App() {
   const [prefs, setPrefs] = useState(readPreferences)
   const { toolOrder, dark, collapsed, charm } = prefs
+  const detection = !prefs.autoDetectPaste ? 2 : prefs.manualFirst ? 1 : 0
   const [minimal, setMinimal] = useState(prefs.startMinimal)
   const quick = useQuickWindows()
   const closed = useClosedWindows()
@@ -117,6 +121,7 @@ function App() {
   const [hint, setHint] = useState<{ text: string; y: number }>()
   const [drag, setDrag] = useState(false)
   const [pair, setPair] = useState<File[]>()
+  const [insertion, setInsertion] = useState<{ key: TabKey; suffix: string }>()
   const upload = useRef<HTMLInputElement>(null)
   const timer = useRef<number>(0)
   const sidebar = useRef<HTMLElement>(null)
@@ -168,8 +173,8 @@ function App() {
   useEffect(() => {
     function syncDraftPreference(event: StorageEvent) {
       if (event.key !== settingsKey) return
-      const { autoSaveDrafts, startMinimal } = readPreferences()
-      setPrefs((old) => ({ ...old, autoSaveDrafts, startMinimal }))
+      const { autoSaveDrafts, startMinimal, autoDetectPaste, manualFirst } = readPreferences()
+      setPrefs((old) => ({ ...old, autoSaveDrafts, startMinimal, autoDetectPaste, manualFirst }))
     }
     window.addEventListener('storage', syncDraftPreference)
     return () => window.removeEventListener('storage', syncDraftPreference)
@@ -215,7 +220,15 @@ function App() {
   function open(id: ToolId, initial?: Partial<Draft>, temporary = false, placeholder?: ToolTab) {
     finishNavigation()
     if (minimal) switchMode(false)
+    if (id === 'vault') quick.setVault('closed')
     session.create(id, initial, temporary, { placeholder })
+  }
+  // Move the single vault entry to the mode that requested it. Never transfer
+  // an unlocked session or put a vault into the closed-window history.
+  function openQuickVault() {
+    const previous = tabs.find(tab => tab.id === 'vault')
+    if (previous) session.close(previous.key)
+    quick.setVault('active')
   }
   function ask(options: Prompt) {
     setPrompt(options)
@@ -259,7 +272,7 @@ function App() {
       closed.remember(tabs.filter((item) => item.key !== tab.key).map((tab) => ({ tab })))
       session.closeOthers(tab.key)
     }
-    const edited = tabs.filter((item) => item !== tab && item.draft.touched && item.draft.input)
+    const edited = tabs.filter((item) => item !== tab && item.draft.touched && (item.id === 'md' || item.draft.input))
     if (!edited.length) return close()
     ask({
       title: '关闭其他窗口？',
@@ -277,7 +290,7 @@ function App() {
     session.update(tab.key, { name, renamed: true })
   }
   function confirmReplace(tab: ToolTab, task: () => void) {
-    if (tab.draft.touched && tab.draft.input)
+    if (tab.draft.touched && (tab.id === 'md' || tab.draft.input))
       ask({
         title: '替换当前内容？',
         description: '「' + tab.name + '」里有编辑过的内容，继续将覆盖这份输入。',
@@ -289,20 +302,21 @@ function App() {
   function send(target: ToolId, text: string, lang: string, destination?: TabKey) {
     if (target === 'md') {
       const doc = tabs.find((tab) => tab.key === destination && tab.id === 'md')
-      const existing = doc?.draft.input.trimEnd() || ''
+      const existing = doc?.draft.input ?? ''
+      // Trailing spaces can be Markdown hard breaks. Never rewrite the
+      // destination; add only missing line breaks and the fenced block.
+      const eol = /\r\n?|\n/.exec(existing)?.[0] ?? '\n'
+      const trailing = existing.slice(-4).replace(/\r\n?/g, '\n')
+      const gap = !existing || trailing.endsWith('\n\n') ? '' : trailing.endsWith('\n') ? eol : eol + eol
       let width = 3
       for (const match of text.matchAll(/\x60+/g)) width = Math.max(width, match[0].length + 1)
       const fence = '\x60'.repeat(width)
-      const block = fence + lang + '\n' + text + '\n' + fence + '\n'
-      const draft = {
-        input: (existing ? existing + '\n\n' : '') + block,
-        touched: true,
-        revealEnd: true,
-      }
+      const body = text.replace(/\r\n?|\n/g, eol)
+      const suffix = gap + fence + lang + eol + body + (body.endsWith(eol) ? '' : eol) + fence + eol
       if (doc) {
-        session.update(doc.key, { draft })
+        setInsertion({ key: doc.key, suffix })
         select(doc.key)
-      } else open('md', draft, active?.temporary)
+      } else open('md', { input: suffix, touched: true, revealEnd: true }, active?.temporary)
       toast('已插入文档末尾')
       return
     }
@@ -345,6 +359,7 @@ function App() {
       const id = action?.id ?? fallback
       const draft = {
         input: text,
+        jsonSteps: undefined,
         filename: file.name,
         openedFilename: file.name,
         touched: false,
@@ -760,8 +775,10 @@ function App() {
                 copy={copy}
                 toast={toast}
                 send={send}
+                insertion={insertion?.key === tab.key
+                  ? { suffix: insertion.suffix, done: () => setInsertion(undefined) } : undefined}
                 documents={documents}
-                onSaved={(name, modified) => session.saved(tab.key, name, modified)}
+                onSaved={(name, content) => session.saved(tab.key, name, content)}
                 openJson={(input) => open('json', { input, mode: 0, touched: true }, tab.temporary)}
                 newInstance={() => open(tab.id, undefined, tab.temporary)}
                 changeIndent={(indent) => {
@@ -846,6 +863,8 @@ function App() {
           charmShortcut={charmShortcut}
           charm={minimal && <Charm value={charm} onChange={changeCharm} />}
           autoDetectPaste={prefs.autoDetectPaste}
+          manualFirst={prefs.manualFirst}
+          onVault={openQuickVault}
           indent={prefs.indent}
           copy={copy}
           onExit={() => switchMode(false)}
@@ -857,9 +876,9 @@ function App() {
               description: '继续会替换后续步骤中的手动修改。要找回这些修改，请取消并点“前进”。',
               action: '重新处理',
               run: task,
-            } : kind === 'result' ? {
+            } : kind !== 'file' ? {
               title: '将结果用作输入？',
-              description: prefs.autoDetectPaste
+              description: kind === 'result'
                 ? '结果将替换当前原文，并重新识别适合的操作。'
                 : '结果将替换当前原文，继续使用当前操作。',
               action: '替换输入',
@@ -1011,19 +1030,20 @@ function App() {
               }}
             />
           </div>
-          <div className="setting">
-            <div>
-              粘贴时自动识别
-              <small id="auto-detect-hint">识别极简粘贴内容和两种模式下的未知类型文件</small>
+          <div className="setting detection-setting">
+            <span>内容识别</span>
+            <div className="segment" role="group" aria-label="内容识别" aria-describedby="auto-detect-hint">
+              {['智能识别', '手动优先', '关闭识别'].map((name, index) =>
+                <button key={name} aria-pressed={detection === index}
+                  onClick={() => preferences({ autoDetectPaste: index !== 2, manualFirst: index === 1 })}>
+                  {name}
+                </button>)}
             </div>
-            <button
-              aria-label="粘贴时自动识别"
-              aria-describedby="auto-detect-hint"
-              className="switch"
-              role="switch"
-              aria-checked={prefs.autoDetectPaste}
-              onClick={() => preferences({ autoDetectPaste: !prefs.autoDetectPaste })}
-            />
+            <small id="auto-detect-hint">{[
+              '自动识别极简模式下的整段粘贴和未知类型文件。',
+              '手动选定操作后，当前窗口保持该操作。新窗口仍会自动识别。',
+              '粘贴时保留当前操作，打开文件时只识别已知扩展名。',
+            ][detection]}</small>
           </div>
           <div className="setting">
             <div>

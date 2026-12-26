@@ -38,6 +38,41 @@
 .quick-path:has(button:nth-of-type(3)) button { padding-inline: 2px; }
 .quick-path button:hover,
 .locate-error:hover { text-decoration: underline; }
+.json-trail,
+.json-stages {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.json-trail {
+  flex: none;
+  justify-content: space-between;
+  padding: 0 5px 8px;
+}
+.output-pane .json-trail {
+  padding: 6px 13px;
+  border-bottom: 1px solid var(--line);
+}
+.json-stages { overflow: auto; scrollbar-width: thin; }
+.json-stages > * { flex: none; }
+.json-stages > button::after { content: '→'; color: var(--muted); }
+.json-stages > span { color: var(--text); font-weight: 500; }
+.json-trail button {
+  color: var(--accent);
+  flex: none;
+  gap: 6px;
+  padding: 3px 0;
+}
+.json-trail button:hover { text-decoration: underline; }
+@media (max-width: 1080px) {
+  .tool-head:has(.json-strings) .actions { gap: 5px; }
+  .tool-head:has(.json-strings) :is(.compare-button span, .primary kbd, .actions .divider) { display: none; }
+  .tool-head:has(.json-strings) .actions :is(.button, .primary, .trigger, .json-strings button) { padding-inline: 7px; }
+}
 .quick-next:hover { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
 .quick-result .quick-error { gap: 10px; }
 .locate-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }

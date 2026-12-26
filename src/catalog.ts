@@ -127,7 +127,7 @@ export const tools = {
     name: '时间戳转换',
     icon: Clock3,
     color: '#f08920',
-    info: '本地时间与 Unix 时间戳互转',
+    info: '时间戳、日期与时区换算',
     sample: '',
   },
   password: {
@@ -183,7 +183,7 @@ export const titleOf = (id: Page) => (isTool(id) ? tools[id].name : directoryNam
 
 export const numberBases = [2, 8, 10, 16]
 export const operations: Partial<Record<ToolId, string[]>> = {
-  json: ['格式化', '压缩', '键名排序'],
+  json: ['格式化', '压缩', '键名排序', '转义', '还原'],
   xml: ['格式化', '压缩'],
   unicode: ['转义', '反转义'],
   base64: ['编码', '解码'],
@@ -195,6 +195,7 @@ export const operations: Partial<Record<ToolId, string[]>> = {
 
 export type Draft = {
   input: string
+  jsonSteps?: import('./jsonChain').JsonStep[]
   mode: number
   from: number
   to: number

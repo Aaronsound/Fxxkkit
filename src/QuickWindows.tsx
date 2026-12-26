@@ -14,7 +14,7 @@ import { hasQuickInput, type QuickWindow } from './draftStore'
 import type { useQuickWindows } from './useQuickWindows'
 import './quick-windows.css'
 
-type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
+type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualFirst' | 'onVault' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
   windows: ReturnType<typeof useQuickWindows>
   logo: ReactNode
   charmShortcut: ReactNode
@@ -295,15 +295,16 @@ export default function QuickWindows({
             <IconButton label="设置" icon={Settings2} run={onSettings} />
           </header>
         )}
-        {items.map(({ key, draft, submitted, temporary }) => {
+        {items.map(({ key, draft, submitted, temporary, launch }) => {
           const active = visible && key === selected
           return (
             <Activity key={key} mode={active ? 'visible' : 'hidden'}>
               <QuickMode {...props} active={active} windowKey={key} initialDraft={draft}
+                launchOption={launch?.option} onGenerate={windows.generate}
                 submitted={!!submitted} onSubmit={submit} logo={logo} temporary={!!temporary}
                 notify={notify} onOpenFiles={files.choose}
                 openJson={(input) => windows.openFiles([{ input, label: 'JSON 格式化' }], !!temporary)}
-                onSaved={windows.saved} onDraft={update} onVault={() => setVault('active')} />
+                onSaved={windows.saved} onDraft={update} />
             </Activity>
           )
         })}

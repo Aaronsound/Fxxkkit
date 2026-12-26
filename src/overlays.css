@@ -245,6 +245,17 @@
   gap: 10px;
   margin-top: 20px;
 }
+.discard-dialog::backdrop {
+  background: #15183530;
+  backdrop-filter: blur(1px);
+}
+.discard-dialog .discard-action {
+  color: var(--danger);
+}
+.discard-dialog .discard-action:hover:enabled {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--panel));
+}
 .setting {
   font-size: 14px;
   min-height: 52px;
@@ -264,6 +275,17 @@
 }
 .setting:has(small):last-child {
   padding-bottom: 0;
+}
+.preferences .detection-setting {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.detection-setting small {
+  flex-basis: 100%;
+  line-height: 1.5;
+}
+.detection-setting .segment button {
+  padding-inline: 9px;
 }
 .draft-summary {
   display: flex;

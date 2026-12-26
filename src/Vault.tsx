@@ -10,6 +10,7 @@ import {
 import { Archive, FileUp, KeyRound, LockKeyhole, Settings2, Vault as VaultIcon } from 'lucide-react'
 import { Modal } from './ui'
 import { download } from './catalog'
+import { localTime } from './time'
 import VaultAccounts from './VaultAccounts'
 import VaultReview from './VaultReview'
 import VaultSettings, { useVaultSettings } from './VaultSettings'
@@ -233,6 +234,11 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
   const [selected, setSelected] = useState<ImportSelection>(new Map())
   const [reading, setReading] = useState(false)
   const [exported, setExported] = useState(false)
+  const alive = useRef(false)
+  useLayoutEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const importing = action === '导入备份'
   const disabled = busy || reading
   const nothingToImport = !!preview && !preview.additions.length && !selected.size
@@ -253,8 +259,12 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
         const file = form.get('backup')
         if (!(file instanceof File) || !file.size) throw new Error('请选择加密备份文件。')
         setReading(true)
-        const backup = await unlockVault(await file.text(), master)
-        setPreview(planImport(session.accounts, backup.accounts))
+        // File reads and decryption may finish after cancellation or a lock.
+        // Only this open dialog may start the next step or show its preview.
+        const text = await file.text()
+        if (!alive.current) return
+        const backup = await unlockVault(text, master)
+        if (alive.current) setPreview(planImport(session.accounts, backup.accounts))
       } else {
         const next = String(form.get('next'))
         if (Array.from(next.trim()).length < minMasterLength) throw new Error('新主密码至少需要 8 个字符。')
@@ -263,13 +273,13 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
         await commit(() => changeMaster(session, master, next), '主密码已更新')
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '操作失败，请重试。')
+      if (alive.current) setError(cause instanceof Error ? cause.message : '操作失败，请重试。')
     } finally {
-      setReading(false)
+      if (alive.current) setReading(false)
     }
   }
   return (
-    <Modal title={action} className={preview ? 'va-modal vault-review-modal' : 'va-modal'} close={() => { if (!disabled) close() }}>
+    <Modal title={action} className={preview ? 'va-modal vault-review-modal' : 'va-modal'} close={() => { if (!busy) close() }}>
       <form autoComplete="off" onSubmit={submit}>
         {preview ? (
           <VaultReview plan={preview} selected={selected} setSelected={setSelected} disabled={disabled} />
@@ -309,7 +319,7 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
         )}
         {error && <div className="va-error" role="alert">{error}</div>}
         <footer>
-          <button type="button" className="button" disabled={disabled} onClick={close}>取消</button>
+          <button type="button" className="button" disabled={busy} onClick={close}>取消</button>
           <button type="submit" className="primary" disabled={disabled || nothingToImport}>
             {disabled ? '处理中…' : preview ? '确认导入' : importing ? '检查备份' : '确认修改'}
           </button>
@@ -406,7 +416,8 @@ export default function Vault({ title, notify }: VaultProps) {
         notify(new VaultConflict().message)
         return false
       }
-      download(current, 'Fxxkkit-密码库-' + new Date().toISOString().slice(0, 10) + '.fxxkkit')
+      const stamp = localTime(new Date(), true).replace(' ', '_').replace(/[:.]/g, '-')
+      download(current, 'Fxxkkit-密码库-' + stamp + '.fxxkkit')
       return true
     } catch {
       if (epoch.current === attempt) notify('备份失败，请检查本地存储后重试。')
@@ -448,7 +459,7 @@ export default function Vault({ title, notify }: VaultProps) {
           {management === '安全设置' ? (
             <VaultSettings settings={settings} save={save} close={() => setManagement(undefined)} />
           ) : management && (
-            <ManageVault action={management} session={session} close={() => setManagement(undefined)} commit={commit} busy={busy} backup={backup} />
+            <ManageVault key={management} action={management} session={session} close={() => setManagement(undefined)} commit={commit} busy={busy} backup={backup} />
           )}
           <div className="vault-footer">
             <LockKeyhole size={13} />

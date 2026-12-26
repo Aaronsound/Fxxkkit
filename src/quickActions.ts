@@ -67,11 +67,11 @@ for (const ms of [false, true]) {
     actions.push({
       id: 'time',
       category: '实用',
-      mode: 0,
+      mode: (fromDate ? 2 : 0) + (ms ? 1 : 0),
       paste: fromDate ? (ms ? 'dateMs' : 'date') : ms ? 'timestampMs' : 'timestamp',
       label: fromDate ? '日期转时间戳（' + unit + '）' : '时间戳转日期（' + unit + '）',
       placeholder: fromDate
-        ? '输入本地日期和时间，如 2026-01-01 12:00:00'
+        ? '输入本地时间或带时区的日期，如 2026-01-01T08:00:00+08:00'
         : '输入' + unit + '时间戳，例如 ' + (ms ? '1767225600000' : '1767225600'),
       transform: (input) => {
         if (!input.trim()) throw new Error('请先输入要转换的内容')

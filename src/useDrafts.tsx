@@ -5,7 +5,7 @@ import { Modal } from './ui'
 
 function count({ tabs, quick }: DraftSet) {
   // Keep the exit warning for temporary inputs even though DraftStore never writes them.
-  return tabs.filter((tab) => tab.draft.touched && tab.draft.input).length +
+  return tabs.filter((tab) => tab.draft.touched && (tab.id === 'md' || tab.draft.input)).length +
     quick.filter((item) => hasQuickInput(item.draft)).length
 }
 

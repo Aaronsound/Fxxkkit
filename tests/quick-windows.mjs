@@ -7,6 +7,7 @@ const browser = await chromium.launch(
 )
 try {
   const page = await browser.newPage()
+  await page.context().setOffline(true)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('dialog', (dialog) => dialog.accept())
@@ -27,6 +28,7 @@ try {
     for (const [name, text] of files) dataTransfer.items.add(new File([text], name))
     el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
   }, files)
+  const generated = []
   const checkPrivacy = async () => {
     assert.doesNotMatch(await sidebar.innerHTML(), /private-marker/)
     // Trigger the same synchronous save request as switching away from the app.
@@ -43,6 +45,7 @@ try {
     })
     assert.match(persisted, /ordinary/)
     assert.doesNotMatch(persisted, /private-marker/)
+    for (const value of generated) assert.ok(!persisted.includes(value), '生成结果不能写入草稿')
   }
   await page.goto(new URL('../dist/index.html', import.meta.url).href)
   const ordinary = '{"ordinary":1}'
@@ -137,6 +140,70 @@ try {
   assert.equal(await input.inputValue(), '')
   await button('上一步').click()
   assert.equal(await input.inputValue(), pair[1][1])
+
+  // Generator settings must never replace a document or its step history.
+  const choose = async name => {
+    await button('选择操作').click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  const close = async () => {
+    await page.keyboard.press('ControlOrMeta+w')
+    await button('关闭窗口').click()
+  }
+  const generate = async (name, option) => {
+    const count = await tabs.count()
+    await choose(name)
+    assert.equal(await tabs.count(), count)
+    await input.fill(option)
+    await input.press('Enter')
+    const output = page.locator('.quick-output:visible')
+    await output.waitFor()
+    assert.equal(await tabs.count(), count + 1)
+    if (name === '密码生成') await button('显示密码').click()
+    const result = await output.textContent()
+    if (name === '密码生成') assert.equal(result.length, Number(option))
+    else assert.equal(result.split('\n').length, Number(option))
+    generated.push(result.split('\n')[0])
+    await checkPrivacy()
+  }
+  await choose('UUID 生成')
+  await page.keyboard.press('ControlOrMeta+w')
+  assert.equal(await input.inputValue(), pair[1][1])
+  await generate('UUID 生成', '2')
+  await close()
+  assert.equal(await input.inputValue(), pair[1][1])
+  await active.getByText('right.JSON').waitFor()
+  await button('前进').click()
+  assert.equal(await input.inputValue(), '')
+  await generate('密码生成', '17')
+  await close()
+  await button('上一步').click()
+  assert.equal(await input.inputValue(), pair[1][1])
+
+  // Unsubmitted ordinary and temporary sources remain off the sidebar.
+  await button('新建窗口').click()
+  await input.fill('{"ordinary":"pending"}')
+  await generate('密码生成', '23')
+  await close()
+  assert.equal(await input.inputValue(), '{"ordinary":"pending"}')
+  assert.equal(await tabs.count(), 4)
+  await button('新建窗口选项').click()
+  await button('新建临时窗口').click()
+  await input.fill(privateText)
+  await generate('UUID 生成', '1')
+  await active.getByText(/临时窗口/).waitFor()
+  await close()
+  assert.equal(await input.inputValue(), privateText)
+  await input.press('Enter')
+  await generate('密码生成', '19')
+  await command(tabs.first(), '关闭其他窗口')
+  await button('关闭其他窗口').click()
+  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await active.getByText('right.JSON').waitFor()
+  assert.equal(await input.inputValue(), pair[1][1])
+  await button('新建窗口').click()
+  assert.equal(await input.inputValue(), '{"ordinary":"pending"}')
+  await checkPrivacy()
   assert.deepEqual(errors, [])
   console.log('极简窗口复制、排序、临时隔离、多文件打开、JSON 对比与恢复测试通过')
 } finally {

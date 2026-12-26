@@ -126,7 +126,7 @@ export function useTabs(defaults: EditorSettings) {
 
   // A save can finish after a rename. Read the current tab, not the title at
   // the time the OS picker opened, and keep custom names independent of files.
-  function saved(key: TabKey, filename: string, touched: boolean) {
+  function saved(key: TabKey, filename: string, content: string) {
     setSession((state) => {
       const tab = state.tabs.find((item) => item.key === key)
       if (!tab) return state
@@ -136,7 +136,7 @@ export function useTabs(defaults: EditorSettings) {
         let n = 1
         while (state.tabs.some((item) => item !== tab && item.name === name)) name = filename + ' ' + ++n
       }
-      const next = { ...tab, name, draft: { ...tab.draft, filename, touched } }
+      const next = { ...tab, name, draft: { ...tab.draft, filename, touched: tab.draft.input !== content } }
       return { ...state, tabs: state.tabs.map((item) => item === tab ? next : item) }
     })
   }

@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react'
-import { Annotation, EditorState, Compartment, Transaction } from '@codemirror/state'
+import { Annotation, EditorState, Compartment, StateEffect, Transaction } from '@codemirror/state'
 import {
   EditorView,
   drawSelection,
@@ -26,11 +26,13 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  invertedEffects,
   isolateHistory,
   redo,
   undo,
 } from '@codemirror/commands'
 import { ShowWhitespace, type Match } from './TextTools'
+import type { Draft } from './catalog'
 import { useHistoryCommands } from './useTextHistory'
 import { localOffset, type Jump } from './errorLocation'
 import { openSearchPanel, searchKeymap } from '@codemirror/search'
@@ -73,6 +75,11 @@ const indentGuides = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 )
 
+type FileState = Pick<Draft, 'input' | 'filename' | 'openedFilename' | 'touched'>
+const clearFile = StateEffect.define<{ before: FileState; after: FileState }>()
+const fileHistory = invertedEffects.of(tr => tr.effects.flatMap(effect =>
+  effect.is(clearFile) ? [clearFile.of({ before: effect.value.after, after: effect.value.before })] : []))
+
 type EditorProps = {
   value: string
   language?: string
@@ -85,8 +92,10 @@ type EditorProps = {
   match?: Match
   caret?: Jump
   managed?: boolean
+  file?: FileState
+  restoreFile?: (file: FileState) => void
   onChange?: (value: string, typing?: boolean) => void
-  onCursor?: (line: number, col: number) => void
+  onCursor?: (line: number, col: number, offset: number) => void
 }
 
 // Workspace owns Mod-Enter. CodeMirror's default binding inserts a blank line.
@@ -116,6 +125,16 @@ export function Editor(props: EditorProps) {
   // CodeMirror stores normalized lines. Keep the source string for byte-sensitive tools.
   const source = useRef(value)
   const lineEnd = useRef('\n')
+  const previousFile = useRef(props.file)
+  function reportCursor(state: EditorState) {
+    if (!latest.current.onCursor) return
+    const pos = state.selection.main.head
+    const line = state.doc.lineAt(pos)
+    // The CodeMirror document uses one code unit per line break. The stored
+    // source and TextPages navigation use the original (possibly CRLF) length.
+    const offset = pos + (line.number - 1) * (lineEnd.current.length - 1)
+    latest.current.onCursor(line.number, pos - line.from + 1, offset)
+  }
   const extensions = useMemo(
     () => [
       lineNumbers(),
@@ -129,7 +148,7 @@ export function Editor(props: EditorProps) {
       marker.of([]),
       found.of([]),
       drawSelection(),
-      managed ? [] : history(),
+      managed ? [] : [history(), fileHistory],
       bracketMatching(),
       keymap.of([...editorKeys, ...foldKeymap, ...(managed ? [] : [...historyKeymap, ...searchKeymap]), indentWithTab]),
       syntaxHighlighting(highlighting),
@@ -161,16 +180,20 @@ export function Editor(props: EditorProps) {
           !readOnly &&
           !update.transactions.some((t) => t.annotation(syncFromProps))
         ) {
-          const text = update.state.doc.sliceString(0, undefined, lineEnd.current)
-          source.current = text
-          if (text !== latest.current.value) latest.current.onChange?.(text,
-            update.transactions.some((t) => t.isUserEvent('input.type') || t.isUserEvent('delete')))
+          const file = update.transactions.flatMap(tr => tr.effects).find(effect => effect.is(clearFile))
+          if (file) {
+            const saved = file.value.after
+            source.current = saved.input
+            lineEnd.current = firstLineEnd(saved.input)
+            latest.current.restoreFile?.(saved)
+          } else {
+            const text = update.state.doc.sliceString(0, undefined, lineEnd.current)
+            source.current = text
+            if (text !== latest.current.value) latest.current.onChange?.(text,
+              update.transactions.some((t) => t.isUserEvent('input.type') || t.isUserEvent('delete')))
+          }
         }
-        if (update.selectionSet || update.docChanged) {
-          const pos = update.state.selection.main.head
-          const line = update.state.doc.lineAt(pos)
-          latest.current.onCursor?.(line.number, pos - line.from + 1)
-        }
+        if (update.selectionSet || update.docChanged) reportCursor(update.state)
       }),
     ],
     [language, readOnly, spacing, wrap, marker, markers, managed, found],
@@ -197,6 +220,7 @@ export function Editor(props: EditorProps) {
     })
     snapshot.current = null
     ref.current = view
+    reportCursor(view.state)
     return () => {
       snapshot.current = {
         state: view.state,
@@ -211,11 +235,16 @@ export function Editor(props: EditorProps) {
 
   useLayoutEffect(() => {
     const view = ref.current!
+    const before = previousFile.current
+    previousFile.current = props.file
     if (source.current !== value) {
       source.current = value
       if (!readOnly) lineEnd.current = firstLineEnd(value)
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: value },
+        // A toolbar clear is an external change. Attach its file state to
+        // CodeMirror's own undo step, retaining the original line endings.
+        effects: !value && before && props.file ? clearFile.of({ before, after: props.file }) : [],
         // Undoing the first typed character must not undo the file load or a paste as well.
         annotations: [
           Transaction.addToHistory.of(!readOnly),
@@ -225,7 +254,7 @@ export function Editor(props: EditorProps) {
         selection: { anchor: 0 },
       })
     }
-  }, [value, readOnly])
+  }, [value, readOnly, props.file])
   useLayoutEffect(() => {
     ref.current!.dispatch({
       effects: [

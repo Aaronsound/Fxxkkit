@@ -2,7 +2,10 @@ import { useCallback, useState } from 'react'
 import type { QuickDraft, QuickWindow } from './draftStore'
 
 const first = { key: 'quick-1' }
-type Windows = { items: QuickWindow[]; current: string; next: number }
+// Only used when mounting a generator. Neither its parameters nor its output
+// belong in the document draft, recovery history or a duplicated generator.
+type WindowItem = QuickWindow & { launch?: { origin: string; option: string } }
+type Windows = { items: WindowItem[]; current: string; next: number }
 
 export function useQuickWindows() {
   const [state, setState] = useState<Windows>({ items: [first], current: first.key, next: 2 })
@@ -42,6 +45,17 @@ export function useQuickWindows() {
     })
   }
 
+  function generate(origin: string, generator: string, option: string) {
+    setState((old) => {
+      const source = old.items.find((item) => item.key === origin)
+      if (!source || old.current !== origin) return old
+      const key = 'quick-' + old.next
+      const item = { key, temporary: source.temporary, submitted: true, generator,
+        draft: { label: generator, input: '' }, launch: { origin, option } }
+      return { items: [...old.items, item], current: key, next: old.next + 1 }
+    })
+  }
+
   function duplicate(key: string) {
     setVault((old) => old === 'active' ? 'locked' : old)
     setState((old) => {
@@ -49,7 +63,7 @@ export function useQuickWindows() {
       if (at < 0) return old
       const original = old.items[at]
       const current = 'quick-' + old.next
-      // A generator may have an unrelated earlier draft. Copy neither that nor its output.
+      // Duplicate a generator with default parameters and no result.
       const source: QuickDraft | undefined = original.generator
         ? { label: original.generator, input: '' }
         : original.draft
@@ -62,7 +76,7 @@ export function useQuickWindows() {
       while (old.items.some((item) => item.draft?.name === name)) name = base + ' ' + ++suffix
       const draft = { ...source, name, submitted: true, saved: undefined }
       const items = [...old.items]
-      items.splice(at + 1, 0, { ...original, key: current, draft })
+      items.splice(at + 1, 0, { ...original, key: current, draft, launch: undefined })
       return { items, current, next: old.next + 1 }
     })
   }
@@ -98,7 +112,9 @@ export function useQuickWindows() {
         const current = 'quick-' + old.next
         return { items: [{ key: current }], current, next: old.next + 1 }
       }
-      const adjacent = items.slice(index).find((item) => item.submitted) ??
+      const source = old.items[index]?.generator && old.items[index].launch?.origin
+      const adjacent = items.find((item) => item.key === source) ??
+        items.slice(index).find((item) => item.submitted) ??
         items.slice(0, index).reverse().find((item) => item.submitted) ??
         items.find((item) => !item.temporary) ?? items[0]
       const current = key === old.current ? adjacent.key : old.current
@@ -112,13 +128,14 @@ export function useQuickWindows() {
       if (!item) return old
       const unchanged = item.draft?.input === draft.input && item.draft?.label === draft.label &&
         item.draft?.filename === draft.filename && item.draft?.openedFilename === draft.openedFilename &&
-        item.draft?.steps === draft.steps &&
+        item.draft?.manual === draft.manual && item.draft?.steps === draft.steps && item.draft?.jsonSteps === draft.jsonSteps &&
         item.draft?.saved === draft.saved && item.draft?.future === draft.future && item.draft?.edited === draft.edited
       if (item.generator === generator && (generator || unchanged)) return old
       const next = {
         ...item,
         draft: generator ? item.draft : { ...draft, name: item.draft?.name, submitted: item.submitted },
         generator,
+        launch: generator ? item.launch : undefined,
       }
       return { ...old, items: old.items.map((item) => item.key === key ? next : item) }
     })
@@ -170,6 +187,6 @@ export function useQuickWindows() {
 
   return {
     ...state, vault, setVault, select, create, close, update, saved, submit, rename, restore,
-    openFiles, duplicate, reorder, closeOthers,
+    openFiles, duplicate, reorder, closeOthers, generate,
   }
 }

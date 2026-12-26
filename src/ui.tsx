@@ -139,7 +139,14 @@ export function Modal({
     <dialog
       ref={ref}
       className={'modal ' + className}
-      onCancel={close}
+      aria-label={title}
+      onCancel={(event) => {
+        // A native Escape would otherwise hide the dialog even if the
+        // component needs to confirm an edit or finish a pending write.
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close()
       }}
@@ -152,5 +159,23 @@ export function Modal({
         {children}
       </div>
     </dialog>
+  )
+}
+
+export function DiscardChanges({ message, cancel, discard }: {
+  message: string
+  cancel: () => void
+  discard: () => void
+}) {
+  const keep = useRef<HTMLButtonElement>(null)
+  useEffect(() => { keep.current?.focus() }, [])
+  return (
+    <Modal title="放弃修改？" close={cancel} className="discard-dialog">
+      <p>{message}</p>
+      <footer>
+        <button className="button discard-action" onClick={discard}>放弃修改</button>
+        <button className="primary" ref={keep} onClick={cancel}>继续编辑</button>
+      </footer>
+    </Modal>
   )
 }

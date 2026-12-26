@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowDownAZ,
@@ -52,6 +52,8 @@ import Markdown, { type MarkdownMode } from './Markdown'
 import Generators from './Generators'
 import Vault from './Vault'
 import JsonCompare from './CompareDialog'
+import { JsonTrail } from './QuickJsonTools'
+import { changesJsonStructure, jsonModes, nextJsonSteps, type JsonStep } from './jsonChain'
 import { numbered, type TabKey, type ToolTab } from './useTabs'
 
 type Props = {
@@ -61,9 +63,10 @@ type Props = {
   toast: (message: string) => void
   send: (id: ToolId, text: string, lang: string, destination?: TabKey) => void
   documents: Pick<ToolTab, 'key' | 'name'>[]
+  insertion?: { suffix: string; done: () => void }
   openJson: (input: string) => void
   newInstance: () => void
-  onSaved: (filename: string, modified: boolean) => void
+  onSaved: (filename: string, content: string) => void
   changeIndent: (value: string) => void
   toggleWrap: () => void
   openFile: () => void
@@ -102,21 +105,21 @@ function detect(text: string): 'json' | 'xml' | undefined {
 export default function Workspace(props: Props) {
   const { id, name, draft, indent, wrap } = props.tab
   const { update, copy, toast, send, changeIndent, toggleWrap, openFile, confirmReplace } = props
-  const { input, mode, filename } = draft
+  const { input, mode, filename, jsonSteps } = draft
   const [tree, setTree] = useState(false)
   const [comparing, setComparing] = useState(false)
   const mdSave = useMarkdownSave(toast, input)
+  const mdBaseline = useRef(id === 'md' && !draft.touched ? input : undefined)
   const [mdMode, setMdMode] = useState<MarkdownMode>('split')
   const [jump, setJump] = useState<Jump>()
   const [cursor, setCursor] = useState([1, 1])
+  const cursorOffset = useRef(0)
   const [output, setOutput] = useState('')
   const [error, setError] = useState('')
   const [runNumber, setRunNumber] = useState(0)
   const [complete, setComplete] = useState(false)
   const [busy, setBusy] = useState(false)
   const task = useRef<AbortController | null>(null)
-  const savedInput = useRef(input)
-  savedInput.current = input
   const large = isLargeText(input)
   const treeLimited = output.length > 2 * 1024 * 1024
   const manual = useRef(false)
@@ -131,19 +134,36 @@ export default function Workspace(props: Props) {
     return count
   }, [output])
   const isFormat = id === 'json' || id === 'xml'
-  const errorAt = useMemo(() => isFormat && !busy ? errorOffset(input, error) : undefined,
-    [isFormat, input, error, busy])
+  const errorAt = useMemo(() => isFormat && !busy && (jsonSteps?.length ?? 0) < 2
+    ? errorOffset(input, error) : undefined, [isFormat, input, error, busy, jsonSteps])
   const isGenerator = id === 'uuid' || id === 'time' || id === 'password'
-  const history = useTextHistory(input, (input) => {
+  const history = useTextHistory(input, (input, fields) => {
     setJump(undefined)
-    update({ input, touched: true, revealEnd: false })
+    update({ input, touched: id !== 'md' || input !== mdBaseline.current, revealEnd: false, ...fields })
   }, { code: id !== 'md', disabled: isGenerator || id === 'vault' })
   const find = useTextSearch(history.managed, input, history.change, toast, id !== 'md')
+  // Append through the destination's history after its Activity resumes.
+  // Only the suffix is stored, and a single undo preserves all prior edits.
+  const insertion = props.insertion
+  useLayoutEffect(() => {
+    if (!insertion) return
+    const next = input + insertion.suffix
+    history.change(next, { start: input.length, before: '', after: insertion.suffix, typing: false }, {
+      before: { offset: input.length }, after: { offset: next.length, fields: { revealEnd: true } },
+    })
+    insertion.done()
+  }, [insertion])
+  const reveal = useMemo(() => id === 'md' && draft.revealEnd ? { offset: input.length } : undefined,
+    [id, draft.revealEnd, input.length])
   useEffect(() => {
     if (id === 'md' && find.match) setMdMode(mode => mode === 'preview' ? 'split' : mode)
   }, [id, find.match])
   const hasFlip = ['base64', 'unicode', 'url', 'csv', 'number'].includes(id)
-  const outputLang = isFormat ? id : detect(output)
+  const plainResult = useMemo(() => {
+    if (id !== 'json' || jsonModes[mode] !== '还原' || !output) return false
+    try { JSON.parse(output); return false } catch { return true }
+  }, [id, mode, output])
+  const outputLang = plainResult ? undefined : isFormat ? id : detect(output)
   const actions = operations[id]
   const focusButton = (
     <IconButton
@@ -182,9 +202,16 @@ export default function Workspace(props: Props) {
     confirmReplace(() => {
       history.reset()
       mdSave.reset()
-      update({ ...sample(id), filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
+      if (id === 'md') mdBaseline.current = sample(id).input
+      update({ ...sample(id), jsonSteps: undefined, filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
     })
-  const clear = () => update({ input: '', filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
+  function clear() {
+    const { openedFilename, touched } = draft
+    history.change('', undefined, {
+      before: { offset: cursorOffset.current, fields: { filename, openedFilename, touched } },
+      after: { offset: 0, fields: { filename: undefined, openedFilename: undefined, touched: false } },
+    })
+  }
 
   useEffect(() => {
     if (isGenerator || id === 'md' || id === 'vault') return
@@ -246,20 +273,30 @@ export default function Workspace(props: Props) {
     const timer = window.setTimeout(() => setComplete(false), 1200)
     return () => window.clearTimeout(timer)
   }, [complete])
-  function run(nextMode: number) {
+  function run(nextMode: number, steps?: JsonStep[]) {
     if (!input) {
       toast('请先输入内容')
       return
     }
     setTree(false)
     manual.current = true
-    update({ mode: nextMode })
+    if (id === 'json') {
+      const previous = converted.current?.draft
+      // A pending command can still be showing the preceding command's error.
+      const invalid = previous === draft ? !!error : previous?.jsonSteps === jsonSteps && previous?.input !== input
+      const next = steps ?? nextJsonSteps(jsonSteps, jsonModes[mode], jsonModes[nextMode], invalid)
+      update({ mode: nextMode, jsonSteps: next.length ? next : undefined })
+    } else update({ mode: nextMode })
     setRunNumber((n) => n + 1)
   }
   async function saveMarkdown(saveAs = false) {
+    history.checkpoint()
     const name = filename || (exportName.replace(/\.md$/i, '') || '未命名') + '.md'
     const saved = await mdSave.save(name, input, saveAs)
-    if (saved) props.onSaved(saved, savedInput.current !== input)
+    if (saved) {
+      mdBaseline.current = input
+      props.onSaved(saved, input)
+    }
   }
   useEffect(() => {
     if (id === 'vault') return
@@ -295,7 +332,7 @@ export default function Workspace(props: Props) {
     return (
       <>
         <div className="tool-head">{title}</div>
-        <Generators id={id} copy={copy} />
+        <Generators id={id} copy={copy} draft={draft} />
       </>
     )
   }
@@ -303,7 +340,7 @@ export default function Workspace(props: Props) {
     return (
       <>
         {find.bar}
-        <TextPages value={input} name="文档" jump={find.match ?? history.caret} onChange={history.change}>
+        <TextPages value={input} name="文档" jump={find.match ?? reveal ?? history.caret} onChange={history.change}>
           {(part, replace, start) => (
             <Markdown
               source={input}
@@ -315,7 +352,7 @@ export default function Workspace(props: Props) {
               filename={props.tab.temporary ? '临时 · Markdown' : filename || subtitle || (numbered(props.tab) ? name : undefined)}
               focusButton={focusButton}
               toggleFocus={props.toggleFocus}
-              revealEnd={!!draft.revealEnd}
+              revealEnd={!!reveal && start + part.length === input.length}
               value={part}
               onChange={(text, typing) => replace(keepLineEnd(input, text), typing)}
               fileActions={
@@ -375,7 +412,7 @@ export default function Workspace(props: Props) {
       if (request === pasteRequest.current) toast('请点击输入区域，使用 ' + mod + ' V 粘贴')
     }
   }
-  const changeMode = (mode: number) => update({ mode })
+  const changeMode = (mode: number) => id === 'json' && input ? run(mode) : update({ mode, jsonSteps: undefined })
   const executable = id === 'hash' ? '计算' : id === 'text' ? '处理' : isFormat ? '格式化' : '转换'
   const actionIcon = complete ? (
     <CheckCheck size={17} />
@@ -388,9 +425,11 @@ export default function Workspace(props: Props) {
   function swap() {
     if (id === 'number') {
       update({ input: output, from: draft.to, to: draft.from, touched: true })
-    } else update({ input: output, mode: 1 - mode, touched: true })
+    } else update({ input: output, mode: 1 - mode, touched: true, jsonSteps: undefined })
   }
-  const unavailable = !output || busy || converted.current?.draft !== draft || converted.current.indent !== indent
+  const pending = busy || converted.current?.draft !== draft || converted.current.indent !== indent
+  const unavailable = !output || pending
+  const editableTree = !unavailable && id === 'json' && !changesJsonStructure(jsonSteps)
   const suggested = detect(output)
   const destinations: ToolId[] = ['json', 'xml', 'md', 'base64', 'url', 'text', 'hash']
   const sortedTargets = destinations
@@ -409,12 +448,18 @@ export default function Workspace(props: Props) {
           {isFormat && (
             <>
               {id === 'json' && (
-                <button className="button compare-button" aria-label="JSON 对比" title="JSON 对比" onClick={() => setComparing(true)}>
+                <button className="button compare-button" aria-label="JSON 对比" title="JSON 对比" disabled={pending && !!jsonSteps} onClick={() => setComparing(true)}>
                   <GitCompare size={16} /><span>对比</span>
                 </button>
               )}
               {id === 'json' && (
                 <IconButton label="JSON 键名排序" icon={ArrowDownAZ} run={() => run(2)} disabled={!input} />
+              )}
+              {id === 'json' && (
+                <div className="segment json-strings">
+                  <button aria-pressed={mode === 3} title="JSON 字符串转义" onClick={() => run(3)} disabled={!input}>转义</button>
+                  <button aria-pressed={mode === 4} title="JSON 字符串还原" onClick={() => run(4)} disabled={!input}>还原</button>
+                </div>
               )}
               <span className="indent-label">缩进</span>
               <Choice
@@ -500,6 +545,8 @@ export default function Workspace(props: Props) {
                 <Editor
                   value={part}
                   managed={history.managed}
+                  file={history.managed ? undefined : { input, filename, openedFilename: draft.openedFilename, touched: draft.touched }}
+                  restoreFile={update}
                   match={find.match}
                   caret={history.caret}
                   start={start}
@@ -509,7 +556,10 @@ export default function Workspace(props: Props) {
                   indent={indent}
                   wrap={wrap}
                   onChange={replace}
-                  onCursor={(line, col) => setCursor([line, col])}
+                  onCursor={(line, col, offset) => {
+                    cursorOffset.current = start + offset
+                    setCursor([line, col])
+                  }}
                 />
               )}
             </TextPages>
@@ -538,14 +588,14 @@ export default function Workspace(props: Props) {
               <strong>输出</strong>
               {isFormat && (
                 <div className="segment">
-                  <button aria-pressed={!tree || treeLimited} onClick={() => setTree(false)}>
+                  <button aria-pressed={!tree || treeLimited || plainResult} onClick={() => setTree(false)}>
                     <Code2 size={15} />
                     代码
                   </button>
                   <button
-                    aria-pressed={tree && !treeLimited}
-                    disabled={treeLimited}
-                    title={treeLimited ? '大文件仅支持分段代码视图' : undefined}
+                    aria-pressed={tree && !treeLimited && !plainResult}
+                    disabled={treeLimited || plainResult}
+                    title={treeLimited ? '大文件仅支持分段代码视图' : plainResult ? '还原结果为普通文本' : undefined}
                     onClick={() => setTree(true)}
                   >
                     <ListTree size={15} />
@@ -599,6 +649,9 @@ export default function Workspace(props: Props) {
                 )}
               </Popover>
             </div>
+            {id === 'json' && <JsonTrail steps={jsonSteps} revisit={path => {
+              run(jsonModes.findIndex(step => step === (path.at(-1) ?? '格式化')), path)
+            }} />}
             {error ? (
               <div className="error">
                 <AlertCircle size={18} />
@@ -609,11 +662,11 @@ export default function Workspace(props: Props) {
                   </button>
                 )}
               </div>
-            ) : tree && !treeLimited && output ? (
+            ) : tree && !treeLimited && !plainResult && output ? (
               <Tree source={output} language={id} copy={copy}
                 onOpenJson={unavailable ? undefined : props.openJson}
-                originalJson={unavailable || id !== 'json' ? undefined : input}
-                onEditJson={unavailable || id !== 'json' ? undefined : history.change} />
+                originalJson={editableTree ? input : undefined}
+                onEditJson={editableTree ? history.change : undefined} />
             ) : (
               <TextPages value={output} name="输出">
                 {(part) => (
@@ -633,7 +686,7 @@ export default function Workspace(props: Props) {
                 output && (
                   <span className="valid">
                     <CircleCheck size={14} />
-                    {isFormat ? '有效的 ' + id.toUpperCase() : '处理成功'}
+                    {isFormat && !plainResult ? '有效的 ' + id.toUpperCase() : '处理成功'}
                   </span>
                 )
               )}
@@ -645,7 +698,7 @@ export default function Workspace(props: Props) {
           </div>
         }
       />
-      {comparing && <JsonCompare input={input} close={() => setComparing(false)} copy={copy} />}
+      {comparing && <JsonCompare input={jsonSteps && !unavailable ? output : input} close={() => setComparing(false)} copy={copy} />}
     </>
   )
 }

@@ -77,7 +77,7 @@ try {
 
   // With detection disabled the ordinary backfill command must still use the literal result.
   await button('设置').click()
-  await page.getByRole('switch', { name: '粘贴时自动识别' }).click()
+  await page.getByRole('button', { name: '关闭识别', exact: true }).click()
   await page.keyboard.press('Escape')
   await choose('URL 解码')
   await input.fill(query)

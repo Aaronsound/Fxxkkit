@@ -139,11 +139,14 @@ export default function Markdown({
   }, [hint])
 
   useLayoutEffect(() => {
-    if (!revealEnd || !editor.current || !preview.current) return
-    editor.current.setSelectionRange(value.length, value.length)
-    editor.current.scrollTop = editor.current.scrollHeight
-    preview.current.scrollTop = preview.current.scrollHeight
-  }, [revealEnd])
+    if (!revealEnd) return
+    if (editor.current) {
+      const end = editor.current.value.length
+      editor.current.setSelectionRange(end, end)
+      editor.current.scrollTop = editor.current.scrollHeight
+    }
+    if (preview.current) preview.current.scrollTop = preview.current.scrollHeight
+  }, [revealEnd, value])
 
   function format(tool: Tool) {
     const input = editor.current

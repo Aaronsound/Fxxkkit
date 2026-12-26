@@ -418,6 +418,12 @@
 .quick-select svg:last-child {
   color: var(--muted);
 }
+.quick-tools .manual-pin {
+  color: var(--accent);
+  background: var(--tint);
+  width: 26px;
+  height: 26px;
+}
 .quick-key {
   color: var(--muted);
   font-size: 13px;
