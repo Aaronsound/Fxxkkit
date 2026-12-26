@@ -1,31 +1,10 @@
 import type { Branch } from './documentTree'
+import { selectors, scalarKey } from './jsonPath'
 
-type Step = { key: string; parent: 'Array' | 'Object' } | '*'
-
-// Parse child selectors only. Never evaluate a path as code or a regular expression.
-function selectors(path: string): Step[] | undefined {
-  const steps: Step[] = []
-  const token = /\.(\*|[\p{L}_$][\p{L}\p{N}_$]*)|\[\s*(\*|0|[1-9]\d*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\]/uy
-  token.lastIndex = 1
-  while (token.lastIndex < path.length) {
-    const match = token.exec(path)
-    if (!match) return
-    const [, dot, bracket] = match
-    if (dot === '*' || bracket === '*') steps.push('*')
-    else if (dot) steps.push({ key: dot, parent: 'Object' })
-    else if (/^\d/.test(bracket)) steps.push({ key: '[' + bracket + ']', parent: 'Array' })
-    else {
-      try {
-        const quoted = bracket.startsWith("'")
-          ? '"' + bracket.slice(1, -1).replace(/\\.|"/g, (c) => c === "\\'" ? "'" : c === '"' ? '\\"' : c) + '"'
-          : bracket
-        steps.push({ key: JSON.parse(quoted), parent: 'Object' })
-      } catch {
-        return
-      }
-    }
-  }
-  return steps
+function containsIdentity(object: Branch, key: string, identity: string): boolean {
+  return !!object.children?.some((field) => field.type === 'Range'
+    ? containsIdentity(field, key, identity)
+    : field.name === key && field.raw !== undefined && scalarKey(field.raw) === identity)
 }
 
 export function matches(root: Branch, search: string) {
@@ -46,8 +25,10 @@ export function matches(root: Branch, search: string) {
     const level = item.embedded ? 0 : depth
     const step = steps?.[level]
     for (const child of item.children ?? []) {
-      const next = child.type === 'Range' ? level :
-        step === '*' || (step?.parent === type && step?.key === child.name) ? level + 1 : -1
+      const matched = step === '*' || (step?.parent === 'Match'
+        ? type === 'Array' && child.type === 'Object' && containsIdentity(child, step.key, step.identity)
+        : step?.parent === type && step?.key === child.name)
+      const next = child.type === 'Range' ? level : matched ? level + 1 : -1
       if (find(child, hit || parentMatched, next, type)) keep = true
     }
     if (keep) included.add(item)

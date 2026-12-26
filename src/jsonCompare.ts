@@ -1,6 +1,7 @@
 import { parser } from '@lezer/json'
 import type { SyntaxNode } from '@lezer/common'
 import { largeJson } from './largeTransforms'
+import { selectors, scalarKey } from './jsonPath'
 
 export function propertyPath(key: string) {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) ? '.' + key : '[' + JSON.stringify(key) + ']'
@@ -10,88 +11,114 @@ export type CompareOptions = {
   ignoreFields: string[]
   arrayMode: 'index' | 'unordered' | 'key'
   arrayKey: string
+  arrayRules?: { path: string; key: string }[]
   differencesOnly: boolean
 }
 
-export type Change = { path: string; kind: '新增' | '删除' | '修改' | '相同'; before?: string; after?: string }
-type Node = { source: string; node: SyntaxNode }
+export type Location = { path: string; from: number; to: number }
+export type Change = {
+  path: string
+  kind: '新增' | '删除' | '修改' | '相同'
+  before?: string
+  after?: string
+  left?: Location
+  right?: Location
+}
+type Node = { source: string; node: SyntaxNode; path: string }
+
+function locate({ path, node }: Node): Location {
+  return { path, from: node.from, to: node.to }
+}
 
 function parse(text: string, label: string): Node {
   try {
-    const source = largeJson(text, '')
-    return { source, node: parser.parse(source).topNode.firstChild! }
+    largeJson(text, '')
+    // Offsets must address the textarea's actual LF-normalized text, not a
+    // minified copy. Keep the width of any leading byte order mark.
+    const source = text.replace(/\r\n?/g, '\n').replace(/^\s*\uFEFF/, (s) => ' '.repeat(s.length))
+    return { source, node: parser.parse(source).topNode.firstChild!, path: '$' }
   } catch (error) {
     throw new Error(label + ' · ' + (error instanceof Error ? error.message : '无法解析'))
   }
 }
 
-function raw(value: Node) {
+function raw(value: Pick<Node, 'source' | 'node'>) {
   return value.source.slice(value.node.from, value.node.to)
 }
 
-// Preserve the exact decimal value, including integers outside the safe JS range.
-function decimal(text: string) {
-  const [base, power = '0'] = text.toLowerCase().split('e')
-  const [whole, fraction = ''] = base.split('.')
-  const digits = (whole.replace('-', '') + fraction).replace(/^0+/, '')
-  if (!digits) return '0'
-  const significant = digits.replace(/0+$/, '')
-  const exponent = BigInt(power) + BigInt(digits.length - significant.length - fraction.length)
-  return (whole.startsWith('-') ? '-' : '') + significant + 'e' + exponent
-}
-
-function fields({ node, source }: Node, path: string) {
+function fields({ node, source, path: actual }: Node, path: string) {
   const values = new Map<string, Node>()
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.name !== 'Property') continue
     const key: string = JSON.parse(raw({ source, node: child.firstChild! }))
     if (values.has(key)) throw new Error('存在重复字段，请先检查 ' + path + propertyPath(key))
-    values.set(key, { source, node: child.lastChild! })
+    values.set(key, { source, node: child.lastChild!, path: actual + propertyPath(key) })
   }
   return values
 }
 
-function* elements({ node, source }: Node) {
+function* elements({ node, source, path }: Node) {
+  let index = 0
   for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name !== '[' && child.name !== ']' && child.name !== ',') yield { source, node: child }
+    if (child.name !== '[' && child.name !== ']' && child.name !== ',')
+      yield { source, node: child, path: path + '[' + index++ + ']' }
   }
 }
 
 function scalar(value: Node) {
-  const text = raw(value)
-  if (value.node.name === 'Number') return decimal(text)
-  if (value.node.name === 'String') return JSON.stringify(JSON.parse(text))
-  return text
+  return scalarKey(raw(value))
 }
 
 export function compareJson(left: string, right: string, options: Partial<CompareOptions> = {}) {
   const { ignoreFields, arrayMode = 'index', arrayKey = 'id', differencesOnly = true } = options
   const ignored = new Set(ignoreFields)
+  const rules = new Map<string, string>()
   if (arrayMode === 'key') {
-    if (!arrayKey) throw new Error('请填写用于匹配对象数组的字段名')
+    for (const { path, key } of options.arrayRules ?? []) {
+      const steps = path.startsWith('$') && selectors(path)
+      if (!steps || steps.some((step) => step !== '*' && step.parent !== 'Object'))
+        throw new Error('请输入数组路径，如 $.orders 或 $.orders[*].items，数组下标请用 [*]')
+      const pattern = '$' + steps.map((step) => step === '*' ? '[*]' : propertyPath(step.key)).join('')
+      if (rules.has(pattern)) throw new Error(pattern + ' 重复配置了匹配规则')
+      if (!key) throw new Error('请填写 ' + pattern + ' 的匹配字段')
+      if (ignored.has(key)) throw new Error(pattern + ' 的匹配字段不能同时设为忽略字段')
+      rules.set(pattern, key)
+    }
+    if (!arrayKey && !rules.size) throw new Error('请填写用于匹配对象数组的字段名')
     if (ignored.has(arrayKey)) throw new Error('匹配字段不能同时设为忽略字段')
   }
+  const unused = new Set(rules.keys())
 
   // Only normalize spelling and order for multiset matching. Display and export preserve
   // the original values, but omit ignored fields even inside a newly added object.
-  function serialize(value: Node, path: string, canonical = false): string {
+  function serialize(value: Node, path: string, canonical = false, pattern = path): string {
     const parts: string[] = []
     if (value.node.name === 'Object') {
       for (const [key, child] of fields(value, path)) {
-        if (!ignored.has(key)) parts.push(JSON.stringify(key) + ':' + serialize(child, path + propertyPath(key), canonical))
+        const segment = propertyPath(key)
+        if (!ignored.has(key)) parts.push(JSON.stringify(key) + ':' + serialize(child, path + segment, canonical, pattern + segment))
       }
       if (canonical) parts.sort()
       return '{' + parts.join(',') + '}'
     }
     if (value.node.name === 'Array') {
-      for (const child of elements(value)) parts.push(serialize(child, path + '[' + parts.length + ']', canonical))
+      // A whole added/removed object can contain a configured array that was
+      // never traversed pairwise. Validate it against the same rule.
+      const key = rules.get(pattern)
+      if (key) {
+        unused.delete(pattern)
+        for (const { item, at } of indexed(value, path, key)) parts.push(serialize(item, at, canonical, pattern + '[*]'))
+      } else {
+        for (const child of elements(value))
+          parts.push(serialize(child, path + '[' + parts.length + ']', canonical, pattern + '[*]'))
+      }
       if (canonical) parts.sort()
       return '[' + parts.join(',') + ']'
     }
     return canonical ? scalar(value) : raw(value)
   }
 
-  function* indexed(value: Node, path: string) {
+  function* indexed(value: Node, path: string, fieldName: string) {
     const seen = new Set<string>()
     let index = 0
     for (const item of elements(value)) {
@@ -99,8 +126,8 @@ export function compareJson(left: string, right: string, options: Partial<Compar
       if (arrayMode === 'unordered') {
         yield { key: serialize(item, at, true), at, item }
       } else if (item.node.name === 'Object') {
-        const field = fields(item, at).get(arrayKey)
-        const selector = propertyPath(arrayKey)
+        const field = fields(item, at).get(fieldName)
+        const selector = propertyPath(fieldName)
         if (!field || !['String', 'Number', 'True', 'False'].includes(field.node.name))
           throw new Error(at + selector + ' 缺少有效的匹配值，请使用字符串、数字或布尔值')
         const key = scalar(field)
@@ -114,33 +141,48 @@ export function compareJson(left: string, right: string, options: Partial<Compar
     }
   }
 
-  function compareArrays(path: string, a: Node, b: Node) {
-    if (arrayMode === 'index') {
+  function hasKey(array: Node, field: string) {
+    for (const item of elements(array)) {
+      if (item.node.name === 'Object' && fields(item, item.path).has(field)) return true
+    }
+    return false
+  }
+
+  function compareArrays(path: string, a: Node, b: Node, pattern: string, nested: boolean) {
+    unused.delete(pattern)
+    const field = rules.get(pattern) ?? arrayKey
+    // A nested collection can have a different identity (e.g. orders vs.
+    // line items). Only fall back if neither side uses the default key at all.
+    // Explicit rules and partially missing keys remain strict.
+    const byIndex = arrayMode === 'index' || (arrayMode === 'key' && (!field ||
+      (nested && !rules.has(pattern) && !hasKey(a, field) && !hasKey(b, field))))
+    const childPattern = pattern + '[*]'
+    if (byIndex) {
       const before = elements(a)
       const after = elements(b)
       for (let i = 0; ; i++) {
         const first = before.next()
         const second = after.next()
         if (first.done && second.done) return i
-        compare(path + '[' + i + ']', first.value ?? undefined, second.value ?? undefined)
+        compare(path + '[' + i + ']', first.value ?? undefined, second.value ?? undefined, childPattern, true)
       }
     }
     // Use a bucket per identity, so duplicate values in unordered arrays count individually.
     const remaining = new Map<string, { at: string; item: Node }[]>()
-    for (const entry of indexed(b, path)) {
+    for (const entry of indexed(b, path, field)) {
       const bucket = remaining.get(entry.key)
       if (bucket) bucket.push(entry)
       else remaining.set(entry.key, [entry])
     }
     let size = 0
-    for (const { key, at, item } of indexed(a, path)) {
+    for (const { key, at, item } of indexed(a, path, field)) {
       const match = remaining.get(key)?.pop()
-      if (!match || arrayMode === 'key' || !differencesOnly) compare(at, item, match?.item)
+      if (!match || arrayMode === 'key' || !differencesOnly) compare(at, item, match?.item, childPattern, true)
       size++
     }
     for (const bucket of remaining.values()) {
       for (const { at, item } of bucket) {
-        compare(at, undefined, item)
+        compare(at, undefined, item, childPattern, true)
         size++
       }
     }
@@ -149,7 +191,7 @@ export function compareJson(left: string, right: string, options: Partial<Compar
 
   const changes: Change[] = []
   let resultSize = 0
-  function compare(path: string, a?: Node, b?: Node) {
+  function compare(path: string, a: Node | undefined, b: Node | undefined, pattern: string, nested: boolean) {
     let same = false
     if (a && b && a.node.name === b.node.name) {
       const type = a.node.name
@@ -159,30 +201,33 @@ export function compareJson(left: string, right: string, options: Partial<Compar
         let empty = true
         for (const [key, value] of before) {
           if (ignored.has(key)) continue
-          compare(path + propertyPath(key), value, after.get(key))
+          compare(path + propertyPath(key), value, after.get(key), pattern + propertyPath(key), nested)
           after.delete(key)
           empty = false
         }
         for (const [key, value] of after) {
           if (ignored.has(key)) continue
-          compare(path + propertyPath(key), undefined, value)
+          compare(path + propertyPath(key), undefined, value, pattern + propertyPath(key), nested)
           empty = false
         }
         if (!empty) return
         same = true
       } else if (type === 'Array') {
-        if (compareArrays(path, a, b)) return
+        if (compareArrays(path, a, b, pattern, nested)) return
         same = true
       } else same = raw(a) === raw(b) || scalar(a) === scalar(b)
     }
     if (same && differencesOnly) return
-    const before = a && serialize(a, path)
-    const after = b && serialize(b, path)
+    const before = a && serialize(a, path, false, pattern)
+    const after = b && serialize(b, path, false, pattern)
     // Account for row metadata and repeated paths before cloning the result to the UI.
-    resultSize += 80 + path.length + (before?.length ?? 0) + (after?.length ?? 0)
+    resultSize += 136 + path.length + (before?.length ?? 0) + (after?.length ?? 0) +
+      (a?.path.length ?? 0) + (b?.path.length ?? 0)
     if (resultSize > 48 * 1024 * 1024) throw new Error('对比结果过大，请只显示差异或分段处理')
-    changes.push({ path, kind: same ? '相同' : !a ? '新增' : !b ? '删除' : '修改', before, after })
+    changes.push({ path, kind: same ? '相同' : !a ? '新增' : !b ? '删除' : '修改', before, after,
+      left: a && locate(a), right: b && locate(b) })
   }
-  compare('$', parse(left, '原始 JSON'), parse(right, '对比 JSON'))
+  compare('$', parse(left, '原始 JSON'), parse(right, '对比 JSON'), '$', false)
+  if (unused.size) throw new Error('未找到数组 ' + unused.values().next().value + '，请检查路径和忽略字段')
   return changes
 }

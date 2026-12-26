@@ -205,6 +205,21 @@ function openFile() {
   else choose()
 }
 
+// Menu commands can run while the source is unfocused (for example after
+// a tree edit). Let the active document handle them before native text fields.
+function editHistory(redo) {
+  const contents = mainWindow?.webContents
+  if (!contents || !isAppWindow(contents)) return
+  const action = redo ? 'fxxkkit-redo' : 'fxxkkit-undo'
+  contents.executeJavaScript(`window.dispatchEvent(new Event("${action}", { cancelable: true }))`)
+    .then((native) => {
+      if (native && isAppWindow(contents)) {
+        if (redo) contents.redo()
+        else contents.undo()
+      }
+    }).catch(() => {})
+}
+
 function installMenu() {
   const menu = [
     {
@@ -218,8 +233,8 @@ function installMenu() {
     {
       label: '编辑',
       submenu: [
-        { label: '撤销', role: 'undo' },
-        { label: '重做', role: 'redo' },
+        { id: 'undo', label: '撤销', accelerator: 'CmdOrCtrl+Z', click: () => editHistory(false) },
+        { id: 'redo', label: '重做', accelerator: mac ? 'Cmd+Shift+Z' : 'Ctrl+Y', click: () => editHistory(true) },
         { type: 'separator' },
         { label: '剪切', role: 'cut' },
         { label: '复制', role: 'copy' },

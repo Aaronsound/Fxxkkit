@@ -27,8 +27,12 @@ import {
   historyKeymap,
   indentWithTab,
   isolateHistory,
+  redo,
+  undo,
 } from '@codemirror/commands'
-import { ShowWhitespace } from './TextTools'
+import { ShowWhitespace, type Match } from './TextTools'
+import { useHistoryCommands } from './useTextHistory'
+import { localOffset, type Jump } from './errorLocation'
 import { openSearchPanel, searchKeymap } from '@codemirror/search'
 import { json } from '@codemirror/lang-json'
 import { xml } from '@codemirror/lang-xml'
@@ -77,7 +81,11 @@ type EditorProps = {
   indent: string
   errorAt?: number
   jump?: { offset: number }
-  onChange?: (value: string) => void
+  start?: number
+  match?: Match
+  caret?: Jump
+  managed?: boolean
+  onChange?: (value: string, typing?: boolean) => void
   onCursor?: (line: number, col: number) => void
 }
 
@@ -97,8 +105,14 @@ export function Editor(props: EditorProps) {
   const markers = useMemo(() => new Compartment(), [])
   const wrap = useMemo(() => new Compartment(), [])
   const marker = useMemo(() => new Compartment(), [])
+  const found = useMemo(() => new Compartment(), [])
   const spacing = useMemo(() => new Compartment(), [])
-  const { language, readOnly = false, indent, value } = props
+  const { language, readOnly = false, indent, value, managed, match, caret, start = 0 } = props
+  // Also handle an undo from the tree or desktop Edit menu, without requiring
+  // an extra click on the source after editing a node.
+  useHistoryCommands(!readOnly && !managed, (forward) => {
+    if (ref.current) (forward ? redo : undo)(ref.current)
+  })
   // CodeMirror stores normalized lines. Keep the source string for byte-sensitive tools.
   const source = useRef(value)
   const lineEnd = useRef('\n')
@@ -111,12 +125,13 @@ export function Editor(props: EditorProps) {
         'match case': '区分大小写', regexp: '正则', 'by word': '全词', close: '关闭查找',
         replace: '替换', 'replace all': '全部替换',
       }),
-      keymap.of([{ key: 'Mod-Shift-h', run: openSearchPanel }, { key: 'Ctrl-h', run: openSearchPanel }]),
+      managed ? [] : keymap.of([{ key: 'Mod-Shift-h', run: openSearchPanel }, { key: 'Ctrl-h', run: openSearchPanel }]),
       marker.of([]),
+      found.of([]),
       drawSelection(),
-      history(),
+      managed ? [] : history(),
       bracketMatching(),
-      keymap.of([...editorKeys, ...historyKeymap, ...foldKeymap, ...searchKeymap, indentWithTab]),
+      keymap.of([...editorKeys, ...foldKeymap, ...(managed ? [] : [...historyKeymap, ...searchKeymap]), indentWithTab]),
       syntaxHighlighting(highlighting),
       language === 'json' ? json() : language === 'xml' ? xml() : [],
       language && readOnly
@@ -148,7 +163,8 @@ export function Editor(props: EditorProps) {
         ) {
           const text = update.state.doc.sliceString(0, undefined, lineEnd.current)
           source.current = text
-          if (text !== latest.current.value) latest.current.onChange?.(text)
+          if (text !== latest.current.value) latest.current.onChange?.(text,
+            update.transactions.some((t) => t.isUserEvent('input.type') || t.isUserEvent('delete')))
         }
         if (update.selectionSet || update.docChanged) {
           const pos = update.state.selection.main.head
@@ -157,7 +173,7 @@ export function Editor(props: EditorProps) {
         }
       }),
     ],
-    [language, readOnly, spacing, wrap, marker, markers],
+    [language, readOnly, spacing, wrap, marker, markers, managed, found],
   )
   // Activity suspends layout effects. Keep the immutable state while releasing the DOM view.
   const snapshot = useRef<{
@@ -233,6 +249,19 @@ export function Editor(props: EditorProps) {
       view.focus()
     }
   }, [props.errorAt, props.jump, value, marker, readOnly])
+  useLayoutEffect(() => {
+    const view = ref.current!
+    if (!managed) return
+    const at = localOffset(value, start, (match ?? caret)?.offset)
+    const end = at !== undefined && match ? localOffset(value, start,
+      Math.min(start + value.length, match.offset + match.length)) ?? 0 : 0
+    const marks = at !== undefined && at < end
+      ? Decoration.set([Decoration.mark({ class: 'cm-full-match' }).range(at, end)])
+      : Decoration.none
+    const effects = [found.reconfigure(EditorView.decorations.of(marks))]
+    if (at !== undefined) effects.push(EditorView.scrollIntoView(at, { y: 'center' }))
+    view.dispatch({ effects, selection: at !== undefined && !match ? { anchor: at } : undefined })
+  }, [managed, match, caret, start, value, found, extensions])
   return (
     <div
       className="editor"

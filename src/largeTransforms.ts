@@ -146,6 +146,11 @@ const open = 2
 const preserve = 3
 const close = 4
 
+// Only reflow whitespace containing a line break. A horizontal gap such as
+// <b>A</b> <i>B</i> may separate words. Test the original text so even a
+// newline written explicitly as &#10; remains part of the content.
+const xmlIndentation = /^[\t ]*[\r\n][\t\r\n ]*$/
+
 function xmlBoundaries(source: string) {
   const marks = new Uint8Array(source.length)
   const stack: number[] = []
@@ -160,7 +165,7 @@ function xmlBoundaries(source: string) {
       parent !== undefined &&
       (cdata ||
         (kind === close && parent === previousStart) ||
-        (start > previousEnd && /[^\t\r\n ]/.test(source.slice(previousEnd, start))))
+        (start > previousEnd && !xmlIndentation.test(source.slice(previousEnd, start))))
     ) {
       marks[parent] = preserve
     }
@@ -171,9 +176,9 @@ function xmlBoundaries(source: string) {
   }
 
   parser.on('error', (error) => {
-    const at = '第 ' + parser.line + ' 行，第 ' + Math.max(1, parser.column) + ' 列'
+    const at = '第 ' + parser.line + ' 行，第 ' + Math.max(1, parser.columnIndex) + ' 列'
     if (error.message.includes('undefined entity')) {
-      throw new Error('XML 格式错误，' + at + '。大文件模式仅支持预定义实体和数字字符引用')
+      throw new Error('XML 格式错误，' + at + '。仅支持预定义实体和数字字符引用')
     }
     throw new Error('XML 格式错误，' + at)
   })

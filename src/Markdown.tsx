@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Bold, CodeXml, Heading2, Italic, Link2, List, ListOrdered, Quote } from 'lucide-react'
-import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { markdownContext, markdownHtml } from './markdownPage'
 import { mac, mod } from './catalog'
 import { TextMirror, useScrollPair, type Match } from './TextTools'
+import type { Jump } from './errorLocation'
 import './markdown.css'
 
 const tools = [
@@ -24,11 +25,10 @@ const modes = [
 ] as const
 
 type Tool = (typeof tools)[number]['name']
-type Mode = (typeof modes)[number]['name']
+export type MarkdownMode = (typeof modes)[number]['name']
 const shortcuts: Partial<Record<Tool, string>> = { bold: 'B', italic: 'I' }
 
-export function renderMarkdown(value: string) {
-  const html = marked.parse(value, { async: false, gfm: true })
+function sanitize(html: string) {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       'p',
@@ -58,14 +58,50 @@ export function renderMarkdown(value: string) {
       'td',
     ],
     ALLOWED_ATTR: ['href', 'title', 'start', 'align'],
+    // start / align aren't URLs. Keep list numbering and table alignment while
+    // restricting actual link targets to http(s).
+    ADD_URI_SAFE_ATTR: ['start', 'align'],
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
   })
 }
 
+type PreviewProps = Pick<ComponentProps<'article'>, 'ref' | 'onScroll' | 'className'> & {
+  source: string
+  value: string
+  start: number
+}
+
+export function MarkdownPreview({ source, value, start, ...props }: PreviewProps) {
+  const before = source.slice(0, start)
+  // Edits in the current slice don't invalidate its preceding block context.
+  const context = useMemo(() => markdownContext(before), [before])
+  const midLine = !!start && !/[\r\n]/.test(source[start - 1])
+  const continues = start + value.length < source.length && !/[\r\n]$/.test(value)
+  const html = useMemo(() => sanitize(markdownHtml(value, context, midLine, continues)),
+    [value, context, midLine, continues])
+  return (
+    <article
+      {...props}
+      aria-label="Markdown 预览"
+      onClick={(event) => {
+        const anchor = (event.target as Element).closest('a')
+        if (!anchor) return
+        event.preventDefault()
+        if (anchor.href) window.open(anchor.href, '_blank', 'noopener,noreferrer')
+      }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
+}
+
 export default function Markdown({
+  source,
+  mode,
+  setMode,
   value,
   start,
   match,
+  caret,
   onChange,
   revealEnd,
   filename,
@@ -73,25 +109,24 @@ export default function Markdown({
   focusButton,
   toggleFocus,
 }: {
+  source: string
+  mode: MarkdownMode
+  setMode: (mode: MarkdownMode) => void
   filename?: string
   fileActions: ReactNode
   focusButton: ReactNode
   toggleFocus: () => void
   value: string
   match?: Match
+  caret?: Jump
   start: number
-  onChange: (s: string) => void
+  onChange: (s: string, typing?: boolean) => void
   revealEnd: boolean
 }) {
-  const [mode, setMode] = useState<Mode>('split')
   const [hint, setHint] = useState<Tool>()
   const editor = useRef<HTMLTextAreaElement>(null)
   const preview = useRef<HTMLElement>(null)
   const syncScroll = useScrollPair()
-  useEffect(() => {
-    if (match && mode === 'preview') setMode('split')
-  }, [match])
-  const html = useMemo(() => (mode === 'edit' ? '' : renderMarkdown(value)), [value, mode])
   const count = useMemo(() => Array.from(value.replace(/\s/g, '')).length, [value])
 
   useEffect(() => {
@@ -229,7 +264,7 @@ export default function Markdown({
               placeholder="输入 Markdown 内容…"
               value={value.replace(/\r\n?/g, '\n')}
               onScroll={(event) => syncScroll(event.currentTarget, preview.current)}
-              onChange={(event) => onChange(event.target.value)}
+              onChange={(event) => onChange(event.target.value, (event.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
               onKeyDown={(event) => {
                 if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
                 const key = event.key.toLowerCase()
@@ -238,23 +273,18 @@ export default function Markdown({
                 format(key === 'b' ? 'bold' : 'italic')
               }}
             />
-            <TextMirror area={editor} value={value} start={start} match={match} />
+            <TextMirror area={editor} value={value} start={start} match={match} caret={caret} />
           </div>
         )}
         {mode !== 'edit' && (
           <div className="md-pane">
-            <article
+            <MarkdownPreview
+              source={source}
+              value={value}
+              start={start}
               ref={preview}
               onScroll={(event) => syncScroll(event.currentTarget, editor.current)}
               className="md-render"
-              aria-label="Markdown 预览"
-              onClick={(event) => {
-                const anchor = (event.target as Element).closest('a')
-                if (!anchor) return
-                event.preventDefault()
-                if (anchor.href) window.open(anchor.href, '_blank', 'noopener,noreferrer')
-              }}
-              dangerouslySetInnerHTML={{ __html: html }}
             />
           </div>
         )}

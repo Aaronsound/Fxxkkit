@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, X } from 'lucide-react'
-import { maxFileBytes } from './background'
+import { ArrowDown, ArrowUp, CaseSensitive, ChevronDown, ChevronRight, Regex, WholeWord, X } from 'lucide-react'
+import { background, maxFileBytes } from './background'
+import type { SearchJob, SearchResult } from './fullSearch'
 import { IconButton } from './ui'
-import { localOffset, measureRow } from './errorLocation'
+import { localOffset, measureRow, type Jump } from './errorLocation'
 import './text-tools.css'
 
 export const ShowWhitespace = createContext(false)
@@ -34,7 +35,8 @@ export function useScrollPair() {
 
 // Search source offsets, not the textarea DOM. Moving to a match can first
 // navigate TextPages and then highlight the local, LF-normalized segment.
-export function useTextSearch(enabled: boolean, value: string, change: (text: string) => void, notify: (message: string) => void) {
+export function useTextSearch(enabled: boolean, value: string, change: (text: string) => void,
+  notify: (message: string) => void, code = false) {
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [query, setQuery] = useState('')
@@ -42,9 +44,37 @@ export function useTextSearch(enabled: boolean, value: string, change: (text: st
   const [position, setPosition] = useState(0)
   const field = useRef<HTMLInputElement>(null)
   const visible = open && enabled
-  const result = useMemo(() => {
+  const [flags, setFlags] = useState({ sensitive: true, word: false, regexp: false })
+  const advanced = code && (!flags.sensitive || flags.word || flags.regexp)
+  const job = useMemo<SearchJob | undefined>(() => advanced && visible && query
+    ? { kind: 'search', text: value, query, position, ...flags } : undefined,
+    [advanced, visible, value, query, position, flags])
+  const [answer, setAnswer] = useState<{ job: SearchJob; result?: SearchResult; error?: string }>()
+  const [pending, setPending] = useState<SearchJob>()
+  const task = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    if (!job) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await background(job, AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]))
+        if (!controller.signal.aborted) setAnswer({ job, result })
+      } catch (error) {
+        if (!controller.signal.aborted) setAnswer({ job, error: error instanceof Error &&
+          error.name !== 'TimeoutError' ? error.message : '搜索超时，请简化表达式' })
+      }
+    }, 80)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      task.current?.abort()
+      setPending(undefined)
+      setAnswer(undefined)
+    }
+  }, [job])
+  const literal = useMemo(() => {
     let count = 0, offset = -1, index = 0, first = -1, previous = -1, last = -1
-    if (query && visible) {
+    if (query && visible && !advanced) {
       for (let i = value.indexOf(query); i >= 0; i = value.indexOf(query, i + query.length)) {
         if (!count) first = i
         count++
@@ -59,10 +89,12 @@ export function useTextSearch(enabled: boolean, value: string, change: (text: st
     if (offset < 0 && first >= 0) { offset = first; index = 1 }
     return { count, index, previous: previous < 0 ? last : previous,
       match: offset < 0 ? undefined : { offset, length: query.length } }
-  }, [value, query, position, visible])
+  }, [value, query, position, visible, advanced])
+  const result = job && answer?.job === job && answer.result ? answer.result : literal
+  const running = !!pending || (!!job && answer?.job !== job)
   const { match, count } = result
   const move = (back: boolean) => {
-    if (match) setPosition(back ? result.previous : match.offset + match.length)
+    if (match && !running) setPosition(back ? result.previous : match.offset + Math.max(match.length, 1))
   }
   useLayoutEffect(() => {
     if (visible) field.current?.select()
@@ -71,7 +103,7 @@ export function useTextSearch(enabled: boolean, value: string, change: (text: st
     setOpen(false)
     setQuery('')
     setReplacement('')
-    const editors = document.querySelectorAll<HTMLTextAreaElement>('.quick-mode[data-active=true] .composer textarea, .md-pane textarea')
+    const editors = document.querySelectorAll<HTMLElement>('.quick-mode[data-active=true] .composer textarea, .md-pane textarea, .input-pane .cm-content')
     Array.from(editors).find((el) => el.getClientRects().length)?.focus()
   }
   useEffect(() => {
@@ -87,13 +119,13 @@ export function useTextSearch(enabled: boolean, value: string, change: (text: st
       const replace = event.code === 'KeyH' && (event.ctrlKey || event.shiftKey)
       if (!replace && event.code !== 'KeyF') return
       const el = event.target
-      if (!replace && !(el instanceof HTMLTextAreaElement) && document.querySelector('.quick-mode[data-active=true] .tree')) return
+      if (!code && !replace && !(el instanceof HTMLTextAreaElement) && document.querySelector('.quick-mode[data-active=true] .tree')) return
+      if (code && el instanceof HTMLElement && el.closest('.output-pane') && !replace) return
       if (el instanceof HTMLElement && el.closest('.tree, .rename-row, .search-tools')) return
       event.preventDefault()
-      if (el instanceof HTMLTextAreaElement && el.selectionEnd > el.selectionStart) {
-        const selection = el.value.slice(el.selectionStart, el.selectionEnd)
-        if (!selection.includes('\n') && selection.length < 500) setQuery(selection)
-      }
+      const selection = el instanceof HTMLTextAreaElement ? el.value.slice(el.selectionStart, el.selectionEnd)
+        : code && el instanceof HTMLElement && el.closest('.cm-content') ? window.getSelection()?.toString() : ''
+      if (selection && !selection.includes('\n') && selection.length < 500) setQuery(selection)
       setOpen(true)
       setPosition(0)
       if (replace) setExpanded(true)
@@ -101,20 +133,40 @@ export function useTextSearch(enabled: boolean, value: string, change: (text: st
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [enabled, open])
+  }, [enabled, open, code])
 
-  function replace(all: boolean) {
-    if (!match) return
+  async function replace(all: boolean) {
+    if (!match || running) return
     const { offset, length } = match
+    const limit = Math.max(maxFileBytes, value.length)
+    function commit(text: string, resume = 0) {
+      setPosition(resume)
+      change(text)
+      if (all) notify(text === value ? '替换前后内容相同' : '全文已替换 ' + count + ' 处')
+    }
+    if (job) {
+      const controller = task.current = new AbortController()
+      setPending(job)
+      try {
+        const next = await background({ ...job, position: offset, replace: { all, value: replacement, limit } },
+          AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]))
+        if (!controller.signal.aborted && next.changed !== undefined) commit(next.changed, next.resume)
+      } catch (error) {
+        if (!controller.signal.aborted) notify(error instanceof Error && error.name !== 'TimeoutError'
+          ? error.message : '替换超时，原文已保留')
+      } finally {
+        if (task.current === controller) setPending(undefined)
+      }
+      return
+    }
     const lengthAfter = value.length + (all ? count : 1) * (replacement.length - length)
-    if (lengthAfter > Math.max(maxFileBytes, value.length)) {
+    if (lengthAfter > limit) {
       notify('替换后的文本过大，请缩小替换范围')
       return
     }
-    const text = all ? value.replaceAll(query, () => replacement)
+    const text = all ? value.replaceAll(query, replacement.replaceAll('$', '$$$$'))
       : value.slice(0, offset) + replacement + value.slice(offset + length)
-    setPosition(all ? 0 : offset + replacement.length)
-    change(text)
+    commit(text, all ? 0 : offset + replacement.length)
   }
 
   const bar = visible && (
@@ -125,17 +177,26 @@ export function useTextSearch(enabled: boolean, value: string, change: (text: st
         <input ref={field} autoFocus aria-label="查找内容" placeholder="查找原文" value={query}
           onChange={(e) => { setQuery(e.target.value); setPosition(0) }}
           onKeyDown={(e) => { if (!e.nativeEvent.isComposing && e.key === 'Enter') move(e.shiftKey) }} />
-        <small aria-live="polite">{query && (result.index + ' / ' + count)}</small>
-        <IconButton label="上一处" icon={ArrowUp} disabled={!count} run={() => move(true)} size={15} />
-        <IconButton label="下一处" icon={ArrowDown} disabled={!count} run={() => move(false)} size={15} />
+        {code && ([
+          ['sensitive', '区分大小写', CaseSensitive], ['word', '全词', WholeWord], ['regexp', '正则', Regex],
+        ] as const).map(([flag, label, Icon]) => (
+          <button key={flag} className="icon-button" aria-pressed={flags[flag]} aria-label={label} title={label}
+            onClick={() => { setFlags({ ...flags, [flag]: !flags[flag] }); setPosition(0) }}>
+            <Icon size={15} />
+          </button>
+        ))}
+        <small aria-live="polite">{running ? '处理中…' : answer?.error ||
+          ((code ? '全文 ' : '') + (query ? result.index + ' / ' + count : ''))}</small>
+        <IconButton label="上一处" icon={ArrowUp} disabled={!count || running} run={() => move(true)} size={15} />
+        <IconButton label="下一处" icon={ArrowDown} disabled={!count || running} run={() => move(false)} size={15} />
         <IconButton label="关闭查找" icon={X} run={close} size={15} />
       </div>
       {expanded && <div>
         <input aria-label="替换为" placeholder="替换为" value={replacement}
           onChange={(e) => setReplacement(e.target.value)}
           onKeyDown={(e) => { if (!e.nativeEvent.isComposing && e.key === 'Enter') replace(false) }} />
-        <button disabled={!count} onClick={() => replace(false)}>替换</button>
-        <button disabled={!count} onClick={() => replace(true)}>全部替换</button>
+        <button disabled={!count || running} onClick={() => replace(false)}>替换</button>
+        <button disabled={!count || running} onClick={() => replace(true)}>全部替换</button>
       </div>}
     </div>
   )
@@ -147,15 +208,24 @@ type MirrorProps = {
   value: string
   start: number
   match?: Match
+  caret?: Jump
 }
 
 // A transparent, non-interactive mirror preserves native selection, wrapping,
 // IME and copy behaviour. Only build its content when the user needs it.
-export function TextMirror({ area, value, start, match }: MirrorProps) {
+export function TextMirror({ area, value, start, match, caret }: MirrorProps) {
   const whitespace = useContext(ShowWhitespace)
   const ref = useRef<HTMLDivElement>(null)
   const offset = match && match.offset < start + value.length ? localOffset(value, start, match.offset) : undefined
   const visible = whitespace || offset !== undefined
+  useLayoutEffect(() => {
+    const el = area.current
+    if (!el || !caret || match) return
+    const pos = localOffset(value, start, caret.offset)
+    if (pos === undefined) return
+    el.setSelectionRange(pos, pos)
+    el.scrollTop = Math.max(0, measureRow(el, pos, false) - el.clientHeight / 2)
+  }, [caret, start])
   useLayoutEffect(() => {
     const node = ref.current, el = area.current
     if (!node || !el) return

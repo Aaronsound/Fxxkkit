@@ -22,7 +22,7 @@ async function fileDraft(file: File, detect: boolean, signal: AbortSignal): Prom
   const input = await readTextFile(file, signal)
   signal.throwIfAborted()
   const action = await fileAction(file.name, input, detect, signal)
-  return { filename: file.name, input, label: action?.label ?? '文本统计' }
+  return { filename: file.name, openedFilename: file.name, input, label: action?.label ?? '文本统计' }
 }
 
 export function useQuickFiles(

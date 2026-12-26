@@ -1,5 +1,44 @@
 # 版本说明
 
+## [v0.6.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.6.0) · JSON 嵌套数组对比、全文编辑与密码库环境标签
+
+2026-12-27
+
+同时拖入[两份订单示例](https://github.com/Aaronsound/Fxxkkit/tree/v0.6.0/examples)，选择「直接对比」。把订单按 `id` 匹配，再给 `$.orders[*].items` 添加按 `sku` 匹配的规则。即使订单和商品都换了顺序，也能看到只有 `NOTE-01` 的数量从 `3` 变成了 `8`。点这两个值旁的定位图标，可以分别回到两份 JSON 里的实际位置。
+
+### 新功能
+
+- **JSON 对比**　不同层级的数组可以分别指定匹配字段。小文件会提示可选路径和字段。树形搜索也能识别对比结果中的单字段等值条件，例如 `$.orders[?(@.id==102)]`。
+- **差异定位**　点「定位原文」或「定位对比」会选中源码并展开对应树节点，还能复制该侧的实际路径。按 Esc 退出定位。单侧超过 2,097,152 个字符时，仍可定位源码和复制路径，暂不显示该侧的完整树。
+- **窗口搜索**　按 `⌘P` 或 `Ctrl+P`，可组合搜索窗口名、文件名和工具名，例如「订单 JSON」。Markdown 另存为后保留自定义窗口名，也能用最初打开的文件名查找。临时窗口的文件名不参与搜索。
+- **长篇 Markdown**　切换段落时保留编辑、分栏或预览模式。跨段代码块里的 `#` 仍按代码显示，表格会重复显示表头，有序列表会接着编号。深层嵌套列表和引用内的跨段代码块尚未全面验证。
+- **极简模式**　清空后 5 秒内点「撤销」或按 `⌘Z` / `Ctrl+Z`，可一并恢复选区、编辑历史、未保存状态和已确认的 Markdown 保存位置。
+- **密码库**　账号可标记为开发、测试、预发、生产，也能自定义环境名并按名称搜索。列表展示网站路径，隐藏网址中的查询参数和片段。
+
+### 修复与改进
+
+本版包含此前 v0.5.1 本地预览中的全部修复。
+
+- **全文查找替换**　工作区分段显示的代码可以跨段搜索、逐个替换或全部替换，支持区分大小写、全词和正则表达式。
+- **撤销与重做**　每个窗口独立保留编辑记录。跨段替换、修改 JSON 树节点、应用 Markdown 格式后都可撤销或重做。
+- **Markdown 保存**　在旧文件保存完成前打开新文档，两份文档各自保留保存位置和修改状态。桌面版发现目标文件被其他程序改动时，会重新确认保存位置。
+- **XML 格式化与压缩**　大文件和小文件都保留相邻标签间用于分隔文字的空格，也保留 `&#32;` 等字符引用的原始写法。仅支持 XML 预定义实体和数字字符引用。
+- **密码库备份导入**　遇到重复网址和用户名时可逐条核对，默认保留本机。可选择「单独保存」保留两份，或指定要替换的本机账号。确认前会显示新增和替换数量。
+
+### 安装与升级
+
+升级前请保存重要文档，使用密码库的用户建议先导出加密备份，然后完全退出旧版。桌面版沿用已有设置、草稿和密码库。普通窗口默认在本机明文保存草稿，处理敏感内容请使用临时窗口。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.6.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.6.0/Fxxkkit-0.6.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.6.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.6.0/Fxxkkit-0.6.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.6.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.6.0/Fxxkkit-0.6.0-Windows-x64-Setup.exe) |
+
+28 组回归测试和接近 20 MiB 的 JSON、XML 测试均已通过。两个 macOS 版本均已通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已核对打包内容，尚未在 Windows 实机运行。
+
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.6.0/SHA256SUMS-0.6.0.txt) · [查看 v0.5.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.5.0...v0.6.0)
+
 ## [v0.5.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.5.0) · JSON 按字段对比、树形编辑与窗口恢复
 
 两次接口响应中的订单顺序变了，也能按 `id` 找出真正变动的字段。在树形视图中输入 `$.orders[*].status`，就能逐个查看和修改订单状态。

@@ -17,6 +17,7 @@ import { copyVaultText } from './vaultClipboard'
 import {
   createVault,
   changeMaster,
+  importSummary,
   mergeImport,
   planImport,
   readVault,
@@ -26,6 +27,7 @@ import {
   VaultConflict,
   type Session,
   type ImportPlan,
+  type ImportSelection,
 } from './vaultStore'
 import './vault.css'
 
@@ -228,7 +230,7 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
 }) {
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<ImportPlan>()
-  const [selected, setSelected] = useState(new Set<string>())
+  const [selected, setSelected] = useState<ImportSelection>(new Map())
   const [reading, setReading] = useState(false)
   const [exported, setExported] = useState(false)
   const importing = action === '导入备份'
@@ -242,9 +244,10 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
     setError('')
     try {
       if (preview) {
+        const { added, replacing } = importSummary(preview, selected)
         await commit(
           () => saveVault(session, mergeImport(session.accounts, preview, selected)),
-          '已新增 ' + preview.additions.length + ' 个账号，更新 ' + selected.size + ' 个账号',
+          '已新增 ' + added + ' 个账号，更新 ' + replacing.size + ' 个账号',
         )
       } else if (importing) {
         const file = form.get('backup')

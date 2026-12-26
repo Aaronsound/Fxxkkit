@@ -24,7 +24,8 @@ type SaveJob = {
   saveAs: boolean
   finish: (savedName?: string) => void
 }
-type DocumentQueue = { target?: Destination; jobs: SaveJob[] }
+type SavedDraft = { filename: string; savedText: string }
+type DocumentQueue = { target?: Destination; jobs: SaveJob[]; onDetachedSave?: (draft: SavedDraft) => void }
 
 async function writeMarkdown(job: SaveJob, target?: Destination): Promise<Destination | null | undefined> {
   const handle = job.saveAs ? undefined : target?.handle
@@ -56,6 +57,21 @@ export function useMarkdownSave(notify: (message: string) => void, currentText: 
     queue.current = { jobs: [] }
   }
 
+  // Only the live, five-second undo can reattach a cleared document. Even a
+  // pending Save As can finish while detached. Retain its saved text only
+  // for that interval, without caching a full extra copy in every editor.
+  function detach() {
+    const doc = queue.current
+    let latest: SavedDraft | undefined
+    doc.onDetachedSave = (draft) => { latest = draft }
+    reset()
+    return () => {
+      doc.onDetachedSave = undefined
+      queue.current = doc
+      return latest
+    }
+  }
+
   async function drain(doc: DocumentQueue) {
     const { jobs } = doc
     try {
@@ -69,6 +85,7 @@ export function useMarkdownSave(notify: (message: string) => void, currentText: 
           break
         }
         doc.target = saved
+        doc.onDetachedSave?.({ filename: saved.name, savedText: job.content })
         jobs.shift()
         // Finish explicitly requested saves on the original document even if the
         // editor has opened a new one. Never rename the new document on completion.
@@ -96,5 +113,5 @@ export function useMarkdownSave(notify: (message: string) => void, currentText: 
     })
   }
 
-  return { save, reset }
+  return { save, reset, detach }
 }

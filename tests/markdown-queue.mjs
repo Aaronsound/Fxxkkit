@@ -25,12 +25,9 @@ try {
     })
     await page.goto(new URL('../dist/index.html', import.meta.url).href)
     const button = (name) => page.getByRole('button', { name, exact: true })
-    if (!quick) await button('返回工作区').click()
-    await page.getByLabel(quick ? '在极简模式打开文件' : '在工作区打开文件')
-      .setInputFiles({ name: 'demo.md', mimeType: 'text/markdown', buffer: Buffer.from('# 示例') })
     const input = page.getByRole('textbox', { name: quick ? '输入内容' : 'Markdown 源码' })
-    await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 示例')
-    if (quick) await button('执行').click()
+    const open = (name, text) => page.getByLabel(quick ? '在极简模式打开文件' : '在工作区打开文件')
+      .setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(text) })
     const save = async (text, as = false) => {
       await input.fill(text)
       await input.press(as ? 'ControlOrMeta+Shift+s' : 'ControlOrMeta+s')
@@ -41,6 +38,28 @@ try {
     const dirty = page.locator('.opened-row:visible .draft-dot')
     const first = { name: '文档.md', handle: 'first' }
     const second = { name: '副本.md', handle: 'second' }
+
+    // The first save returns after the same window has loaded a different document.
+    // Neither its destination nor its dirty state can be applied to the new file.
+    if (quick) {
+      await open('origin.md', '# 原文')
+      await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 原文')
+    } else {
+      await button('返回工作区').click()
+      await page.locator('.open-card b').getByText('Markdown 编辑', { exact: true }).click()
+    }
+    await input.press('ControlOrMeta+s')
+    assert.equal((await writes()).length, 1)
+    await open('demo.md', '# 示例')
+    if (quick) await page.getByRole('dialog').getByRole('button', { name: '打开文件' }).click()
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 示例')
+    await release({ name: 'origin.md', handle: 'original' })
+    await page.evaluate(() => { window.writes.length = 0 })
+    if (quick) await button('执行').click()
+    else {
+      assert.equal(await page.locator('.opened-row:visible').count(), 1)
+      assert.equal(await dirty.count(), 0)
+    }
 
     // Cancelling the initial picker must not approve the queued save.
     await save('# 取消')
@@ -106,11 +125,48 @@ try {
       await save('# 新文档修改')
       assert.deepEqual((await writes()).at(-1), ['新文档.md', '# 新文档修改', 'third'])
       await release(third)
+
+      // Worker-based detection must discard the Markdown destination on an action
+      // change, just like the synchronous paste path for short text.
+      const pasteLarge = async (text, action) => {
+        await input.evaluate((el, text) => {
+          el.select()
+          const clipboardData = new DataTransfer()
+          clipboardData.setData('text/plain', text)
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+        }, text)
+        await button('选择操作').getByText(action, { exact: true }).waitFor()
+      }
+      const long = 'a'.repeat(263000)
+      await pasteLarge(JSON.stringify({ data: long }), 'JSON 格式化')
+      await input.fill('x')
+      await page.getByLabel('输入所在段').waitFor({ state: 'detached' })
+      await pasteLarge('# 新文章\n' + long, 'Markdown 预览')
+      await input.press('ControlOrMeta+s')
+      assert.equal((await writes()).at(-1)[2], null)
+      await release({ name: 'new.md', handle: 'new' })
+    } else {
+      // A blank tab is also a reusable placeholder. Saving an imported file before
+      // the blank document's write finishes must start an independent queue.
+      await button('文件').click()
+      await button('新建文档').click()
+      assert.equal(await input.inputValue(), '')
+      await input.press('ControlOrMeta+s')
+      await open('new.md', '# 新文件')
+      await page.locator('.md-render:visible').getByText('新文件').waitFor()
+      await save('# 第一次保存')
+      assert.deepEqual((await writes()).at(-1), ['new.md', '# 第一次保存', null])
+      await release({ name: 'blank.md', handle: 'empty' })
+      await release({ name: 'new.md', handle: 'new' })
+      await save('# 再次修改')
+      assert.deepEqual((await writes()).at(-1), ['new.md', '# 再次修改', 'new'])
+      await release({ name: 'new.md', handle: 'new' })
+      assert.equal(await page.locator('.opened-row:visible').count(), 2)
     }
     assert.deepEqual(errors, [])
     await page.close()
   }
-  console.log('极简模式和工作区 Markdown 连续保存、另存为、取消及失败重试测试通过')
+  console.log('极简模式和工作区 Markdown 跨文件隔离、连续保存、另存为、取消及失败重试测试通过')
 } finally {
   await browser.close()
 }

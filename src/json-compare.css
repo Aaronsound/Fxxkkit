@@ -50,6 +50,56 @@
 .diff-inputs textarea:focus {
   border-color: var(--accent);
 }
+.diff-inputs > div {
+  min-width: 0;
+}
+.diff-inputs[data-locating=true] .diff-label {
+  height: 24px;
+}
+.diff-inputs[data-locating=true] textarea,
+.diff-context .tree,
+.diff-limited {
+  height: clamp(155px, 26vh, 285px);
+  resize: none;
+}
+.diff-inputs[data-locating=true] textarea::selection {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 24%, var(--panel));
+}
+.diff-label > span, .diff-context button {
+  font-size: 13px;
+  color: var(--icon);
+}
+.diff-context .diff-label button {
+  gap: 5px;
+  white-space: nowrap;
+}
+.diff-context .diff-label button:first-child {
+  color: var(--accent);
+  min-width: 0;
+}
+.diff-context code {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diff-context .tree, .diff-limited {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  font-size: 13px;
+  background: var(--soft);
+}
+.diff-limited {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--icon);
+}
+.diff-context .tree button {
+  font-size: inherit;
+  color: inherit;
+}
 .diff-actions {
   margin: 14px 0 0;
   color: var(--icon);
@@ -120,6 +170,29 @@
   color: var(--icon);
   font-size: 12px;
 }
+.diff-rule, .diff-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diff-rule input {
+  min-width: 0;
+  flex: 1;
+}
+.diff-rule input:first-child {
+  flex: 2;
+  font-family: var(--mono);
+}
+.diff-rule span, .diff-hint button {
+  white-space: nowrap;
+}
+.diff-hint button {
+  color: var(--accent);
+  gap: 3px;
+}
+.diff-settings .diff-rule {
+  font-size: 13px;
+}
 .diff-error {
   margin-top: 18px;
   text-align: center;
@@ -183,6 +256,29 @@
 }
 .diff-row button:hover {
   color: var(--accent);
+}
+.diff-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+.diff-cell .diff-value {
+  flex: 1;
+}
+.diff-row .diff-locate {
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  color: var(--icon);
+  width: 25px;
+  height: 25px;
+  margin: -3px 0;
+  border-radius: 6px;
+}
+.diff-locate:hover, .diff-locate[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--tint);
 }
 .diff-value svg {
   color: var(--muted);

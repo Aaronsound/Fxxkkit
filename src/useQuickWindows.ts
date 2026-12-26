@@ -111,7 +111,8 @@ export function useQuickWindows() {
       const item = old.items.find((item) => item.key === key)
       if (!item) return old
       const unchanged = item.draft?.input === draft.input && item.draft?.label === draft.label &&
-        item.draft?.filename === draft.filename && item.draft?.steps === draft.steps &&
+        item.draft?.filename === draft.filename && item.draft?.openedFilename === draft.openedFilename &&
+        item.draft?.steps === draft.steps &&
         item.draft?.saved === draft.saved && item.draft?.future === draft.future && item.draft?.edited === draft.edited
       if (item.generator === generator && (generator || unchanged)) return old
       const next = {

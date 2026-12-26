@@ -43,42 +43,60 @@ export function adjacent<K extends string>(keys: K[], current: string, previous:
   return keys[(index + (previous ? -1 : 1) + keys.length) % keys.length]
 }
 
-type Item = { key: string; name: string; id: ToolId; select: () => void; active: boolean }
+type Item = {
+  key: string
+  name: string
+  filename?: string
+  openedFilename?: string
+  id: ToolId
+  select: () => void
+  active: boolean
+}
 type Props = { items: Item[]; close: () => void; reopen?: () => void }
+const normalize = (text: string) => text.normalize('NFKC').toLowerCase()
 export default function WindowPicker({ items, close, reopen }: Props) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  const results = items.filter(({ name, id }) =>
-    (name + ' ' + tools[id].name).toLowerCase().includes(query.trim().toLowerCase()))
+  const terms = normalize(query).trim().split(/\s+/)
+  const results = items.flatMap((item) => {
+    const { name, filename, openedFilename, id } = item
+    const visible = normalize([name, filename, tools[id].name].join(' '))
+    const other = terms.filter((term) => !visible.includes(term))
+    if (!other.every((term) => normalize(openedFilename ?? '').includes(term))) return []
+    // Only show the previous filename when it explains a search result.
+    return [{ ...item, detail: other.length ? openedFilename : filename }]
+  })
+  const selected = Math.min(index, results.length - 1)
   useEffect(() => {
     input.current?.focus()
   }, [])
   useEffect(() => {
-    list.current?.children[index]?.scrollIntoView({ block: 'nearest' })
-  }, [index, query])
+    list.current?.children[selected]?.scrollIntoView({ block: 'nearest' })
+  }, [selected, query])
   return (
     <Modal title="切换窗口" close={close} className="window-picker">
       <label>
         <Search size={17} />
-        <input ref={input} autoFocus aria-label="搜索窗口" placeholder="搜索窗口名称或工具…"
+        <input ref={input} autoFocus aria-label="搜索窗口" placeholder="搜索窗口名、文件名或工具…"
           value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0) }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || !results.length) return
-            if (event.key === 'Enter') results[index]?.select()
+            if (event.key === 'Enter') results[selected]?.select()
             else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
-              setIndex((index + results.length + (event.key === 'ArrowUp' ? -1 : 1)) % results.length)
+              setIndex((selected + results.length + (event.key === 'ArrowUp' ? -1 : 1)) % results.length)
             }
           }} />
       </label>
       <div className="window-matches" ref={list}>
-        {results.map(({ key, name, id, select, active }, i) => (
+        {results.map(({ key, name, detail, id, select, active }, i) => (
           <button key={key} onClick={select} aria-current={active || undefined}
-            className={i === index ? 'highlight' : ''}>
+            className={i === selected ? 'highlight' : ''}>
             <ToolIcon id={id} />
-            <span>{name}</span>
+            <span title={name}>{name}</span>
+            {detail && name !== detail && <em title={detail}>{detail}</em>}
             {active && <Check size={15} />}
             <small>{key.startsWith('tab-') ? '工作区' : '极简模式'}</small>
           </button>

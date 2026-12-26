@@ -9,12 +9,40 @@ const updated = { ...account, id: 'b', url: 'https://test.example/', password: '
 const plan = planImport([account], [updated])
 assert.equal(plan.changes.length, 1)
 assert.deepEqual(plan.changes[0].fields, ['密码'])
-assert.equal(mergeImport([account], plan, new Set())[0], account)
-assert.equal(mergeImport([account], plan, new Set(['a']))[0].id, 'a')
+assert.equal(mergeImport([account], plan, new Map())[0], account)
+assert.equal(mergeImport([account], plan, new Map([['b', account]]))[0].id, 'a')
 assert.equal(planImport([account], [{ ...updated, password: 'old', group: '' }]).same, 1)
 const second = { ...account, id: 'c', username: 'other' }
 assert.equal(planImport([account, second], [{ ...updated, id: 'c' }]).ambiguous, 1)
 assert.equal(planImport([account], [updated, { ...updated, id: 'c' }]).ambiguous, 2)
+
+const grouped = [{ ...updated, group: '研发' }, { ...updated, id: 'c', group: '运维' }]
+const empty = planImport([], grouped)
+assert.deepEqual(empty.additions, grouped)
+assert.equal(empty.ambiguous, 0)
+assert.equal(planImport(mergeImport([], empty, new Map()), grouped).same, 2)
+
+// Foreign IDs can be matched to a local login at most once.
+const competing = planImport([account], grouped)
+assert.equal(competing.changes.length, 2)
+assert.throws(() => mergeImport([account], competing, new Map([['b', account], ['c', account]])))
+const resolved = mergeImport([account], competing, new Map([['b', account], ['c', 'new']]))
+assert.deepEqual(resolved, [grouped[1], { ...grouped[0], id: 'a' }])
+assert.equal(planImport(resolved, grouped).same, 2)
+const overlap = planImport([account, second], [grouped[1]])
+assert.deepEqual(overlap.changes[0].targets, [second])
+assert.throws(() => mergeImport([account, second], overlap, new Map([['c', account]])))
+const claimed = planImport([account], [updated, account])
+assert.equal(claimed.same, 1)
+assert.deepEqual(claimed.changes[0].targets, [])
+
+// A separately saved variant of an existing ID must remain unlockable and idempotent.
+const changed = [{ ...updated, id: 'a' }]
+const separate = mergeImport([account], planImport([account], changed), new Map([['a', 'new']]))
+assert.notEqual(separate[0].id, account.id)
+assert.equal(separate[1], account)
+assert.equal(planImport(separate, changed).same, 1)
+assert.equal(planImport([account], [updated, { ...account, id: 'd' }]).same, 1)
 
 const browser = await chromium.launch(
   process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
@@ -47,13 +75,16 @@ try {
     await page.getByRole('option', { name: '打开密码库' }).click()
     await page.getByLabel('主密码', { exact: true }).fill(master)
   }
-  async function add(id, password) {
+  async function add(id, password, group = '', duplicate = false) {
     await button('添加账号').click()
+    if (group) await dialog.getByLabel('分组（选填）').fill(group)
     await dialog.getByLabel('网址').fill('https://' + id + '.example')
     await dialog.getByLabel('用户名').fill(id + '-user')
     await dialog.getByLabel('密码', { exact: true }).fill(password)
+    if (duplicate) await dialog.getByRole('checkbox').check()
     await button('保存', dialog).click()
-    await row(id).waitFor()
+    await dialog.waitFor({ state: 'hidden' })
+    await row(id).first().waitFor()
   }
   async function copy(id) {
     await button('复制密码', row(id)).click()
@@ -62,6 +93,76 @@ try {
   await openVault()
   await page.getByLabel('确认主密码').fill(master)
   await button('创建并解锁').click()
+  await add('duplicate', 'alpha-secret', '研发')
+  await add('duplicate', 'beta-secret', '运维', true)
+  const groupedDownload = page.waitForEvent('download')
+  await button('加密备份').click()
+  const groupedBackup = await readFile(await (await groupedDownload).path())
+  const duplicates = row('duplicate')
+  async function removeDuplicates() {
+    while (await duplicates.count()) {
+      await button('删除账号', duplicates.first()).click()
+      await button('确认删除', dialog).click()
+      await dialog.waitFor({ state: 'hidden' })
+    }
+  }
+  await removeDuplicates()
+  await review(groupedBackup)
+  assert.deepEqual(await dialog.locator('.vault-totals b').allTextContents(), ['2', '0', '0'])
+  await button('确认导入', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await duplicates.count(), 2)
+  for (const group of ['研发', '运维']) assert.equal(await duplicates.filter({ hasText: group }).count(), 1)
+  await review(groupedBackup)
+  assert.deepEqual(await dialog.locator('.vault-totals b').allTextContents(), ['0', '2', '0'])
+  assert.equal(await button('确认导入', dialog).isEnabled(), false)
+  await button('取消', dialog).click()
+  // Keep both versions of the same ID and check the vault can be unlocked again.
+  await button('编辑账号', duplicates.filter({ hasText: '运维' })).click()
+  await dialog.getByLabel('密码', { exact: true }).fill('beta-local-secret')
+  await button('保存', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await review(groupedBackup)
+  await dialog.getByRole('combobox').selectOption('new')
+  await dialog.getByText('将新增 1 个账号，替换 0 个本机账号。').waitFor()
+  await button('确认导入', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await button('锁定').click()
+  await page.getByLabel('主密码', { exact: true }).fill(master)
+  await button('解锁').click()
+  await duplicates.first().waitFor()
+  assert.equal(await duplicates.count(), 3)
+  await review(groupedBackup)
+  assert.deepEqual(await dialog.locator('.vault-totals b').allTextContents(), ['0', '2', '0'])
+  await button('取消', dialog).click()
+  await removeDuplicates()
+  await add('duplicate', 'local-secret')
+  await review(groupedBackup)
+  const alpha = dialog.getByLabel(/选择导入版本 .*研发/)
+  const beta = dialog.getByLabel(/选择导入版本 .*运维/)
+  assert.equal(await button('确认导入', dialog).isEnabled(), false)
+  await alpha.selectOption('backup')
+  assert.equal(await beta.locator('option[value=backup]').isDisabled(), true)
+  await beta.selectOption('new')
+  await dialog.getByText('将新增 1 个账号，替换 1 个本机账号。').waitFor()
+  await button('确认导入', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await duplicates.count(), 2)
+  await review(groupedBackup)
+  assert.deepEqual(await dialog.locator('.vault-totals b').allTextContents(), ['0', '2', '0'])
+  await button('取消', dialog).click()
+  await removeDuplicates()
+  // When there are multiple candidates the user must name the replacement.
+  await add('duplicate', 'one-secret', '一组')
+  await add('duplicate', 'two-secret', '二组', true)
+  await review(groupedBackup)
+  await alpha.selectOption({ label: '替换 2 · 一组' })
+  assert.equal(await beta.locator('option').filter({ hasText: '一组' }).isDisabled(), true)
+  await button('确认导入', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await duplicates.filter({ hasText: '二组' }).count(), 1)
+  assert.equal(await duplicates.filter({ hasText: '研发' }).count(), 1)
+  await removeDuplicates()
   for (const id of ['ops', 'mail', 'hr', 'dev']) await add(id, id + '-backup-secret')
   const download = page.waitForEvent('download')
   await button('加密备份').click()
@@ -79,10 +180,10 @@ try {
     await row(id).waitFor({ state: 'hidden' })
   }
   await add('mail', 'mail-local-secret')
-  async function review() {
+  async function review(backup = buffer) {
     await button('导入备份').click()
     await dialog.getByLabel('加密备份文件').setInputFiles({
-      name: 'backup.workkit', mimeType: 'application/json', buffer,
+      name: 'backup.workkit', mimeType: 'application/json', buffer: backup,
     })
     await dialog.getByLabel('备份主密码').fill(master)
     await button('检查备份', dialog).click()

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Modal } from './ui'
+import { accountLabel, EnvironmentTag, SiteAddress } from './VaultSite'
 import type { Account } from './vaultStore'
 
 type Props = {
@@ -7,6 +8,22 @@ type Props = {
   groups: string[]
   close: () => void
   move: (ids: Set<string>, group: string) => Promise<void>
+}
+
+function BatchSite({ item }: { item: Account }) {
+  const url = new URL(item.url)
+  return (
+    <span className="va-batch-site">
+      <span className="va-site-name">
+        <span>{item.name || url.host}</span>
+        <EnvironmentTag value={item.environment} />
+      </span>
+      <small>
+        <span>{item.username}</span>
+        {(item.name || url.pathname !== '/') && <SiteAddress url={url} named={!!item.name} />}
+      </small>
+    </span>
+  )
 }
 
 export default function VaultGroups({ matches, groups, close, move }: Props) {
@@ -48,7 +65,7 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
               <small>已选 {selected.size} / {matches.length}</small>
             </label>
             {matches.map((item) => (
-              <label key={item.id}>
+              <label key={item.id} title={accountLabel(item)}>
                 <input
                   type="checkbox" checked={selected.has(item.id)}
                   onChange={(event) => {
@@ -58,10 +75,7 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
                     setSelected(next)
                   }}
                 />
-                <span>
-                  {item.name || new URL(item.url).host}
-                  <small>{item.username}{item.name && ' · ' + new URL(item.url).host}</small>
-                </span>
+                <BatchSite item={item} />
                 <small>{item.group || '未分组'}</small>
               </label>
             ))}

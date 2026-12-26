@@ -99,8 +99,6 @@ function App() {
   )
   const session = useTabs(prefs)
   const { tabs, current, active } = session
-  const activeRef = useRef(active)
-  activeRef.current = active
   const page = active?.id ?? (current === 'opened' ? 'opened' : 'all')
   const [renaming, setRenaming] = useState<TabKey>()
   const [context, setContext] = useState<{ key: TabKey; x: number; y: number }>()
@@ -214,10 +212,10 @@ function App() {
     if (key === 'all' || key === 'opened') setFocused(false)
     session.select(key)
   }
-  function open(id: ToolId, initial?: Partial<Draft>, temporary = false) {
+  function open(id: ToolId, initial?: Partial<Draft>, temporary = false, placeholder?: ToolTab) {
     finishNavigation()
     if (minimal) switchMode(false)
-    session.create(id, initial, temporary)
+    session.create(id, initial, temporary, { placeholder })
   }
   function ask(options: Prompt) {
     setPrompt(options)
@@ -271,22 +269,12 @@ function App() {
     })
   }
 
-  function saved(tab: ToolTab, filename: string, modified: boolean) {
-    let name = filename
-    let n = 1
-    while (tabs.some((other) => other.key !== tab.key && other.name === name)) name = filename + ' ' + ++n
-    session.update(tab.key, {
-      name: tab.temporary ? tab.name : name,
-      draft: { filename, touched: modified },
-    })
-  }
-
   function rename(tab: ToolTab, value: string) {
     setRenaming(undefined)
     const name = value.trim()
     if (!name || name === tab.name) return
     if (tabs.some((item) => item.name === name)) return toast('名称已被使用，请换一个名称')
-    session.update(tab.key, { name })
+    session.update(tab.key, { name, renamed: true })
   }
   function confirmReplace(tab: ToolTab, task: () => void) {
     if (tab.draft.touched && tab.draft.input)
@@ -358,22 +346,19 @@ function App() {
       const draft = {
         input: text,
         filename: file.name,
+        openedFilename: file.name,
         touched: false,
         revealEnd: false,
         mode: action?.mode ?? (active?.id === id ? active.draft.mode : sample(id).mode),
         ...(action?.from ? { from: action.from, to: action.to } : {}),
       }
-      if (
+      const reuse =
         !forceNew &&
         active?.id === id &&
-        activeRef.current === active &&
         !active.draft.touched &&
         !active.draft.filename &&
         (!active.draft.input || active.draft.input === sample(id).input)
-      ) {
-        session.update(active.key, { draft })
-        select(active.key)
-      } else open(id, draft, active?.temporary)
+      open(id, draft, active?.temporary, reuse ? active : undefined)
     } catch (error) {
       toast(error instanceof Error ? error.message : '文件读取失败')
     }
@@ -776,7 +761,7 @@ function App() {
                 toast={toast}
                 send={send}
                 documents={documents}
-                onSaved={(name, modified) => saved(tab, name, modified)}
+                onSaved={(name, modified) => session.saved(tab.key, name, modified)}
                 openJson={(input) => open('json', { input, mode: 0, touched: true }, tab.temporary)}
                 newInstance={() => open(tab.id, undefined, tab.temporary)}
                 changeIndent={(indent) => {
@@ -904,7 +889,7 @@ function App() {
           duplicate={!['vault', 'password', 'uuid', 'time'].includes(contextTab.id) ? () => {
             finishNavigation()
             session.create(contextTab.id, { ...contextTab.draft, touched: !!contextTab.draft.input },
-              contextTab.temporary, contextTab)
+              contextTab.temporary, { original: contextTab })
           } : undefined}
           closeOthers={tabs.length > 1 ? () => closeOthers(contextTab) : undefined}
           rename={() => {
@@ -933,6 +918,8 @@ function App() {
           ...quick.items.filter((item) => item.submitted).map((item) => {
             const { action, name } = windowInfo(item)
             return { key: item.key, name, id: action.id,
+              filename: item.temporary || item.generator ? undefined : item.draft?.filename,
+              openedFilename: item.temporary || item.generator ? undefined : item.draft?.openedFilename,
               active: minimal && quick.current === item.key && quick.vault !== 'active',
               select: () => { switchMode(true); quick.select(item.key) } }
           }),
@@ -940,6 +927,8 @@ function App() {
             active: minimal && quick.vault === 'active',
             select: () => { switchMode(true); quick.setVault('active') } }]),
           ...tabs.map((tab) => ({ key: tab.key, name: tab.name, id: tab.id,
+            filename: tab.temporary ? undefined : tab.draft.filename,
+            openedFilename: tab.temporary ? undefined : tab.draft.openedFilename,
             active: !minimal && current === tab.key, select: () => { switchMode(false); select(tab.key) } })),
         ]} />
       )}
@@ -1073,6 +1062,8 @@ function App() {
             恢复上次关闭的普通窗口: 'Shift T',
             查找: 'F',
             查找替换: mac ? 'Shift H' : 'H',
+            撤销编辑: 'Z',
+            重做编辑: mac ? 'Shift Z' : 'Y',
             '放大 / 缩小 / 重置字号': '+ / − / 0',
             切换侧边栏: 'B',
             打开文件: 'O',

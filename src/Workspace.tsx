@@ -46,8 +46,9 @@ import { Editor, Tree } from './Editor'
 import { usePaneSplit } from './PaneDivider'
 import { isLargeText, processText } from './background'
 import { keepLineEnd, useTextSearch } from './TextTools'
+import { useTextHistory } from './useTextHistory'
 import TextPages from './TextPages'
-import Markdown from './Markdown'
+import Markdown, { type MarkdownMode } from './Markdown'
 import Generators from './Generators'
 import Vault from './Vault'
 import JsonCompare from './CompareDialog'
@@ -102,11 +103,10 @@ export default function Workspace(props: Props) {
   const { id, name, draft, indent, wrap } = props.tab
   const { update, copy, toast, send, changeIndent, toggleWrap, openFile, confirmReplace } = props
   const { input, mode, filename } = draft
-  const changeMarkdown = (input: string) => update({ input, touched: true, revealEnd: false })
-  const find = useTextSearch(id === 'md', input, changeMarkdown, toast)
   const [tree, setTree] = useState(false)
   const [comparing, setComparing] = useState(false)
   const mdSave = useMarkdownSave(toast, input)
+  const [mdMode, setMdMode] = useState<MarkdownMode>('split')
   const [jump, setJump] = useState<Jump>()
   const [cursor, setCursor] = useState([1, 1])
   const [output, setOutput] = useState('')
@@ -134,6 +134,14 @@ export default function Workspace(props: Props) {
   const errorAt = useMemo(() => isFormat && !busy ? errorOffset(input, error) : undefined,
     [isFormat, input, error, busy])
   const isGenerator = id === 'uuid' || id === 'time' || id === 'password'
+  const history = useTextHistory(input, (input) => {
+    setJump(undefined)
+    update({ input, touched: true, revealEnd: false })
+  }, { code: id !== 'md', disabled: isGenerator || id === 'vault' })
+  const find = useTextSearch(history.managed, input, history.change, toast, id !== 'md')
+  useEffect(() => {
+    if (id === 'md' && find.match) setMdMode(mode => mode === 'preview' ? 'split' : mode)
+  }, [id, find.match])
   const hasFlip = ['base64', 'unicode', 'url', 'csv', 'number'].includes(id)
   const outputLang = isFormat ? id : detect(output)
   const actions = operations[id]
@@ -172,10 +180,11 @@ export default function Workspace(props: Props) {
   )
   const sampleData = () =>
     confirmReplace(() => {
+      history.reset()
       mdSave.reset()
-      update({ ...sample(id), filename: undefined, touched: false, revealEnd: false })
+      update({ ...sample(id), filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
     })
-  const clear = () => update({ input: '', filename: undefined, touched: false, revealEnd: false })
+  const clear = () => update({ input: '', filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
 
   useEffect(() => {
     if (isGenerator || id === 'md' || id === 'vault') return
@@ -294,17 +303,21 @@ export default function Workspace(props: Props) {
     return (
       <>
         {find.bar}
-        <TextPages value={input} name="文档" jump={find.match} onChange={changeMarkdown}>
+        <TextPages value={input} name="文档" jump={find.match ?? history.caret} onChange={history.change}>
           {(part, replace, start) => (
             <Markdown
+              source={input}
+              mode={mdMode}
+              setMode={setMdMode}
               match={find.match}
+              caret={history.caret}
               start={start}
               filename={props.tab.temporary ? '临时 · Markdown' : filename || subtitle || (numbered(props.tab) ? name : undefined)}
               focusButton={focusButton}
               toggleFocus={props.toggleFocus}
               revealEnd={!!draft.revealEnd}
               value={part}
-              onChange={(text) => replace(keepLineEnd(input, text))}
+              onChange={(text, typing) => replace(keepLineEnd(input, text), typing)}
               fileActions={
                 <div className="md-files">
                   <Popover
@@ -357,7 +370,7 @@ export default function Workspace(props: Props) {
       const value = await navigator.clipboard.readText()
       if (request !== pasteRequest.current) return
       if (!value) return toast('剪贴板中没有文本')
-      if (value !== input) confirmReplace(() => update({ input: value, touched: true }))
+      if (value !== input) confirmReplace(() => history.change(value))
     } catch {
       if (request === pasteRequest.current) toast('请点击输入区域，使用 ' + mod + ' V 粘贴')
     }
@@ -480,11 +493,16 @@ export default function Workspace(props: Props) {
                 disabled={!input}
               />
             </div>
-            <TextPages value={input} name="输入" jump={jump}
-              onChange={(input) => { setJump(undefined); update({ input, touched: true }) }}>
+            {find.bar}
+            <TextPages value={input} name="输入" jump={find.match ?? jump ?? history.caret}
+              onChange={history.change}>
               {(part, replace, start) => (
                 <Editor
                   value={part}
+                  managed={history.managed}
+                  match={find.match}
+                  caret={history.caret}
+                  start={start}
                   errorAt={localOffset(part, start, errorAt)}
                   jump={jump}
                   language={isFormat ? id : id === 'csv' && mode === 1 ? 'json' : undefined}
@@ -595,7 +613,7 @@ export default function Workspace(props: Props) {
               <Tree source={output} language={id} copy={copy}
                 onOpenJson={unavailable ? undefined : props.openJson}
                 originalJson={unavailable || id !== 'json' ? undefined : input}
-                onEditJson={unavailable || id !== 'json' ? undefined : (input) => update({ input, touched: true })} />
+                onEditJson={unavailable || id !== 'json' ? undefined : history.change} />
             ) : (
               <TextPages value={output} name="输出">
                 {(part) => (

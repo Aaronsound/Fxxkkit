@@ -230,7 +230,11 @@
   color: var(--icon);
   font-size: 12px;
 }
-.vault-change[data-replace=true] select {
+.vault-change select {
+  max-width: 45%;
+  text-overflow: ellipsis;
+}
+.vault-change[data-selected=true] select {
   color: var(--accent);
   border-color: var(--accent);
 }

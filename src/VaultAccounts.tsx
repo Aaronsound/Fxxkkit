@@ -18,7 +18,8 @@ import {
 import { newPassword } from './Generators'
 import { IconButton, Modal } from './ui'
 import VaultGroups from './VaultGroups'
-import { loginIdentity, type Account } from './vaultStore'
+import { accountLabel, environments, EnvironmentTag, siteLabel, SiteAddress } from './VaultSite'
+import { byLogin, loginIdentity, type Account } from './vaultStore'
 import './vault-accounts.css'
 
 type Props = {
@@ -61,18 +62,21 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
   const keyword = query.trim().toLowerCase()
   const groups = useMemo(() => [...new Set(accounts.map((entry) => entry.group || ''))]
     .sort((a, b) => a.localeCompare(b, 'zh-CN')), [accounts])
+  const environmentOptions = useMemo(() => [...new Set([
+    ...environments, ...accounts.map((entry) => entry.environment || '').filter(Boolean),
+  ])], [accounts])
   const selected = groups.find((group) => 'group:' + group === filter)
-  const matches = useMemo(() => accounts.filter(({ name, url, username, group, note }) =>
+  const matches = useMemo(() => accounts.filter(({ name, url, username, group, environment, note }) =>
     (selected === undefined || selected === (group || '')) &&
-    (!keyword || [name, url, username, group || '', note || ''].some((value) => value.toLowerCase().includes(keyword))),
+    (!keyword || [name, url, username, group, environment, note].some((value) => value?.toLowerCase().includes(keyword))),
   ), [accounts, selected, keyword])
   const candidate = panel?.action === 'delete' ? undefined : panel?.entry
   const url = website(candidate?.url || '')
   const username = candidate?.username.trim()
   const login = url && username ? loginIdentity({ url: url.href, username }) : undefined
-  const logins = useMemo(() => new Set(accounts.map(loginIdentity)), [accounts])
-  const original = useMemo(() => accounts.find((item) => item.id === candidate?.id), [accounts, candidate?.id])
-  const duplicate = !!login && logins.has(login) && (!original || loginIdentity(original) !== login)
+  const logins = useMemo(() => byLogin(accounts), [accounts])
+  const existing = (login && logins.get(login)) || []
+  const duplicate = existing.length > 0 && !existing.some((item) => item.id === candidate?.id)
 
   useEffect(() => {
     if (managing) setRevealed(undefined)
@@ -111,7 +115,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
       ...panel,
       entry: { ...panel.entry, [field]: value },
       generated: field === 'password' ? generated : panel.generated,
-      allowDuplicate: field === 'url' || field === 'username' ? false : panel.allowDuplicate,
+      allowDuplicate: field === 'url' || field === 'username' || field === 'environment' ? false : panel.allowDuplicate,
     })
   }
 
@@ -133,7 +137,8 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
       if (!url) return setError('请输入有效的 HTTP 或 HTTPS 网址')
       if (!username) return setError('请输入用户名')
       if (!entry.password) return setError('请输入密码')
-      const saved = { ...entry, name: entry.name.trim(), url: url.href, username, group: entry.group?.trim() }
+      const saved = { ...entry, name: entry.name.trim(), url: url.href, username,
+        group: entry.group?.trim(), environment: entry.environment?.trim() || undefined }
       if (saved.group === '未分组') return setError('请留空表示未分组。')
       next =
         action === 'add'
@@ -144,8 +149,8 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
     setError('')
     try {
       await onSave(next)
-      if (action !== 'delete' || !next.length) setQuery('')
-      if (action !== 'delete' || !next.some((item) => (item.group || '') === selected)) setFilter('')
+      if (action === 'add' || !next.length) setQuery('')
+      if (action === 'add' || !next.some((item) => (item.group || '') === selected)) setFilter('')
       show()
       notify(action === 'delete' ? '已删除账号' : '已保存账号')
     } catch {
@@ -178,7 +183,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
               <Search size={16} />
               <input
                 aria-label="搜索账号"
-                placeholder="搜索网站、用户名、分组或备注"
+                placeholder="搜索网站、用户名、环境、分组或备注"
                 autoComplete="off"
                 spellCheck={false}
                 value={query}
@@ -213,7 +218,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                 <span>操作</span>
               </div>
               {matches.map((entry) => {
-                const url = website(entry.url)
+                const url = new URL(entry.url)
                 const visible = !managing && !panel && revealed === entry.id
                 return (
                   <div key={entry.id} className="va-row">
@@ -223,16 +228,20 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                       </span>
                       <div>
                         <div className="va-site-name">
-                          <a href={url?.href} target="_blank" rel="noopener noreferrer" title={entry.url}>
-                            <strong>{entry.name || url?.host || entry.url}</strong>
-                            {url && <ExternalLink size={13} />}
+                          <a href={url.href} target="_blank" rel="noopener noreferrer" title={siteLabel(url)}>
+                            <strong>{entry.name || url.host}</strong>
+                            <ExternalLink size={13} />
                           </a>
+                          <EnvironmentTag value={entry.environment} />
                           {entry.note && (
                             <IconButton label="查看备注" size={15} icon={StickyNote}
                               run={() => show({ action: 'edit', entry, focusNote: true })} />
                           )}
                         </div>
-                        <small title={entry.group}>{entry.group && <span className="va-group">{entry.group}</span>}{entry.url}</small>
+                        <small>
+                          {entry.group && <span className="va-group" title={entry.group}>{entry.group}</span>}
+                          <SiteAddress url={url} named={!!entry.name} />
+                        </small>
                       </div>
                     </div>
                     <div className="va-cell">
@@ -298,8 +307,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
           >
             {panel.action === 'delete' ? (
               <p>
-                确认删除「{panel.entry.name || panel.entry.url}」的账号「{panel.entry.username}
-                」？删除后无法恢复。
+                确认删除账号「{accountLabel(panel.entry)}」？删除后无法恢复。
               </p>
             ) : (
               <fieldset disabled={saving}>
@@ -324,18 +332,29 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                 <datalist id="va-group-options">
                   {groups.filter(Boolean).map((group) => <option key={group} value={group} />)}
                 </datalist>
-                <label>
-                  网址
-                  <input
-                    inputMode="url"
-                    value={panel.entry.url}
-                    placeholder="https://mail.example.com"
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    onChange={(e) => update('url', e.target.value)}
-                  />
-                </label>
+                <div className="va-pair va-url">
+                  <label>
+                    网址
+                    <input
+                      inputMode="url"
+                      value={panel.entry.url}
+                      placeholder="https://mail.example.com"
+                      spellCheck={false}
+                      autoCapitalize="none"
+                      autoComplete="off"
+                      onChange={(e) => update('url', e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    环境（选填）
+                    <input list="va-environment-options" placeholder="选择或输入" maxLength={20}
+                      spellCheck={false} autoComplete="off" value={panel.entry.environment || ''}
+                      onChange={(e) => update('environment', e.target.value)} />
+                  </label>
+                </div>
+                <datalist id="va-environment-options">
+                  {environmentOptions.map((item) => <option key={item} value={item} />)}
+                </datalist>
                 <label>
                   用户名
                   <input
@@ -348,12 +367,15 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                 </label>
                 {duplicate && (
                   <div className="va-duplicate" role="alert">
+                    <small>相同网址和用户名 · {existing.slice(0, 3).map((item) =>
+                      [item.name, item.environment, item.group].filter(Boolean).join(' · ') || item.username,
+                    ).join('，')}{existing.length > 3 && '…'}</small>
                     <label>
                       <input
                         type="checkbox" checked={!!panel.allowDuplicate}
                         onChange={(event) => setPanel({ ...panel, allowDuplicate: event.target.checked })}
                       />
-                      已有相同网址和用户名，仍要单独保存
+                      仍要单独保存
                     </label>
                   </div>
                 )}

@@ -1,0 +1,143 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { isLargeText } from './background'
+import type { Jump } from './errorLocation'
+
+// One history for the document, never one per rendered page. Keep only changed
+// spans, with a bounded budget and at least one undo even for a whole-file edit.
+type Edit = { at: number; removed: string; added: string }
+type Stack = Edit[]
+const budget = 8 * 1024 * 1024
+function push(stack: Stack, edit: Edit) {
+  stack.push(edit)
+  let remaining = budget
+  for (let i = stack.length - 1; i >= 0; i--) {
+    remaining -= stack[i].added.length + stack[i].removed.length
+    if (i < stack.length - 1 && (remaining < 0 || stack.length - i > 100)) {
+      stack.splice(0, i + 1)
+      break
+    }
+  }
+}
+
+export type SliceEdit = { start: number; before: string; after: string; typing: boolean }
+function difference({ start, before, after }: SliceEdit): Edit {
+  let left = 0, a = before.length, b = after.length
+  while (left < a && left < b && before[left] === after[left]) left++
+  while (a > left && b > left && before[a - 1] === after[b - 1]) { a--; b-- }
+  return { at: start + left, removed: before.slice(left, a), added: after.slice(left, b) }
+}
+
+function join(previous: Edit, next: Edit) {
+  if (!next.removed && previous.at + previous.added.length === next.at) {
+    previous.added += next.added
+  } else if (!previous.added && !next.added && next.at + next.removed.length === previous.at) {
+    previous.at = next.at
+    previous.removed = next.removed + previous.removed
+  } else if (!previous.added && !next.added && next.at === previous.at) {
+    previous.removed += next.removed
+  } else return false
+  return true
+}
+
+function empty() {
+  return { past: [] as Stack, future: [] as Stack, typedAt: 0, current: undefined as string | undefined }
+}
+
+// React Activity suspends this listener in hidden windows. Never take over a
+// dialog, rename field, search query, or password input's own undo commands.
+export function useHistoryCommands(enabled: boolean, run: (redo: boolean) => void) {
+  useLayoutEffect(() => {
+    if (!enabled) return
+    function handle(event: Event) {
+      if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+      const el = document.activeElement
+      if (el?.closest('input,select,[contenteditable=true],textarea') &&
+          !el.closest('.input-pane .cm-content,.composer textarea,.md-pane textarea')) return
+      let redo = false
+      if (event instanceof KeyboardEvent) {
+        if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return
+        if (event.code === 'KeyZ') redo = event.shiftKey
+        else if (event.code === 'KeyY' && event.ctrlKey && !event.shiftKey) redo = true
+        else return
+      } else if (event instanceof InputEvent) {
+        if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return
+        redo = event.inputType === 'historyRedo'
+      } else redo = event.type === 'fxxkkit-redo'
+      event.preventDefault()
+      run(redo)
+    }
+    document.addEventListener('keydown', handle)
+    document.addEventListener('beforeinput', handle)
+    window.addEventListener('fxxkkit-undo', handle)
+    window.addEventListener('fxxkkit-redo', handle)
+    return () => {
+      document.removeEventListener('keydown', handle)
+      document.removeEventListener('beforeinput', handle)
+      window.removeEventListener('fxxkkit-undo', handle)
+      window.removeEventListener('fxxkkit-redo', handle)
+    }
+  }, [enabled, run])
+}
+
+export function useTextHistory(value: string, apply: (text: string) => void, options: {
+  disabled?: boolean
+  code?: boolean
+  undoClear?: () => void
+  onRestore?: (caret: Jump) => void
+} = {}) {
+  const ref = useRef(empty())
+  const [caret, setCaret] = useState<Jump>()
+  const state = ref.current
+  // Small, unsegmented code editors retain CodeMirror's native multi-cursor
+  // history. Once a document spans pages, keep its history even if it shrinks.
+  const managed = !options.disabled && (!options.code || isLargeText(value) ||
+    (state.current === value && !!(state.past.length || state.future.length)))
+  function reset() {
+    ref.current = empty()
+    setCaret(undefined)
+  }
+  function detach() {
+    const previous = ref.current
+    reset()
+    return () => {
+      previous.typedAt = 0
+      ref.current = previous
+      setCaret(caret)
+    }
+  }
+  function change(next: string, slice?: SliceEdit) {
+    if (value === next) return
+    setCaret(undefined)
+    if (managed || (!options.disabled && isLargeText(next))) {
+      if (state.current !== value) ref.current = empty()
+      const history = ref.current
+      const edit = difference(slice ?? { start: 0, before: value, after: next, typing: false })
+      const now = Date.now()
+      const previous = history.past.at(-1)
+      if (!slice?.typing || !previous || now - history.typedAt > 650 || !join(previous, edit)) {
+        push(history.past, edit)
+      }
+      history.future = []
+      history.typedAt = slice?.typing ? now : 0
+      history.current = next
+    }
+    apply(next)
+  }
+  useHistoryCommands(managed, (redo) => {
+    if (!redo && options.undoClear) return options.undoClear()
+    if (state.current !== value) return
+    const edit = (redo ? state.future : state.past).pop()
+    if (!edit) return
+    const { at, added, removed } = edit
+    const insert = redo ? added : removed
+    const next = value.slice(0, at) + insert + value.slice(at + (redo ? removed : added).length)
+    push(redo ? state.past : state.future, edit)
+    state.typedAt = 0
+    state.current = next
+    apply(next)
+    const target = { offset: at + insert.length }
+    setCaret(target)
+    options.onRestore?.(target)
+  })
+  return { change, reset, detach, caret, managed }
+}

@@ -50,6 +50,15 @@ assert.equal(largeXml('\uFEFF\r\n' + compact, '  '), formatted)
 assert.equal(largeXml(formatted, ''), compact)
 assert.equal(largeXml('<d><a><b/></a></d>', '\t'), '<d>\n\t<a>\n\t\t<b/>\n\t</a>\n</d>')
 assert.equal(largeXml('<!DOCTYPE a>\r\n<a/>', ''), '<!DOCTYPE a><a/>')
+// Inline gaps and character references carry content, unlike surrounding indentation.
+for (const gap of [' ', '  ', '\t', '&#32;', '&#x20;', '&#10;', '\n&#x20;\n', ' &amp; ', '<![CDATA[ ]]>']) {
+  const inline = '<p><b>A</b>' + gap + '<i>B</i></p>'
+  const input = '<doc>\r\n\t' + inline + '\r\n\t<next/>\r\n</doc>'
+  const pretty = '<doc>\n  ' + inline + '\n  <next/>\n</doc>'
+  assert.equal(largeXml(input, '  '), pretty)
+  assert.equal(largeXml(pretty, ''), '<doc>' + inline + '<next/></doc>')
+}
+assert.throws(() => largeXml('<r>\r\n  <item>🙂</items>\r\n</r>', ''), /第 2 行，第 18 列/)
 for (const invalid of ['<r><x></r>', '<x/><z/>', '<s a="1" a="2"/>', '<r>&unknown;</r>', '<x:a/>']) {
   assert.throws(() => largeXml(invalid, ''), /XML 格式错误/, invalid)
 }
@@ -63,7 +72,7 @@ assert.throws(
 const size = (process.argv.includes('--full') ? 20 : 3) * 1024 * 1024
 for (const [run, start, row, end] of [
   [largeJson, '[', raw + ',', '{}]'],
-  [largeXml, '<rows>', '<row id="901"><id>42</id><value>hello &amp; world</value></row>', '</rows>'],
+  [largeXml, '<rows>', '<row id="901"><p><b>A</b> <i>B</i></p><p><b>A</b>&#32;<i>B</i></p></row>', '</rows>'],
 ]) {
   const data = start + row.repeat(Math.floor((size - start.length - end.length) / row.length)) + end
   const formatted = run(data, '  ')

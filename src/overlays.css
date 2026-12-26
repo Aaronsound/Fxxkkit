@@ -644,14 +644,23 @@ aside {
   max-height: min(44vh, 340px);
 }
 .window-matches p { text-align: center; }
-.window-matches span {
-  flex: 1;
+.window-matches span,
+.window-matches em {
+  min-width: 0;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--ink);
 }
+.window-matches span { flex: 1; }
+.window-matches em {
+  max-width: 44%;
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+}
+.window-matches small { flex-shrink: 0; }
 .window-matches button.highlight { background: var(--tint); }
 .window-matches .highlight span { color: var(--accent); }
 .window-matches button:hover,

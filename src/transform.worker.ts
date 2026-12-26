@@ -6,9 +6,11 @@ import { largeJson, largeXml } from './largeTransforms'
 import { decodeText } from './decodeText'
 import { sortJson } from './sortJson'
 import { compareJson } from './jsonCompare'
+import { searchSource } from './fullSearch'
 
 async function perform(job: Job) {
   if (job.kind === 'compare') return compareJson(job.left, job.right, job.options)
+  if (job.kind === 'search') return searchSource(job)
   if (job.kind === 'file') return decodeText(job.file)
   if (job.kind === 'detect') {
     if (job.text.trimStart().startsWith('<')) {
@@ -41,7 +43,7 @@ async function perform(job: Job) {
 self.onmessage = async ({ data }: MessageEvent<Job>) => {
   try {
     const value = await perform(data)
-    if (value.length > 48 * 1024 * 1024) throw new Error('处理结果超过 48 M 字符，请分段处理')
+    if (typeof value === 'string' && value.length > 48 * 1024 * 1024) throw new Error('处理结果超过 48 M 字符，请分段处理')
     self.postMessage({ value })
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : '无法处理当前内容' })

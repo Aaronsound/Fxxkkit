@@ -5,6 +5,7 @@ export type QuickStep = {
   label: string
   input: string
   filename?: string
+  openedFilename?: string
   tree?: boolean
   manual?: boolean
   edited?: boolean

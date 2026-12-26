@@ -89,6 +89,20 @@ try {
   await button('撤销').waitFor()
   await input.press('ControlOrMeta+z')
   assert.equal(await input.inputValue(), '{"test":123}')
+  await input.press('ControlOrMeta+Shift+h')
+  await page.getByLabel('查找内容').fill('123')
+  await page.getByLabel('替换为').fill('456')
+  await button('全部替换').click()
+  await button('关闭查找').click()
+  assert.equal(await input.inputValue(), '{"test":456}')
+  async function editCommand(id, expected) {
+    await desktop.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).click(), id)
+    await page.waitForFunction(expected => document.querySelector('.composer textarea').value === expected, expected)
+  }
+  await editCommand('undo', '{"test":123}')
+  await editCommand('redo', '{"test":456}')
+  await input.press('ControlOrMeta+z')
+  assert.equal(await input.inputValue(), '{"test":123}')
   await input.press('ControlOrMeta+w')
   await button('关闭窗口').waitFor()
   await button('取消').click()
@@ -231,6 +245,78 @@ try {
   assert.ok((await reopened.getByLabel('处理结果').textContent()).startsWith('{\n  "note":'))
   await reopened.getByLabel('输入内容').waitFor()
   await reopened.getByRole('button', { name: '清空输入' }).click()
+
+  // A five-second undo restores only this document's approved destination.
+  // A later external change must still trigger the normal native conflict check.
+  const notePath = path.join(profile, 'quick-note.md')
+  await desktop.evaluate(({ dialog }, filePath) => {
+    globalThis.savePickers = []
+    let conflict
+    globalThis.confirmConflict = new Promise(resolve => { conflict = resolve })
+    dialog.showSaveDialog = async (_, options) => {
+      globalThis.savePickers.push(options.title)
+      if (globalThis.savePickers.length > 1) conflict(options.title)
+      return { canceled: globalThis.savePickers.length > 1, filePath }
+    }
+  }, notePath)
+  await reopened.getByLabel('在极简模式打开文件').setInputFiles({
+    name: 'note.md', mimeType: 'text/markdown', buffer: Buffer.from('# 日志'),
+  })
+  const quickInput = reopened.getByLabel('输入内容')
+  await reopened.locator('.md-render:visible').getByText('日志', { exact: true }).waitFor()
+  await quickInput.press('ControlOrMeta+s')
+  const confirmed = reopened.locator('.toast').getByText('已保存 quick-note.md', { exact: true })
+  await confirmed.waitFor()
+  assert.equal(await readFile(notePath, 'utf8'), '# 日志')
+  await reopened.getByRole('button', { name: '清空输入' }).click()
+  await reopened.getByRole('button', { name: '撤销', exact: true }).click()
+  assert.equal(await quickInput.inputValue(), '# 日志')
+  await quickInput.fill('# 修改后的日志')
+  await confirmed.waitFor({ state: 'hidden' })
+  await quickInput.press('ControlOrMeta+s')
+  await confirmed.waitFor()
+  assert.equal(await readFile(notePath, 'utf8'), '# 修改后的日志')
+  assert.equal(await desktop.evaluate(() => globalThis.savePickers.length), 1)
+  await reopened.getByRole('button', { name: '清空输入' }).click()
+  await writeFile(notePath, '# 来自其他程序的编辑')
+  await quickInput.press('ControlOrMeta+z')
+  await quickInput.press('ControlOrMeta+s')
+  assert.match(await desktop.evaluate(() => Promise.race([
+    globalThis.confirmConflict, new Promise(resolve => setTimeout(() => resolve(''), 5000)),
+  ])), /其他位置更改/)
+  assert.equal(await readFile(notePath, 'utf8'), '# 来自其他程序的编辑')
+
+  // Hold the first picker open, then replace the sample in its sidebar slot.
+  // Both real writes must go to their own files inside this disposable profile.
+  const samplePath = path.join(profile, 'sample.md')
+  const importedPath = path.join(profile, 'imported.md')
+  await desktop.evaluate(({ dialog }, [samplePath, importedPath]) => {
+    let started
+    globalThis.firstPicker = new Promise(resolve => { started = resolve })
+    dialog.showSaveDialog = () => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: importedPath })
+      return new Promise(resolve => {
+        globalThis.acceptSample = () => resolve({ canceled: false, filePath: samplePath })
+        started()
+      })
+    }
+  }, [samplePath, importedPath])
+  await reopened.getByRole('button', { name: '返回工作区', exact: true }).click()
+  await reopened.locator('.open-card b').getByText('Markdown 编辑', { exact: true }).click()
+  const source = reopened.getByRole('textbox', { name: 'Markdown 源码' })
+  const sample = await source.inputValue()
+  await source.press('ControlOrMeta+s')
+  await desktop.evaluate(() => globalThis.firstPicker)
+  await reopened.getByLabel('在工作区打开文件').setInputFiles({
+    name: 'imported.md', mimeType: 'text/markdown', buffer: Buffer.from('# 第二份文档'),
+  })
+  await reopened.locator('.md-render:visible').getByText('第二份文档').waitFor()
+  await desktop.evaluate(() => globalThis.acceptSample())
+  await source.fill('# 编辑后的第二份文档')
+  await source.press('ControlOrMeta+s')
+  await reopened.locator('.toast').getByText('已保存 imported.md', { exact: true }).waitFor()
+  assert.equal(await readFile(samplePath, 'utf8'), sample)
+  assert.equal(await readFile(importedPath, 'utf8'), '# 编辑后的第二份文档')
   console.log('桌面单实例、原生菜单、文档保存与冲突保护、剪贴板定时清理、退出确认、重启恢复与后台转换测试通过')
 } finally {
   if (desktop) {

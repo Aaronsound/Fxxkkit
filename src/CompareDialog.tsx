@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeftRight, ChevronDown, Copy, Download, FolderOpen, SlidersHorizontal } from 'lucide-react'
-import { background } from './background'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeftRight, ChevronDown, Copy, Download, FolderOpen, LocateFixed, Plus, SlidersHorizontal, X } from 'lucide-react'
+import { background, isLargeText } from './background'
 import { download } from './catalog'
+import { measureRow } from './errorLocation'
 import { readTextFile } from './readTextFile'
+import { Tree } from './Tree'
 import { IconButton, Modal } from './ui'
-import type { Change, CompareOptions } from './jsonCompare'
+import { propertyPath, type Change, type CompareOptions, type Location } from './jsonCompare'
 import './json-compare.css'
 
 const kinds = ['全部', '新增', '删除', '修改', '相同'] as const
@@ -12,8 +14,74 @@ const pageSize = 100
 const arrayModes = { index: '按下标比较', unordered: '忽略数组顺序', key: '按字段匹配' }
 
 type Copy = (value: string) => Promise<boolean>
+type Focus = { side: number; location: Location }
+const sides = ['原文', '对比']
 
-function Results({ changes, options, copy }: { changes: Change[]; options: CompareOptions; copy: Copy }) {
+// Suggestions only need field names. Never use JS numeric values for the
+// comparison itself, and leave large documents to the existing worker.
+function ruleHints(values: string[]) {
+  const paths = new Map<string, Set<string>>()
+  let budget = 3000
+  function visit(value: unknown, path: string, depth: number) {
+    if (--budget < 0 || depth > 24 || path.length > 512 || !value || typeof value !== 'object') return
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, 8)) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const fields = paths.get(path) ?? new Set<string>()
+          for (const [key, child] of Object.entries(item)) {
+            if (key && child !== null && typeof child !== 'object') fields.add(key)
+            if (fields.size >= 60) break
+          }
+          paths.set(path, fields)
+        }
+        visit(item, path + '[*]', depth + 1)
+      }
+    } else {
+      for (const [key, child] of Object.entries(value)) {
+        if (budget <= 0) break
+        visit(child, path + propertyPath(key), depth + 1)
+      }
+    }
+  }
+  for (const text of values) {
+    if (!text || isLargeText(text)) continue
+    try { visit(JSON.parse(text.trim()), '$', 0) } catch { /* Still editing. */ }
+  }
+  return paths
+}
+
+function FocusTree({ focus, text, copy, close }: { focus: Focus; text: string; copy: Copy; close: () => void }) {
+  const { path } = focus.location
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), 1400)
+    return () => clearTimeout(timer)
+  }, [message])
+  useEffect(() => setMessage(''), [focus])
+  return (
+    <div className="diff-context">
+      <div className="diff-label">
+        <button title={'复制 ' + path} aria-label={'复制' + sides[focus.side] + '路径'}
+          onClick={async () => setMessage(await copy(path) ? '已复制路径' : '复制失败')}>
+          <Copy size={14} /><code>{message || path}</code>
+        </button>
+        <button onClick={close} title="返回编辑 (Esc)"><X size={14} />退出定位</button>
+      </div>
+      {text.length <= 2 * 1024 * 1024
+        ? <Tree language="json" source={text.replace(/^\s*\uFEFF/, '')} focusPath={path} copy={copy} />
+        : <div className="diff-limited">大文件已定位源码，暂不显示完整树形结构。</div>}
+    </div>
+  )
+}
+
+function Results({ changes, options, copy, focus, locate }: {
+  changes: Change[]
+  options: CompareOptions
+  copy: Copy
+  focus?: Focus
+  locate: (focus?: Focus) => void
+}) {
   const [copied, setCopied] = useState('')
   const timer = useRef(0)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -33,12 +101,17 @@ function Results({ changes, options, copy }: { changes: Change[]; options: Compa
   }, [changes])
   const list = useRef<HTMLDivElement>(null)
   function go(index: number) {
+    locate()
     setPage(index)
     if (list.current) list.current.scrollTop = 0
   }
   const exportButton = (
     <button className="diff-export" title="导出当前筛选的所有页为 JSON"
-      onClick={() => download(JSON.stringify({ options, counts, filter, changes: rows }, null, 2), 'JSON 对比结果.json')}>
+      onClick={() => {
+        // Editor offsets belong to this view, not the portable report.
+        const changes = rows.map(({ path, kind, before, after }) => ({ path, kind, before, after }))
+        download(JSON.stringify({ options, counts, filter, changes }, null, 2), 'JSON 对比结果.json')
+      }}>
       <Download size={15} />导出结果
     </button>
   )
@@ -69,17 +142,28 @@ function Results({ changes, options, copy }: { changes: Change[]; options: Compa
       </div>
       <div className="diff-list" ref={list}>
         <div className="diff-row diff-head"><span>字段路径</span><span>原始值</span><span>对比值</span></div>
-        {rows.slice(page * pageSize, (page + 1) * pageSize).map(({ path, kind, before, after }) => (
+        {rows.slice(page * pageSize, (page + 1) * pageSize).map(({ path, kind, before, after, left, right }) => (
           <div className="diff-row" key={kind + path}>
             <button className="diff-path" title={'复制路径 ' + path} onClick={() => copyField(path, '已复制路径')}>
               <span data-kind={kind}>{kind}</span><code>{path}</code>
             </button>
-            {[before, after].map((value, i) => value === undefined ? <span key={i}>—</span> : (
-              <button className="diff-value" key={i} title="复制完整值" onClick={() => copyField(value, '已复制完整值')}>
-                <code>{value.length > 500 ? value.slice(0, 500) + '…' : value}</code>
-                <Copy size={14} />
-              </button>
-            ))}
+            {[left, right].map((location, i) => {
+              const value = i ? after : before
+              if (!location || value === undefined) return <span key={i}>—</span>
+              const label = '定位' + sides[i]
+              return (
+                <div className="diff-cell" key={i}>
+                  <button className="diff-value" title="复制完整值" onClick={() => copyField(value, '已复制完整值')}>
+                    <code>{value.length > 500 ? value.slice(0, 500) + '…' : value}</code>
+                    <Copy size={14} />
+                  </button>
+                  <button className="diff-locate" aria-label={label} title={label + ' ' + location.path}
+                    aria-pressed={focus?.location === location} onClick={() => locate({ side: i, location })}>
+                    <LocateFixed size={15} />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         ))}
       </div>
@@ -98,14 +182,42 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [focus, locate] = useState<Focus>()
+  const inputs = useRef<(HTMLTextAreaElement | null)[]>([])
   const [settings, setSettings] = useState({
     ignoreFields: '', arrayMode: 'index' as CompareOptions['arrayMode'], arrayKey: 'id', differencesOnly: true,
+    arrayRules: [] as NonNullable<CompareOptions['arrayRules']>,
   })
+  const hintsId = useId()
+  const offerHints = expanded && settings.arrayMode === 'key' && settings.arrayRules.length > 0
+  const hints = useMemo(() => offerHints ? ruleHints(values) : undefined, [offerHints, values])
   const options: CompareOptions = {
     ...settings,
     ignoreFields: [...new Set(settings.ignoreFields.split(/[,，]/).map((key) => key.trim()).filter(Boolean))],
     arrayKey: settings.arrayKey.trim(),
+    arrayRules: settings.arrayMode === 'key' && settings.arrayRules.length
+      ? settings.arrayRules.map(({ path, key }) => ({ path: path.trim(), key: key.trim() })) : undefined,
   }
+  useLayoutEffect(() => {
+    if (!focus) return
+    const area = inputs.current[focus.side]!
+    const { from, to } = focus.location
+    area.focus({ preventScroll: true })
+    area.setSelectionRange(from, to)
+    area.scrollTop = Math.max(0, measureRow(area, from, false) - area.clientHeight / 2)
+    area.closest('.diff-inputs')?.scrollIntoView({ block: 'nearest' })
+  }, [focus])
+  useEffect(() => {
+    if (!focus) return
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing ||
+          document.querySelector('.node-menu:popover-open')) return
+      event.preventDefault()
+      locate(undefined)
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [focus])
   const task = useRef<AbortController | null>(null)
   useEffect(() => {
     // Only an explicit pair of files should run on open. The regular editor starts blank on the right.
@@ -116,11 +228,13 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
     return () => task.current?.abort()
   }, [])
   function update(next: string[]) {
+    locate(undefined)
     setChanges(undefined)
     setError('')
     setValues(next)
   }
   function configure(next: Partial<typeof settings>) {
+    locate(undefined)
     setSettings({ ...settings, ...next })
     setError('')
     setChanges(undefined)
@@ -130,6 +244,7 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
   }
   async function run(file?: File, index = 0, config = options) {
     if (busy) return
+    locate(undefined)
     setError('')
     setBusy(true)
     const controller = new AbortController()
@@ -150,12 +265,14 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
   }
   return (
     <Modal title="JSON 对比" close={close} className="json-compare">
-      <div className="diff-inputs">
-        {['原始 JSON', '对比 JSON'].map((label, i) => (
+      <div className="diff-inputs" data-locating={!!focus}>
+        {['原始 JSON', '对比 JSON'].map((label, i) => focus && focus.side !== i
+          ? <FocusTree key="tree" focus={focus} text={values[focus.side]} copy={copy} close={() => locate(undefined)} />
+          : (
           <div key={label}>
             <div className="diff-label">
               <strong>{label}</strong>
-              <label title={'打开' + label + '文件'}>
+              {focus ? <span>已定位 · 只读</span> : <label title={'打开' + label + '文件'}>
                 <FolderOpen size={16} /> 打开文件
                 <input type="file" aria-label={'打开' + label + '文件'} accept=".json,.txt" disabled={busy}
                   onChange={(event) => {
@@ -163,9 +280,9 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
                     if (file) run(file, i)
                     event.target.value = ''
                   }} />
-              </label>
+              </label>}
             </div>
-            <textarea aria-label={label} value={values[i]} readOnly={busy} spellCheck={false}
+            <textarea ref={(el) => { inputs.current[i] = el }} aria-label={label} value={values[i]} readOnly={busy || !!focus} spellCheck={false}
               autoFocus={i === (input ? 1 : 0)} placeholder="粘贴 JSON 或打开文件"
               onChange={(event) => update(values.map((v, j) => i === j ? event.target.value : v))} />
           </div>
@@ -176,8 +293,9 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
           <SlidersHorizontal size={15} />对比设置<ChevronDown size={14} />
         </button>
         <span>
-          {options.arrayMode === 'key' ? '按 ' + (options.arrayKey || '字段') + ' 匹配' :
+          {options.arrayMode === 'key' ? (options.arrayKey ? '按 ' + options.arrayKey + ' 匹配' : '默认按下标比较') :
             options.arrayMode === 'index' ? '数组按下标比较' : arrayModes.unordered}
+          {options.arrayRules && ' · ' + options.arrayRules.length + ' 条路径规则'}
           {options.ignoreFields.length > 0 && ' · 忽略 ' + options.ignoreFields.length + ' 个字段'}
           {!options.differencesOnly && ' · 包含相同行'}
         </span>
@@ -202,7 +320,7 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
           {options.arrayMode === 'key' && (
             <label>
               匹配字段
-              <input className="diff-key" placeholder="id" value={settings.arrayKey}
+              <input className="diff-key" placeholder={options.arrayRules ? '空则按下标' : 'id'} value={settings.arrayKey}
                 onChange={(event) => configure({ arrayKey: event.target.value })} />
             </label>
           )}
@@ -211,15 +329,46 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
               onChange={(event) => configure({ differencesOnly: event.target.checked })} />
             只显示差异
           </label>
-          <div>
-            用逗号分隔字段名，对所有层级生效。
-            {options.arrayMode === 'key' ? '对象数组按唯一字段匹配，其他元素按下标比较。' :
+          {hints && <datalist id={hintsId}>
+            {[...hints.keys()].map(path => <option key={path} value={path} />)}
+          </datalist>}
+          {options.arrayMode === 'key' && settings.arrayRules.map(({ path, key }, i) => {
+            const fields = hints?.get(path.trim())
+            function edit(next: { path?: string; key?: string }) {
+              configure({ arrayRules: settings.arrayRules.map((rule, index) => index === i ? { ...rule, ...next } : rule) })
+            }
+            return (
+              <div className="diff-rule" key={i}>
+                <input aria-label={'数组路径 ' + (i + 1)} placeholder="$.orders[*].items" value={path}
+                  list={hints?.size ? hintsId : undefined} autoComplete="off"
+                  onChange={(event) => edit({ path: event.target.value })} spellCheck={false} />
+                <span>按</span>
+                <input aria-label={'匹配字段 ' + (i + 1)} placeholder="sku" value={key}
+                  list={fields?.size ? hintsId + i : undefined} autoComplete="off"
+                  onChange={(event) => edit({ key: event.target.value })} spellCheck={false} />
+                {fields && <datalist id={hintsId + i}>
+                  {[...fields].map(name => <option key={name} value={name} />)}
+                </datalist>}
+                <span>匹配</span>
+                <IconButton label={'删除路径规则 ' + (i + 1)} size={15} icon={X}
+                  run={() => configure({ arrayRules: settings.arrayRules.filter((_, index) => index !== i) })} />
+              </div>
+            )
+          })}
+          <div className="diff-hint">
+            {options.arrayMode === 'key' && <button type="button"
+              onClick={() => configure({ arrayRules: [...settings.arrayRules, { path: '', key: '' }] })}>
+              <Plus size={14} />添加路径规则
+            </button>}
+            {options.arrayMode === 'key' ? (options.arrayRules
+              ? '路径规则优先。用 [*] 表示数组中的每一项，默认匹配字段留空则其他数组按下标比较。'
+              : '嵌套数组没有默认字段时按下标比较，也可以指定其他匹配字段。') :
               options.arrayMode === 'unordered' ? '按内容匹配，重复值会分别计数。' : '默认忽略对象字段顺序和缩进。'}
           </div>
         </fieldset>
       )}
       {error && <div role="alert" className="diff-error">{error}</div>}
-      {changes && <Results changes={changes} options={options} copy={copy} />}
+      {changes && <Results changes={changes} options={options} copy={copy} focus={focus} locate={locate} />}
     </Modal>
   )
 }

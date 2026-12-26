@@ -66,8 +66,9 @@
   margin-right: auto;
 }
 .va-group {
+  flex: none;
   display: inline-block;
-  max-width: 45%;
+  max-width: 34%;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;
@@ -77,6 +78,27 @@
   padding: 0 5px;
   margin-right: 6px;
 }
+.va-environment {
+  --tone: var(--icon);
+  flex: none;
+  display: inline-block;
+  max-width: 32%;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 550;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, var(--panel));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.va-environment[data-tone=dev] { --tone: var(--success); }
+.va-environment[data-tone=test] { --tone: var(--syntax-num); }
+.va-environment[data-tone=stage] { --tone: var(--syntax-key); }
+.va-environment[data-tone=prod] { --tone: var(--danger); }
+.va-site-name .va-environment { margin-left: 8px; }
 @media (max-width: 820px) {
   .vault-controls { flex-wrap: wrap; justify-content: flex-end; }
 }
@@ -159,6 +181,7 @@
 }
 .va-site > div {
   min-width: 0;
+  flex: 1;
 }
 .va-site-name .icon-button {
   margin-left: 5px;
@@ -190,9 +213,24 @@
   text-overflow: ellipsis;
 }
 .va-site small {
-  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  margin-top: 3px;
   color: var(--muted);
   font-size: 12px;
+}
+.va-site .va-address,
+.va-batch-list .va-address {
+  display: flex;
+  min-width: 0;
+}
+.va-address > span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.va-address span + .va-path {
+  flex: none;
+  max-width: 64%;
 }
 .va-cell > span {
   user-select: text;
@@ -257,6 +295,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+.va-pair.va-url { grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr); }
 .va-pair label,
 .va-password-label label {
   margin-bottom: 0;
@@ -295,12 +334,19 @@
   cursor: pointer;
   margin: 0;
 }
-.va-duplicate label {
+.va-duplicate {
   color: var(--syntax-num);
   background: color-mix(in srgb, var(--syntax-num) 8%, var(--panel));
   margin-bottom: 14px;
   border-radius: 8px;
 }
+.va-duplicate small {
+  display: block;
+  font-size: 12px;
+  padding: 10px 12px 0;
+  overflow-wrap: anywhere;
+}
+.va-duplicate label { color: inherit; }
 .va-batch-list {
   max-height: 40dvh;
   overflow: auto;
@@ -334,7 +380,23 @@
 }
 .va-batch-list label > small {
   margin-left: auto;
-  max-width: 40%;
+  max-width: 30%;
+}
+.va-batch-list .va-site-name,
+.va-batch-list .va-batch-site > small {
+  display: flex;
+}
+.va-batch-list .va-batch-site > small {
+  gap: 6px;
+  margin-top: 2px;
+}
+.va-batch-site small > span:first-child:not(:only-child) {
+  flex: none;
+  max-width: 42%;
+}
+.va-batch-site .va-address::before {
+  content: '·';
+  margin-right: 6px;
 }
 .va-modal p {
   overflow-wrap: anywhere;
@@ -347,6 +409,14 @@
 .va-modal .va-delete {
   color: var(--danger);
   border-color: currentColor;
+}
+@container (min-width: 676px) and (max-width: 900px) {
+  .va-row {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, .85fr) minmax(154px, 1fr) 66px;
+    gap: 12px;
+    padding-inline: 14px;
+  }
+  .va-site { gap: 9px; }
 }
 @container (max-width: 675px) {
   .va-actions {

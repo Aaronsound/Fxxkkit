@@ -26,5 +26,5 @@ export default function QuickTextarea({ area, value, start, errorAt, jump, ...pr
     return () => observer.disconnect()
   }, [area, value, offset, jump, errorAt])
 
-  return <textarea {...props} ref={area} value={value.replace(/\r\n?/g, '\n')} aria-invalid={offset !== undefined} />
+  return <textarea {...props} ref={area} data-start={start} value={value.replace(/\r\n?/g, '\n')} aria-invalid={offset !== undefined} />
 }

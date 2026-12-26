@@ -1,0 +1,166 @@
+// Run against the same bundled page as the installed app. All downloads are temporary.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright-core'
+
+const browser = await chromium.launch(
+  process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
+)
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 810 } })
+  page.setDefaultTimeout(9000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.context().setOffline(true)
+  await page.goto(new URL('../dist/index.html', import.meta.url).href)
+  const button = name => page.getByRole('button', { name, exact: true })
+  const field = name => page.getByRole('textbox', { name, exact: true })
+  const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+  const open = (name, text) => page.getByLabel('在工作区打开文件').setInputFiles(file(name, text))
+  const download = async button => {
+    const pending = page.waitForEvent('download')
+    await button.click()
+    return readFile(await (await pending).path(), 'utf8')
+  }
+  const find = async (area, needle, replacement) => {
+    await area.press('ControlOrMeta+Shift+h')
+    await field('查找内容').fill(needle)
+    await field('替换为').fill(replacement)
+  }
+  const undo = () => page.keyboard.press('ControlOrMeta+z')
+  const redo = () => page.keyboard.press('ControlOrMeta+Shift+z')
+  const editNode = async value => {
+    await button('树形').click()
+    await page.locator('.tree:visible b').getByText('status', { exact: true }).click({ button: 'right' })
+    await button('编辑节点值').click()
+    await field('节点值').fill(JSON.stringify(value))
+    await button('应用修改').click()
+  }
+  const quick = field('输入内容')
+  const initial = '{"status":"pending","tags":["pending","paid"]}'
+  const edited = initial.replace('pending', 'shipped')
+  await quick.fill(initial)
+  await quick.press('Enter')
+  await editNode('shipped')
+  assert.equal(await quick.inputValue(), edited)
+  await undo()
+  assert.equal(await quick.inputValue(), initial)
+  await redo()
+  assert.equal(await quick.inputValue(), edited)
+
+  await button('新建窗口').click()
+  await quick.fill(initial)
+  await quick.press('Enter')
+  await find(quick, 'pending', 'paid')
+  await button('全部替换').click()
+  await button('关闭查找').click()
+  const paid = initial.replaceAll('pending', 'paid')
+  assert.equal(await quick.inputValue(), paid)
+  await quick.press('End')
+  await quick.press('Space')
+  await undo()
+  assert.equal(await quick.inputValue(), paid)
+  await undo()
+  assert.equal(await quick.inputValue(), initial)
+  await page.keyboard.press('Control+y')
+  assert.equal(await quick.inputValue(), paid)
+  await page.locator('.quick-tab:visible').first().click()
+  assert.equal(await quick.inputValue(), edited)
+  await undo()
+  assert.equal(await quick.inputValue(), initial)
+  await quick.press('End')
+  await quick.press('Space')
+  await redo()
+  assert.equal(await quick.inputValue(), initial + ' ')
+
+  await button('返回工作区').click()
+  const cm = page.locator('.input-pane:visible .cm-content')
+  await open('order.json', initial)
+  await editNode('shipped')
+  assert.equal(await cm.textContent(), edited)
+  await undo()
+  assert.equal(await cm.textContent(), initial)
+  await redo()
+  assert.equal(await cm.textContent(), edited)
+
+  const raw = '# 订单\r\n\r\npending pending'
+  const md = field('Markdown 源码')
+  await open('orders.md', raw)
+  await md.evaluate(el => { el.focus(); el.setSelectionRange(2, 4) })
+  await button('加粗').click()
+  await find(md, 'pending', 'paid')
+  await button('全部替换').click()
+  await button('关闭查找').click()
+  await undo()
+  const bold = raw.replace('订单', '**订单**')
+  assert.equal(await download(button('保存')), bold)
+  await undo()
+  assert.equal(await download(button('保存')), raw)
+  await redo()
+  await redo()
+  assert.equal(await download(button('保存')), bold.replaceAll('pending', 'paid'))
+
+  const orders = Array.from({ length: 5000 }, (_, id) => ({
+    id, status: 'pending', description: 'test order in store',
+  }))
+  await open('orders.json', JSON.stringify(orders, null, 2).replaceAll('\n', '\r\n'))
+  const pageNumber = page.locator('.input-pane:visible').getByLabel('输入所在段')
+  await pageNumber.waitFor()
+  await find(cm, 'pending', 'paid')
+  await page.locator('.input-pane:visible .text-find small').getByText('全文 1 / 5000').waitFor()
+  await button('上一处').click()
+  assert.ok(Number(await pageNumber.inputValue()) > 1)
+  await page.locator('.cm-full-match:visible').getByText('pending').waitFor()
+  await button('全部替换').click()
+  await page.getByText('全文已替换 5000 处', { exact: true }).waitFor()
+  await button('关闭查找').click()
+  async function verify(status) {
+    const rows = JSON.parse(await download(button('保存结果')))
+    assert.equal(rows.length, 5000)
+    assert.equal(rows.filter(row => row.status === status).length, 5000)
+  }
+  await verify('paid')
+  await button('输入下一段').click()
+  await cm.press('ControlOrMeta+z')
+  await verify('pending')
+  await redo()
+  await verify('paid')
+  // The paged editor retains case/word/regular expression options. Wait for the
+  // worker to report completion before switching away from the find bar.
+  await find(cm, 'PA(ID)', '$1-ok')
+  await button('区分大小写').click()
+  await button('全词').click()
+  await button('正则').click()
+  const count = page.locator('.input-pane:visible .text-find small')
+  await count.getByText('全文 1 / 5000').waitFor()
+  await button('全部替换').click()
+  await count.getByText('全文 0 / 0').waitFor()
+  await button('关闭查找').click()
+  await verify('id-ok')
+  await undo()
+  await verify('paid')
+
+  // A match straddling the 64 KiB cut, followed by an edit which shrinks
+  // the document below the paging threshold. Undo must still work.
+  const str = 'a'.repeat(65532) + 'pending' + 'z'.repeat(196610)
+  await open('cut.json', JSON.stringify(str))
+  await page.locator('.heading:visible .filename').getByText('cut.json', { exact: true }).waitFor()
+  await pageNumber.waitFor()
+  await find(cm, 'pending', '$&')
+  await button('全部替换').click()
+  await button('关闭查找').click()
+  assert.ok(JSON.parse(await download(button('保存结果'))) === str.replace('pending', () => '$&'))
+  await find(cm, 'zz', '')
+  await button('全部替换').click()
+  await button('关闭查找').click()
+  await pageNumber.waitFor({ state: 'hidden' })
+  assert.ok(JSON.parse(await download(button('保存结果'))) === 'a'.repeat(65532) + '$&')
+  await cm.press('ControlOrMeta+z')
+  await pageNumber.waitFor()
+  await undo()
+  assert.ok(JSON.parse(await download(button('保存结果'))) === str)
+  assert.deepEqual(errors, [])
+  console.log('工作区跨段全文替换和导出、跨窗口撤销与重做、树节点编辑、Markdown 格式与 CRLF 测试通过')
+} finally {
+  await browser.close()
+}

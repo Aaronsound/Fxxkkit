@@ -88,39 +88,6 @@ export function detectStructuredFormat(text: string): 'json' | 'xml' | undefined
   }
 }
 
-export function formatXml(text: string, indent: string): string {
-  const doc = readXml(text)
-
-  function reflow(element: Element, depth: number) {
-    if (!element.childNodes.length || element.getAttribute('xml:space') === 'preserve') return
-    const children = Array.from(element.childNodes)
-    // Whitespace in mixed content, CDATA, and text-only elements can be significant.
-    if (children.every((node) => node.nodeType === node.TEXT_NODE)) return
-    const hasContent = children.some(
-      (node) =>
-        node.nodeType === node.CDATA_SECTION_NODE ||
-        (node.nodeType === node.TEXT_NODE && /[^\t\r\n ]/.test(node.nodeValue ?? '')),
-    )
-    if (hasContent) return
-    for (const node of children) {
-      if (node.nodeType === node.TEXT_NODE) {
-        node.remove()
-        continue
-      }
-      if (indent) node.before('\n' + indent.repeat(depth + 1))
-      if (node.nodeType === node.ELEMENT_NODE) reflow(node as Element, depth + 1)
-    }
-    if (indent) element.append('\n' + indent.repeat(depth))
-  }
-
-  reflow(doc.documentElement, 0)
-  const serializer = new XMLSerializer()
-  const parts = Array.from(doc.childNodes, (node) => serializer.serializeToString(node))
-  const declaration = text.match(/^\s*(<\?xml\s[\s\S]*?\?>)/)?.[1]
-  if (declaration) parts.unshift(declaration)
-  return parts.join(indent ? '\n' : '')
-}
-
 export function base64(text: string, decode: boolean): string {
   if (decode) {
     let binary: string

@@ -91,8 +91,104 @@ try {
     }
     await page.close()
   }
+  // The same 64 KiB boundaries are used in the editor and preview. The
+  // document has a long fenced literal, a closing fence followed by real
+  // Markdown, a GFM table, a numbered list and an unclosed final fence.
+  const ticks = '`'.repeat(3)
+  const literal = '# 字面标题 ' + 'x'.repeat(75) + '\r\n'
+  const order = '1. 清单条目 ' + 's'.repeat(80) + '\r\n'
+  const row = '| 订单行 | ' + 't'.repeat(80) + ' |\r\n'
+  const text = [
+    '# 首页\r\n\r\n', ticks + 'md\r\n', literal.repeat(1040), ticks + '\r\n\r\n',
+    '# 正常标题\r\n\r\n', ticks + 'inline' + ticks + '\r\n\r\n',
+    '| 列名 | <img onerror="throw 123">内容 |\r\n| --- | ---: |\r\n', row.repeat(1050),
+    '\r\n', order.repeat(1220), '\r\n~~~~md\r\n~~~\r\n', literal.repeat(940),
+  ].join('')
+  for (const quick of [false, true]) {
+    const page = await browser.newPage()
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.context().setOffline(true)
+    page.setDefaultTimeout(6500)
+    await page.goto(new URL('../dist/index.html', import.meta.url).href)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const input = page.getByRole('textbox', { name: quick ? '输入内容' : 'Markdown 源码' })
+    const preview = page.getByLabel('Markdown 预览').filter({ visible: true })
+    const where = page.getByLabel('文档所在段').filter({ visible: true })
+    const open = page.getByLabel(quick ? '在极简模式打开文件' : '在工作区打开文件')
+    if (!quick) await button('返回工作区').click()
+    await open.setInputFiles(file('pages.md', text))
+    await input.waitFor()
+    if (quick) {
+      await page.getByLabel('输入所在段').waitFor()
+      await input.press('Enter')
+    } else await button('预览').click()
+    await where.waitFor()
+    await button('文档下一段').click()
+    await preview.getByRole('heading', { name: '正常标题', exact: true }).waitFor()
+    assert.ok((await preview.locator('pre code').innerText()).includes('# 字面标题'))
+    assert.equal(await preview.locator('h1').count(), 1)
+    assert.equal(await input.isVisible(), quick)
+    if (!quick) assert.equal(await button('预览').getAttribute('aria-pressed'), 'true')
+    await button('文档下一段').click()
+    await preview.locator('thead').getByText('列名').waitFor()
+    assert.equal(await preview.locator('img').count(), 0)
+    assert.ok(await preview.locator('tbody tr').count() > 0)
+    const firstList = await preview.locator('ol li').count()
+    assert.ok(firstList > 0)
+    await button('文档下一段').click()
+    assert.equal(await preview.locator('ol').getAttribute('start'), String(firstList + 1))
+    const last = String(await where.locator('option').count() - 1)
+    await where.selectOption(last)
+    await preview.locator('pre code').waitFor()
+    assert.equal(await preview.locator('h1').count(), 0)
+    await where.selectOption('0')
+    await preview.getByRole('heading', { name: '首页' }).waitFor()
+    if (!quick) {
+      await button('编辑').click()
+      await button('文档下一段').click()
+      assert.equal(await button('编辑').getAttribute('aria-pressed'), 'true')
+      assert.equal(await preview.isVisible(), false)
+      await button('分栏').click()
+    } else {
+      // A local edit shifts the cut. The source and preview still agree on it.
+      await input.press('ControlOrMeta+Home')
+      await input.evaluate(el => { el.focus(); el.setSelectionRange(0, 0) })
+      await page.keyboard.insertText('前言'.repeat(140) + '\n')
+      await page.locator('.quick-preview[aria-busy=false]').waitFor()
+      await button('输入下一段').click()
+      assert.equal(await where.inputValue(), '1')
+      const body = (await input.inputValue()).split(ticks)[0].trim()
+      assert.equal((await preview.locator('pre code').innerText()).trim(), body)
+    }
+    const pending = page.waitForEvent('download')
+    await input.press('ControlOrMeta+s')
+    const saved = await readFile(await (await pending).path(), 'utf8')
+    assert.ok(saved === (quick ? '前言'.repeat(140) + '\r\n' : '') + text)
+    if (quick) {
+      await input.evaluate(el => { el.focus(); el.setSelectionRange(2, 8) })
+      const start = await input.getAttribute('data-start')
+      await button('清空输入').click()
+      await button('撤销').click()
+      await page.waitForFunction(() => document.activeElement.selectionEnd === 8)
+      assert.equal(await input.getAttribute('data-start'), start)
+      await where.waitFor()
+      assert.equal(await where.inputValue(), '1')
+    } else {
+      const begin = ticks + 'text\n'
+      const longLine = begin + 'x'.repeat(65536 - begin.length) + ticks + '\n# 仍是原文\n' + ticks +
+        '\n# 正文\n' + ticks + '行内代码' + ticks + '\n\n' + '一行较长的正文\n'.repeat(35000)
+      await open.setInputFiles(file('long.md', longLine))
+      await page.locator('.md-status:visible').getByText('long.md').waitFor()
+      await button('文档下一段').click()
+      await preview.getByRole('heading', { name: '正文', exact: true }).waitFor()
+      assert.equal(await preview.locator('pre code').innerText(), ticks + '\n# 仍是原文\n')
+      await where.selectOption(String(await where.locator('option').count() - 1))
+      assert.equal(await preview.locator('pre').count(), 0)
+    }
+    await page.close()
+  }
   assert.deepEqual(errors, [])
-  console.log('两种模式分栏滚动、查找替换、跨段匹配、CRLF、不可见字符和字号快捷键测试通过')
+  console.log('两种模式分栏滚动、查找替换、跨段匹配、长文档围栏与列表和表格、CRLF、不可见字符和字号快捷键测试通过')
 } finally {
   await browser.close()
 }

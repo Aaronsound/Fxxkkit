@@ -1,7 +1,7 @@
 import { largeJson, largeXml } from './largeTransforms'
 import { sortJson } from './sortJson'
 import type { Draft, ToolId } from './catalog'
-import { base64, csv, formatJson, formatXml, unicode } from './transforms'
+import { base64, csv, formatJson, unicode } from './transforms'
 
 export const hashes = ['SHA-256', 'SHA-384', 'SHA-512']
 
@@ -28,15 +28,16 @@ export async function convert(id: ToolId, draft: Draft, indent: string): Promise
   if (!input) return ''
   const decode = mode === 1
   switch (id) {
-    case 'json':
     case 'xml':
+      // Use the same source-preserving formatter as the worker. DOM serialization
+      // loses the distinction between a character reference and indentation.
+      return largeXml(input, mode ? '' : indent)
+    case 'json':
       try {
-        if (id === 'json') return mode === 2 ? sortJson(input, indent) : formatJson(input, mode ? '' : indent)
-        return formatXml(input, mode ? '' : indent)
+        return mode === 2 ? sortJson(input, indent) : formatJson(input, mode ? '' : indent)
       } catch (error) {
         // Native parser messages vary by engine. Get consistent line/column diagnostics.
-        if (id === 'json') largeJson(input, '')
-        else if (!(error instanceof Error && /第 \d+ 行/.test(error.message))) largeXml(input, '')
+        largeJson(input, '')
         throw error
       }
     case 'base64':

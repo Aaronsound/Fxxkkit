@@ -9,6 +9,7 @@ export type ToolTab = EditorSettings & {
   id: ToolId
   number: number
   name: string
+  renamed?: boolean
   temporary?: boolean
   draft: Draft
 }
@@ -33,12 +34,27 @@ export function useTabs(defaults: EditorSettings) {
     setSession({ tabs, current: selected?.key ?? 'all', nextKey })
   }
 
-  function create(id: ToolId, initial?: Partial<Draft>, temporary = false, original?: ToolTab) {
+  function create(
+    id: ToolId,
+    initial?: Partial<Draft>,
+    temporary = false,
+    { original, placeholder }: { original?: ToolTab; placeholder?: ToolTab } = {},
+  ) {
     setSession((state) => {
       const same = state.tabs.filter((tab) => tab.id === id)
       if (id === 'vault' && same.length) return { ...state, current: same[0].key }
 
       const key: TabKey = `tab-${state.nextKey}`
+      // Reuse the sidebar position, never the previous editor or its pending saves.
+      // If the tab changed while the file was being read, open a separate one.
+      if (placeholder && state.current === placeholder.key && state.tabs.includes(placeholder)) {
+        const next = { ...placeholder, key, draft: { ...placeholder.draft, ...initial } }
+        return {
+          tabs: state.tabs.map((tab) => tab === placeholder ? next : tab),
+          current: key,
+          nextKey: state.nextKey + 1,
+        }
+      }
       const draft = sample(id)
       if (same.length) draft.input = ''
       const number = same.reduce((max, tab) => Math.max(max, tab.number), 0) + 1
@@ -96,7 +112,7 @@ export function useTabs(defaults: EditorSettings) {
 
   function update(
     key: TabKey,
-    change: Partial<EditorSettings & { name: string; draft: Partial<Draft> }>,
+    change: Partial<EditorSettings & { name: string; renamed: boolean; draft: Partial<Draft> }>,
   ) {
     setSession((state) => ({
       ...state,
@@ -106,6 +122,23 @@ export function useTabs(defaults: EditorSettings) {
           : tab,
       ),
     }))
+  }
+
+  // A save can finish after a rename. Read the current tab, not the title at
+  // the time the OS picker opened, and keep custom names independent of files.
+  function saved(key: TabKey, filename: string, touched: boolean) {
+    setSession((state) => {
+      const tab = state.tabs.find((item) => item.key === key)
+      if (!tab) return state
+      let name = tab.name
+      if (!tab.temporary && !tab.renamed) {
+        name = filename
+        let n = 1
+        while (state.tabs.some((item) => item !== tab && item.name === name)) name = filename + ' ' + ++n
+      }
+      const next = { ...tab, name, draft: { ...tab.draft, filename, touched } }
+      return { ...state, tabs: state.tabs.map((item) => item === tab ? next : item) }
+    })
   }
 
   function reorder([keys]: TabKey[][]) {
@@ -120,5 +153,5 @@ export function useTabs(defaults: EditorSettings) {
     setSession((state) => ({ ...state, tabs: state.tabs.map((tab) => ({ ...tab, wrap })) }))
   }
 
-  return { tabs, current, active, select, create, reopen, close, closeOthers, update, reorder, wrapAll, restore }
+  return { tabs, current, active, select, create, reopen, close, closeOthers, update, saved, reorder, wrapAll, restore }
 }

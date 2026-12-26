@@ -5,6 +5,7 @@ export type Account = {
   username: string
   password: string
   group?: string
+  environment?: string
   note?: string
 }
 
@@ -152,6 +153,7 @@ function isAccount(value: unknown): value is Account {
   if (!value || typeof value !== 'object') return false
   const account = value as Record<string, unknown>
   if (account.group !== undefined && typeof account.group !== 'string') return false
+  if (account.environment !== undefined && typeof account.environment !== 'string') return false
   if (account.note !== undefined && typeof account.note !== 'string') return false
   if (!['id', 'name', 'url', 'username', 'password'].every((k) => typeof account[k] === 'string'))
     return false
@@ -217,7 +219,9 @@ export async function changeMaster(session: Session, current: string, next: stri
   return { key, encrypted, accounts: session.accounts }
 }
 
-type Change = { local: Account; backup: Account; fields: string[] }
+type Change = { backup: Account; targets: Account[]; fields: string[] }
+// Key by backup ID so two independent records can never share a decision.
+export type ImportSelection = Map<string, Account | 'new'>
 export type ImportPlan = {
   additions: Account[]
   changes: Change[]
@@ -229,7 +233,7 @@ export function loginIdentity(item: Pick<Account, 'url' | 'username'>) {
   return JSON.stringify([new URL(item.url).href, item.username])
 }
 
-function byLogin(accounts: Account[]) {
+export function byLogin(accounts: Account[]) {
   const logins = new Map<string, Account[]>()
   for (const item of accounts) {
     const key = loginIdentity(item)
@@ -240,50 +244,82 @@ function byLogin(accounts: Account[]) {
   return logins
 }
 
-// IDs follow edits made to the same account. Other devices can have independent IDs.
-// Do not guess when two accounts would claim the same login or replace the same record.
+export function changedFields(local: Account, backup: Account) {
+  const fields: string[] = []
+  if (local.password !== backup.password) fields.push('密码')
+  if (local.username !== backup.username) fields.push('用户名')
+  if (new URL(local.url).href !== new URL(backup.url).href) fields.push('网址')
+  if (local.name !== backup.name) fields.push('名称')
+  if ((local.group || '') !== (backup.group || '')) fields.push('分组')
+  if ((local.environment || '') !== (backup.environment || '')) fields.push('环境')
+  if ((local.note || '') !== (backup.note || '')) fields.push('备注')
+  return fields
+}
+
 export function planImport(existing: Account[], incoming: Account[]): ImportPlan {
   const localIds = new Map(existing.map((item) => [item.id, item]))
-  const backupIds = new Set(incoming.map((item) => item.id))
   const localLogins = byLogin(existing)
   const backupLogins = byLogin(incoming)
-  const plan: ImportPlan = { additions: [], changes: [], same: 0, ambiguous: 0 }
+  // Reserve all ID matches before comparing logins. A copy saved separately has
+  // its own ID, so an identical unclaimed record also counts on repeat imports.
+  const reserved = new Set(incoming.map((item) => item.id))
+  const same = new Set<string>()
   for (const backup of incoming) {
-    const login = loginIdentity(backup)
-    const localById = localIds.get(backup.id)
-    const matches = localLogins.get(login) ?? []
-    const local = localById || matches[0]
-    if (!localById || loginIdentity(localById) !== login) {
-      if (
-        backupLogins.get(login)!.length > 1 ||
-        matches.length > 1 ||
-        (matches.length && (localById || backupIds.has(matches[0].id)))
-      ) {
-        plan.ambiguous++
-        continue
-      }
+    const local = localIds.get(backup.id)
+    if (local && !changedFields(local, backup).length) {
+      same.add(backup.id)
+      continue
     }
-    if (!local) {
+    const copy = localLogins.get(loginIdentity(backup))?.find(
+      (item) => !reserved.has(item.id) && !changedFields(item, backup).length,
+    )
+    if (copy) {
+      same.add(backup.id)
+      reserved.add(copy.id)
+    }
+  }
+
+  const available = byLogin(existing.filter((item) => !reserved.has(item.id)))
+  const plan: ImportPlan = { additions: [], changes: [], same: same.size, ambiguous: 0 }
+  for (const backup of incoming) {
+    if (same.has(backup.id)) continue
+    const login = loginIdentity(backup)
+    const local = localIds.get(backup.id)
+    // Shared logins within the backup are intentional independent accounts.
+    if (!local && !localLogins.has(login)) {
       plan.additions.push(backup)
       continue
     }
-    const fields: string[] = []
-    if (local.password !== backup.password) fields.push('密码')
-    if (local.username !== backup.username) fields.push('用户名')
-    if (new URL(local.url).href !== new URL(backup.url).href) fields.push('网址')
-    if (local.name !== backup.name) fields.push('名称')
-    if ((local.group || '') !== (backup.group || '')) fields.push('分组')
-    if ((local.note || '') !== (backup.note || '')) fields.push('备注')
-    if (fields.length) plan.changes.push({ local, backup, fields })
-    else plan.same++
+    const targets = local ? [local] : available.get(login) ?? []
+    const overlapping = local
+      ? loginIdentity(local) !== login && localLogins.has(login)
+      : targets.length !== 1 || backupLogins.get(login)!.length > 1
+    if (overlapping) plan.ambiguous++
+    const fields = targets.length === 1 ? changedFields(targets[0], backup) : []
+    plan.changes.push({ backup, targets, fields })
   }
   return plan
 }
 
-export function mergeImport(existing: Account[], plan: ImportPlan, selected: Set<string>) {
+export function importSummary(plan: ImportPlan, selected: ImportSelection) {
+  const replacing = new Set([...selected.values()].filter((item) => item !== 'new'))
+  return { added: plan.additions.length + selected.size - replacing.size, replacing }
+}
+
+export function mergeImport(existing: Account[], plan: ImportPlan, selected: ImportSelection) {
+  const additions = [...plan.additions]
+  const ids = new Set([...existing, ...additions].map((item) => item.id))
   const updates = new Map<string, Account>()
-  for (const { local, backup } of plan.changes) {
-    if (selected.has(local.id)) updates.set(local.id, { ...backup, id: local.id })
+  for (const { backup, targets } of plan.changes) {
+    const choice = selected.get(backup.id)
+    if (choice === 'new') {
+      const id = ids.has(backup.id) ? crypto.randomUUID() : backup.id
+      additions.push({ ...backup, id })
+      ids.add(id)
+    } else if (choice) {
+      if (!targets.includes(choice) || updates.has(choice.id)) throw new Error('请重新选择要替换的本机账号。')
+      updates.set(choice.id, { ...backup, id: choice.id })
+    }
   }
-  return [...plan.additions, ...existing.map((item) => updates.get(item.id) ?? item)]
+  return [...additions, ...existing.map((item) => updates.get(item.id) ?? item)]
 }

@@ -2,6 +2,7 @@ import type { Draft, ToolId } from './catalog'
 import { convert } from './convert'
 import type { Change, CompareOptions } from './jsonCompare'
 import type { PasteKind } from './detectPaste'
+import type { SearchJob, SearchResult } from './fullSearch'
 import TransformWorker from './transform.worker?worker&inline'
 
 export const workerThreshold = 256 * 1024
@@ -11,15 +12,17 @@ export const isLargeText = (value: string) => value.length >= workerThreshold
 type CompareJob = { kind: 'compare'; left: string; right: string; options?: CompareOptions }
 export type Job =
   | CompareJob
+  | SearchJob
   | { kind: 'file'; file: File }
   | { kind: 'detect'; text: string }
   | { kind: 'convert'; id: ToolId; draft: Draft; indent: string; extra?: string }
 
 // Each heavy task owns a short-lived worker. Terminating it interrupts even synchronous parsers.
 export function background(job: CompareJob, signal?: AbortSignal): Promise<Change[]>
+export function background(job: SearchJob, signal?: AbortSignal): Promise<SearchResult>
 export function background(job: Extract<Job, { kind: 'detect' }>, signal?: AbortSignal): Promise<PasteKind | ''>
-export function background(job: Exclude<Job, CompareJob>, signal?: AbortSignal): Promise<string>
-export function background(job: Job, signal?: AbortSignal): Promise<string | Change[]> {
+export function background(job: Exclude<Job, CompareJob | SearchJob>, signal?: AbortSignal): Promise<string>
+export function background(job: Job, signal?: AbortSignal): Promise<string | Change[] | SearchResult> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const worker = new TransformWorker()

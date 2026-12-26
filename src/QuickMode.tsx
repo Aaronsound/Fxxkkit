@@ -23,15 +23,16 @@ import {
 } from 'lucide-react'
 import { downloadResult, mod, sample, type Draft, type ToolId } from './catalog'
 import { background, isLargeText, workerThreshold } from './background'
-import TextPages from './TextPages'
+import TextPages, { type PageLayout } from './TextPages'
 import { keepLineEnd, TextMirror, useScrollPair, useTextSearch } from './TextTools'
+import { useTextHistory } from './useTextHistory'
 import QuickTextarea from './QuickTextarea'
 import { usePaneSplit } from './PaneDivider'
 import { detectPaste } from './detectPaste'
 import { fileAction } from './useQuickFiles'
 import { readTextFile } from './readTextFile'
 import { IconButton } from './ui'
-import { renderMarkdown } from './Markdown'
+import { MarkdownPreview } from './Markdown'
 import { Tree } from './Editor'
 import JsonCompare from './CompareDialog'
 import { JsonTools, JsonViewSwitch } from './QuickJsonTools'
@@ -51,6 +52,11 @@ type Detection = 'paste' | 'result'
 type Cleared = {
   input: string
   filename?: string
+  openedFilename?: string
+  savedText?: string
+  restoreDocument?: () => { filename: string; savedText: string } | undefined
+  restoreEdits: () => void
+  view?: { offset: number; start: number; end: number; top: number; left: number }
   steps: QuickStep[]
   future: QuickStep[]
   edited: boolean
@@ -111,6 +117,7 @@ export default function QuickMode({
   )
   const [sourceText, setSourceText] = useState(initialDraft?.input ?? '')
   const [filename, setFilename] = useState(initialDraft?.filename)
+  const [openedFilename, setOpenedFilename] = useState(initialDraft?.openedFilename ?? initialDraft?.filename)
   const [steps, setSteps] = useState<QuickStep[]>(initialDraft?.steps ?? [])
   const [future, setFuture] = useState<QuickStep[]>(initialDraft?.future ?? [])
   const [edited, setEdited] = useState(initialDraft?.edited ?? false)
@@ -158,13 +165,23 @@ export default function QuickMode({
     if (!generator) setEdited(true)
     edit(text)
   }
-  const find = useTextSearch(!generator && active, input, changeInput, notify)
+  const history = useTextHistory(input, changeInput, {
+    disabled: generator || !active, undoClear: cleared ? undoClear : undefined,
+    onRestore: markdown ? setMdPage : undefined,
+  })
+  const find = useTextSearch(!generator && active, input, history.change, notify)
   useEffect(() => {
     if (find.visible && window.innerWidth <= 760) setFolded(true)
   }, [find.visible])
   const linked = markdown && isLargeText(input)
+  // Edits keep the source page boundary stable. The preview and a just-restored
+  // editor must use that same boundary rather than re-splitting at 64 KiB.
+  const [editedPages, setEditedPages] = useState<PageLayout>()
+  useEffect(() => {
+    if (editedPages && editedPages.value !== input && editedPages.value !== cleared?.input) setEditedPages(undefined)
+  }, [editedPages, input, cleared])
   const navigatePage = linked ? (offset: number) => setMdPage({ offset }) : undefined
-  const targetPage = find.match ?? (linked ? mdPage : jump)
+  const targetPage = find.match ?? (linked ? mdPage : jump ?? history.caret)
   const conversion = useQuickResult(input, action, generator ? '' : indent, submitted && !detecting)
   const { result, paused } = conversion
   const error = fileError || conversion.error
@@ -185,7 +202,7 @@ export default function QuickMode({
   }, [action, result, limited, id])
   const showTree = tree && treeAvailable
   const editableTree = !busy && id === 'json' && (!action.transform || action.label === 'JSON 键名排序')
-  const draft = { ...sample(id), filename, input, mode, from, to, touched: true }
+  const draft = { ...sample(id), filename, openedFilename, input, mode, from, to, touched: true }
 
   async function save(saveAs = false) {
     if (generator) return
@@ -238,9 +255,9 @@ export default function QuickMode({
   useLayoutEffect(() => {
     // Generator settings and generated results never enter draft storage.
     const saved = markdown && savedText !== undefined ? savedText === sourceText : undefined
-    const draft = { input: sourceText, label: action.label, steps, future, edited, filename, saved }
+    const draft = { input: sourceText, label: action.label, steps, future, edited, filename, openedFilename, saved }
     onDraft(windowKey, draft, generator ? action.label : undefined)
-  }, [sourceText, action, generator, onDraft, windowKey, steps, future, edited, filename, markdown, savedText])
+  }, [sourceText, action, generator, onDraft, windowKey, steps, future, edited, filename, openedFilename, markdown, savedText])
   useEffect(() => {
     if (!showing && !find.bar) area.current?.focus()
     return () => {
@@ -300,6 +317,7 @@ export default function QuickMode({
       if (controller.signal.aborted) return
       const next = resolveDetectedAction(action, kind || undefined, manualChoice.current)
       if (next !== action) {
+        resetDocument()
         manualChoice.current = false
         setAction(next)
         setTree(false)
@@ -319,8 +337,7 @@ export default function QuickMode({
     const text = event.clipboardData.getData('text/plain')
     if (isLargeText(text)) {
       event.preventDefault()
-      setEdited(true)
-      edit(value.slice(0, selectionStart) + text + value.slice(selectionEnd))
+      history.change(value.slice(0, selectionStart) + text + value.slice(selectionEnd))
       setDetecting('paste')
       return
     }
@@ -329,24 +346,26 @@ export default function QuickMode({
   }
 
   function currentStep(): QuickStep {
-    return { input, label: action.label, tree, edited, filename, manual: manualChoice.current, paused }
+    return { input, label: action.label, tree, edited, filename, openedFilename, manual: manualChoice.current, paused }
   }
 
   function visit(index: number) {
     // Moving the cursor snapshots edits in either direction, even on a jump to the original.
-    const history = [...steps, currentStep(), ...future]
-    const step = history[index]
+    const path = [...steps, currentStep(), ...future]
+    const step = path[index]
     const target = actions.find((item) => item.label === step.label)
     if (!target || generator) return
+    history.reset()
     resetDocument()
     edit(step.input, target)
     setFilename('filename' in step ? step.filename : filename)
+    setOpenedFilename('openedFilename' in step ? step.openedFilename : openedFilename)
     setTree(!!step.tree)
     setEdited(!!step.edited)
     manualChoice.current = !!step.manual
     if (step.paused) conversion.pause(step.paused)
-    setSteps(history.slice(0, index))
-    setFuture(history.slice(index + 1))
+    setSteps(path.slice(0, index))
+    setFuture(path.slice(index + 1))
     requestAnimationFrame(() => area.current?.focus())
   }
 
@@ -359,6 +378,7 @@ export default function QuickMode({
 
   function reuse(value: string, next?: Action) {
     const current = currentStep()
+    history.reset()
     resetDocument()
     setSteps((old) => [...old, current])
     setFuture([])
@@ -387,15 +407,24 @@ export default function QuickMode({
   }
 
   function clearInput() {
+    const el = area.current
+    const view = el ? {
+      offset: Number(el.dataset.start ?? 0), start: el.selectionStart, end: el.selectionEnd,
+      top: el.scrollTop, left: el.scrollLeft,
+    } : undefined
+    const restoreEdits = history.detach()
+    const restoreDocument = generator ? undefined : mdSave.detach()
     edit('')
     const expiresAt = Date.now() + 5000
-    setCleared({ input, filename, steps, future, edited, expiresAt, detection: detecting, paused })
+    setCleared({ input, filename, openedFilename, savedText, steps, future, edited, expiresAt, detection: detecting,
+      paused, view, restoreEdits, restoreDocument })
     if (!generator) {
       setSteps([])
       setFuture([])
       setEdited(false)
       setFilename(undefined)
-      resetDocument()
+      setOpenedFilename(undefined)
+      setSavedText(undefined)
     }
     // Keep the deadline running even while Activity has suspended this window.
     window.setTimeout(() => {
@@ -408,14 +437,31 @@ export default function QuickMode({
 
   function undoClear() {
     if (!cleared || input || Date.now() >= cleared.expiresAt) return
+    const saved = cleared.restoreDocument?.()
     edit(cleared.input)
+    cleared.restoreEdits()
     setSteps(cleared.steps)
     setFuture(cleared.future)
     setEdited(cleared.edited)
-    setFilename(cleared.filename)
+    setFilename(saved?.filename ?? cleared.filename)
+    setOpenedFilename(cleared.openedFilename)
+    setSavedText(saved?.savedText ?? cleared.savedText)
     setDetecting(cleared.detection)
     if (cleared.paused) conversion.pause(cleared.paused)
-    requestAnimationFrame(() => area.current?.focus())
+    const view = cleared.view
+    if (view && isLargeText(cleared.input)) {
+      if (markdown) setMdPage({ offset: view.offset })
+      else setJump({ offset: view.offset })
+    }
+    requestAnimationFrame(() => {
+      const el = area.current
+      if (!el || !el.getClientRects().length) return
+      el.focus({ preventScroll: true })
+      if (!view) return
+      el.setSelectionRange(view.start, view.end)
+      el.scrollTop = view.top
+      el.scrollLeft = view.left
+    })
   }
 
   function cancel() {
@@ -453,11 +499,13 @@ export default function QuickMode({
         manualChoice.current ? action : undefined)
       if (controller.signal.aborted) return
       const replace = () => {
+        history.reset()
         resetDocument()
         setSteps([])
         setFuture([])
         setEdited(false)
         setFilename(source.name)
+        setOpenedFilename(source.name)
         const fallback = autoDetectPaste && !manualChoice.current ? actions.find((item) => item.label === '文本统计') : action
         edit(text, next ?? fallback ?? action)
         area.current?.focus()
@@ -536,7 +584,8 @@ export default function QuickMode({
               </div>
             )}
             {find.bar}
-            <TextPages name="输入" value={input} onChange={changeInput} jump={targetPage} onNavigate={navigatePage}>
+            <TextPages name="输入" value={input} onChange={history.change} jump={targetPage} onNavigate={navigatePage}
+              layout={editedPages} onLayout={setEditedPages}>
               {(part, replace, start) => (
                 <>
                   <QuickTextarea
@@ -551,7 +600,7 @@ export default function QuickMode({
                     inputMode={generator ? 'numeric' : 'text'}
                     placeholder={action.placeholder || '粘贴内容，或将文件拖到这里…'}
                     onPaste={handlePaste}
-                    onChange={(e) => replace(keepLineEnd(input, e.target.value))}
+                    onChange={(e) => replace(keepLineEnd(input, e.target.value), (e.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
                     onScroll={(e) => { if (markdown) syncScroll(e.currentTarget, preview.current) }}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing) return
@@ -567,7 +616,7 @@ export default function QuickMode({
                       }
                     }}
                   />
-                  {!generator && <TextMirror area={area} value={part} start={start} match={find.match} />}
+                  {!generator && <TextMirror area={area} value={part} start={start} match={find.match} caret={history.caret} />}
                 </>
               )}
             </TextPages>
@@ -669,25 +718,20 @@ export default function QuickMode({
                       <Tree source={result} language={id === 'xml' ? 'xml' : 'json'} copy={copy}
                         onOpenJson={busy ? undefined : openJson}
                         originalJson={editableTree ? input : undefined}
-                        onEditJson={editableTree ? (text) => { setEdited(true); edit(text) } : undefined} />
+                        onEditJson={editableTree ? history.change : undefined} />
                     ) : (
                       <TextPages name={markdown ? '文档' : '输出'} value={result}
+                        layout={markdown ? editedPages : undefined}
                         jump={linked && !busy ? targetPage : undefined} onNavigate={navigatePage}>
-                        {(part) =>
+                        {(part, _replace, start) =>
                           markdown ? (
-                            <article
+                            <MarkdownPreview
+                              source={result}
+                              value={part}
+                              start={start}
                               ref={preview}
                               onScroll={(e) => syncScroll(e.currentTarget, area.current)}
                               className="quick-output md-render"
-                              aria-label="Markdown 预览"
-                              onClick={(e) => {
-                                const link = (e.target as Element).closest('a')
-                                if (link?.href) {
-                                  e.preventDefault()
-                                  window.open(link.href, '_blank', 'noopener,noreferrer')
-                                }
-                              }}
-                              dangerouslySetInnerHTML={{ __html: renderMarkdown(part) }}
                             />
                           ) : (
                             <pre className="quick-output" aria-label={active ? '处理结果' : undefined} tabIndex={0}>
