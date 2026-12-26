@@ -1,3 +1,5 @@
+import { sortJson } from './sortJson'
+
 function parseJson(input: string, message: string): unknown {
   try {
     return JSON.parse(input)
@@ -123,11 +125,12 @@ export const extras: {
   id: 'text' | 'json' | 'url' | 'base64'
   label: string
   paste?: 'query' | 'htmlEntities'
-  transform: (input: string) => string
+  transform: (input: string, indent?: string) => string
 }[] = [
   { id: 'json', label: 'JSON 字符串转义', transform: (s) => JSON.stringify(s) },
   { id: 'json', label: 'JSON 字符串还原', transform: unescapeJson },
   { id: 'json', label: 'JSON 键名列表', transform: jsonKeys },
+  { id: 'json', label: 'JSON 键名排序', transform: sortJson },
   { id: 'url', label: 'URL 参数转 JSON', transform: queryJson, paste: 'query' },
   { id: 'text', label: 'HTML 实体转义', transform: (s) => s.replace(/[&<>"']/g, (c) => escapeChars[c]) },
   { id: 'text', label: 'HTML 实体还原', transform: unescapeHtml, paste: 'htmlEntities' },

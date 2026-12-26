@@ -9,6 +9,7 @@ export type ToolTab = EditorSettings & {
   id: ToolId
   number: number
   name: string
+  temporary?: boolean
   draft: Draft
 }
 
@@ -32,7 +33,7 @@ export function useTabs(defaults: EditorSettings) {
     setSession({ tabs, current: selected?.key ?? 'all', nextKey })
   }
 
-  function create(id: ToolId, initial?: Partial<Draft>) {
+  function create(id: ToolId, initial?: Partial<Draft>, temporary = false, original?: ToolTab) {
     setSession((state) => {
       const same = state.tabs.filter((tab) => tab.id === id)
       if (id === 'vault' && same.length) return { ...state, current: same[0].key }
@@ -41,8 +42,9 @@ export function useTabs(defaults: EditorSettings) {
       const draft = sample(id)
       if (same.length) draft.input = ''
       const number = same.reduce((max, tab) => Math.max(max, tab.number), 0) + 1
-      const base = initial?.filename || tools[id].name
-      let suffix = initial?.filename ? 1 : number
+      const base = original ? original.name + ' 副本'
+        : temporary ? '临时 · ' + tools[id].name : initial?.filename || tools[id].name
+      let suffix = original || initial?.filename ? 1 : number
       let name = suffix === 1 ? base : base + ' ' + suffix
       while (state.tabs.some((tab) => tab.name === name)) {
         suffix++
@@ -54,10 +56,18 @@ export function useTabs(defaults: EditorSettings) {
         number,
         name,
         draft: { ...draft, ...initial },
-        indent: defaults.indent,
-        wrap: defaults.wrap,
+        temporary,
+        indent: original?.indent ?? defaults.indent,
+        wrap: original?.wrap ?? defaults.wrap,
       }
       return { tabs: [...state.tabs, tab], current: key, nextKey: state.nextKey + 1 }
+    })
+  }
+
+  function closeOthers(key: TabKey) {
+    setSession((state) => {
+      const keep = state.tabs.find((tab) => tab.key === key)
+      return keep ? { ...state, tabs: [keep], current: key } : state
     })
   }
 
@@ -99,5 +109,5 @@ export function useTabs(defaults: EditorSettings) {
     setSession((state) => ({ ...state, tabs: state.tabs.map((tab) => ({ ...tab, wrap })) }))
   }
 
-  return { tabs, current, active, select, create, close, update, reorder, wrapAll, restore }
+  return { tabs, current, active, select, create, close, closeOthers, update, reorder, wrapAll, restore }
 }

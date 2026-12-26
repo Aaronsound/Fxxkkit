@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { isLargeText } from './background'
 import { IconButton } from './ui'
@@ -24,20 +24,21 @@ type Props = {
   value: string
   name: string
   onChange?: (value: string) => void
-  children: (part: string, replace: (next: string) => void) => ReactNode
+  jump?: { offset: number }
+  children: (part: string, replace: (next: string) => void, start: number) => ReactNode
 }
 
 // Only the visible slice enters the editor. Actions and recovery always use the full string.
-export default function TextPages({ value, name, onChange, children }: Props) {
-  if (!isLargeText(value)) return children(value, (text) => onChange?.(text))
+export default function TextPages({ value, name, onChange, children, jump }: Props) {
+  if (!isLargeText(value)) return children(value, (text) => onChange?.(text), 0)
   return (
-    <Paged value={value} name={name} onChange={onChange}>
+    <Paged jump={jump} value={value} name={name} onChange={onChange}>
       {children}
     </Paged>
   )
 }
 
-function Paged({ value, name, onChange, children }: Props) {
+function Paged({ value, name, onChange, children, jump }: Props) {
   const [local, setLocal] = useState<ReturnType<typeof split> | null>(null)
   const state = useMemo(() => (local?.value === value ? local : split(value)), [value, local])
   if (local && local.value !== value) setLocal(null)
@@ -45,6 +46,12 @@ function Paged({ value, name, onChange, children }: Props) {
   const count = starts.length - 1
   const start = starts[index]
   const end = starts[index + 1]
+
+  useLayoutEffect(() => {
+    if (!jump) return
+    const page = starts.findIndex((pos) => pos > jump.offset) - 1
+    move(page < 0 ? count - 1 : page)
+  }, [jump])
 
   function move(index: number) {
     if (index >= 0 && index < count) setLocal({ ...state, index })
@@ -90,7 +97,7 @@ function Paged({ value, name, onChange, children }: Props) {
           run={() => move(index + 1)}
         />
       </div>
-      <Fragment key={index}>{children(value.slice(start, end), replace)}</Fragment>
+      <Fragment key={index}>{children(value.slice(start, end), replace, start)}</Fragment>
     </>
   )
 }

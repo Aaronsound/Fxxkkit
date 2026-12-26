@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
 import type { QuickDraft } from './draftStore'
 import {
+  ArrowRight,
+  ChevronLeft,
+  FilePenLine,
   ArrowUp,
   ArrowUpRight,
   Download,
@@ -18,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { download, mod, sample, type Draft, type ToolId } from './catalog'
-import { background, isLargeText, processText, workerThreshold } from './background'
+import { background, isLargeText, workerThreshold } from './background'
 import TextPages from './TextPages'
 import { usePaneSplit } from './PaneDivider'
 import { detectPaste } from './detectPaste'
@@ -28,10 +31,28 @@ import { renderMarkdown } from './Markdown'
 import { Tree } from './Editor'
 import JsonCompare from './CompareDialog'
 import { JsonTools, JsonViewSwitch } from './QuickJsonTools'
+import { useQuickResult } from './useQuickResult'
+import { resolveDetectedAction } from './quickDetection'
+import QuickUndo from './QuickUndo'
+import { useNextAction } from './nextAction'
+import { resultFilename, useMarkdownSave } from './documents'
+import { errorOffset, localOffset, highlightLine, type Jump } from './errorLocation'
 import './quick.css'
+import './flow.css'
 
 import ActionPicker from './ActionPicker'
-import { actions } from './quickActions'
+import { actions, type Action } from './quickActions'
+
+type Detection = 'paste' | 'result'
+type Cleared = {
+  input: string
+  filename?: string
+  steps: NonNullable<QuickDraft['steps']>
+  expiresAt: number
+  detection?: Detection
+  paused?: 'cancel' | 'choose'
+}
+
 type Props = {
   active: boolean
   submitted: boolean
@@ -47,8 +68,11 @@ type Props = {
   copy: (text: string) => Promise<boolean>
   initialDraft?: QuickDraft
   onDraft: (key: string, draft: QuickDraft, generator?: string) => void
-  onOpen: (id: ToolId, draft: Partial<Draft>) => void
-  confirmReplace: (task: () => void) => void
+  temporary: boolean
+  notify: (message: string) => void
+  onOpenFiles: (files: File[]) => void
+  onOpen: (id: ToolId, draft: Partial<Draft>, temporary?: boolean) => void
+  confirmReplace: (kind: 'file' | 'result', task: () => void) => void
 }
 
 export default function QuickMode({
@@ -67,29 +91,35 @@ export default function QuickMode({
   initialDraft,
   onDraft,
   onOpen,
+  temporary,
+  notify,
+  onOpenFiles,
   confirmReplace,
 }: Props) {
   const [action, setAction] = useState(
     () => actions.find((item) => item.label === initialDraft?.label) ?? actions[0],
   )
   const [sourceText, setSourceText] = useState(initialDraft?.input ?? '')
+  const [filename, setFilename] = useState(initialDraft?.filename)
+  const [steps, setSteps] = useState<NonNullable<QuickDraft['steps']>>(initialDraft?.steps ?? [])
+  const [jump, setJump] = useState<Jump>()
+  const visiblePage = useRef({ part: '', start: 0 })
+  const mdSave = useMarkdownSave(notify)
   const [options, setOptions] = useState({ uuid: '', password: '' })
   const [reveal, setReveal] = useState(false)
-  const [result, setResult] = useState<string>()
   const [tree, setTree] = useState(false)
   const [comparing, setComparing] = useState(false)
   const [folded, setFolded] = useState(false)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [fileError, setFileError] = useState('')
+  const [loading, setLoading] = useState(false)
   const [drag, setDrag] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
-  const version = useRef(0)
-  const currentTask = useRef<AbortController | null>(null)
-  const [runNumber, setRunNumber] = useState(0)
-  const [detecting, setDetecting] = useState(false)
-  const manual = useRef(false)
-  const processed = useRef<{ input: string; action: typeof action; indent: string } | null>(null)
+  const fileTask = useRef<AbortController | null>(null)
+  const [detecting, setDetecting] = useState<Detection>()
+  const [cleared, setCleared] = useState<Cleared>()
+  const expireUndo = useCallback(() => setCleared(undefined), [])
+  const manualChoice = useRef(!!initialDraft?.label && !action.paste)
   const showing = submitted && !folded
   const { ratio, divider } = usePaneSplit(245, showing)
   const focusButton = (
@@ -103,10 +133,17 @@ export default function QuickMode({
   const markdown = action.id === 'md'
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'uuid' || id === 'password'
+  const input = generator ? options[id] : sourceText
+  const conversion = useQuickResult(input, action, generator ? '' : indent, submitted && !detecting)
+  const { result, paused } = conversion
+  const error = fileError || conversion.error
+  const busy = conversion.busy || loading || !!detecting
+  const errorAt = useMemo(() => errorOffset(input, conversion.error), [input, conversion.error])
   const json = id === 'json' || (id === 'csv' && mode === 1)
+  const nextAction = useNextAction(action, !busy && !json && autoDetectPaste ? result : undefined)
   const limited = !!result && result.length > 2 * 1024 * 1024
   const treeAvailable = useMemo(() => {
-    if (!result || limited || id !== 'json') return false
+    if (!result || limited || (id !== 'json' && id !== 'xml')) return false
     if (action.label !== 'JSON 字符串还原') return true
     try {
       JSON.parse(result)
@@ -116,22 +153,66 @@ export default function QuickMode({
     }
   }, [action, result, limited, id])
   const showTree = tree && treeAvailable
-  const input = generator ? options[id] : sourceText
-  const draft = { ...sample(id), input, mode, from, to, touched: true }
+  const draft = { ...sample(id), filename, input, mode, from, to, touched: true }
+
+  async function save(saveAs = false) {
+    if (generator) return
+    // Markdown saves the editor text, even during the short preview debounce.
+    if (loading || detecting || (!markdown && (busy || result === undefined))) {
+      notify(busy ? '处理中，请稍后再保存' : '请先执行并检查结果')
+      return
+    }
+    const suggested = resultFilename(action, filename, result)
+    if (!markdown) return download(result!, suggested)
+    const name = await mdSave.save(suggested, input, saveAs)
+    if (name) setFilename(name)
+  }
+
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (!active || e.isComposing || e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.code !== 'KeyS') return
+      e.preventDefault()
+      if (document.querySelector('[role="dialog"],dialog[open]')) return
+      void save(e.shiftKey)
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
+
+  useEffect(() => {
+    if (!jump) return
+    const frame = requestAnimationFrame(() => {
+      const { part, start } = visiblePage.current
+      const pos = localOffset(part, start, jump.offset)
+      if (area.current && pos !== undefined) highlightLine(area.current, pos)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump])
+
+  const errorMessage = error && (
+    <div className="quick-error" role="alert">
+      {error}
+      {!fileError && errorAt !== undefined && (
+        <button className="locate-error" onClick={() => {
+          if (window.innerWidth <= 760) setFolded(true)
+          setJump({ offset: errorAt })
+        }}>定位错误</button>
+      )}
+    </div>
+  )
 
   useEffect(
     () => () => {
-      version.current++
-      currentTask.current?.abort()
-      setBusy(false)
+      fileTask.current?.abort()
+      setLoading(false)
     },
     [],
   )
 
   useLayoutEffect(() => {
     // Generator settings and generated results never enter draft storage.
-    onDraft(windowKey, { input: sourceText, label: action.label }, generator ? action.label : undefined)
-  }, [sourceText, action, generator, onDraft, windowKey])
+    onDraft(windowKey, { input: sourceText, label: action.label, steps, filename }, generator ? action.label : undefined)
+  }, [sourceText, action, generator, onDraft, windowKey, steps, filename])
   useEffect(() => {
     if (!showing) area.current?.focus()
     return () => {
@@ -140,15 +221,20 @@ export default function QuickMode({
     }
   }, [showing])
 
+  function stopFile() {
+    fileTask.current?.abort()
+    fileTask.current = null
+    setLoading(false)
+  }
+
   function edit(value?: string, next = action) {
-    version.current++
-    currentTask.current?.abort()
-    setBusy(false)
-    setDetecting(false)
-    processed.current = null
-    if (!submitted || next !== action || next.id === 'password' || next.id === 'uuid' || value === '') {
-      setResult(undefined)
-    }
+    stopFile()
+    setJump(undefined)
+    if (next !== action) mdSave.reset()
+    setFileError('')
+    setCleared(undefined)
+    setDetecting(undefined)
+    conversion.reset(next !== action || generator || value === '')
     if (value !== undefined) {
       if (next.id === 'uuid' || next.id === 'password') {
         setOptions((old) => ({ ...old, [next.id]: value }))
@@ -156,13 +242,47 @@ export default function QuickMode({
     }
     setReveal(false)
     if (next !== action) {
+      manualChoice.current = false
       setAction(next)
       setTree(false)
     }
-    setError('')
   }
 
-  async function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+  function choose(next: Action) {
+    if (next.id === 'vault') return onVault()
+    if (next === action && generator) return
+    edit(undefined, next)
+    manualChoice.current = true
+    if (submitted && !generator && next === action && input) conversion.run()
+  }
+
+  // React Activity stops effects in hidden windows. Keep the pending intent in state
+  // so returning to the window starts a fresh worker for exactly this input.
+  useEffect(() => {
+    if (!detecting) return
+    if (!autoDetectPaste) {
+      setDetecting(undefined)
+      return
+    }
+    const controller = new AbortController()
+    async function detect() {
+      const kind = await background({ kind: 'detect', text: sourceText }, controller.signal)
+        .catch(() => undefined)
+      if (controller.signal.aborted) return
+      const next = resolveDetectedAction(action, kind || undefined, manualChoice.current)
+      if (next !== action) {
+        manualChoice.current = false
+        setAction(next)
+        setTree(false)
+      }
+      if (!kind && detecting === 'result') conversion.pause('choose')
+      setDetecting(undefined)
+    }
+    detect()
+    return () => controller.abort()
+  }, [detecting, sourceText, autoDetectPaste, action])
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!autoDetectPaste || generator || isLargeText(input)) return
     const { value, selectionStart, selectionEnd } = event.currentTarget
     // Preserve the selected operation when inserting a fragment into existing text.
@@ -171,97 +291,112 @@ export default function QuickMode({
     if (isLargeText(text)) {
       event.preventDefault()
       edit(value.slice(0, selectionStart) + text + value.slice(selectionEnd))
-      const request = version.current
-      const controller = (currentTask.current = new AbortController())
-      setDetecting(true)
-      try {
-        const kind = await background({ kind: 'detect', text }, controller.signal)
-        const next = actions.find((item) => item.paste === kind)
-        if (version.current === request && next) setAction(next)
-      } catch {
-        // Keep the pasted text and the user's current action on cancellation or failure.
-      } finally {
-        if (version.current === request) setDetecting(false)
-      }
+      setDetecting('paste')
       return
     }
-    const kind = detectPaste(text)
-    if (!kind) return
-    const next = actions.find((item) => item.paste === kind)
-    if (next && next !== action) edit(undefined, next)
+    const next = resolveDetectedAction(action, detectPaste(text), manualChoice.current)
+    if (next !== action) edit(undefined, next)
+  }
+
+  function remember() {
+    mdSave.reset()
+    setSteps((old) => [...old, { input, label: action.label, tree }])
+  }
+
+  function back(index: number) {
+    const step = steps[index]
+    const previous = actions.find((item) => item.label === step.label)
+    if (!previous) return
+    mdSave.reset()
+    edit(step.input, previous)
+    setTree(!!step.tree)
+    setSteps(steps.slice(0, index))
+    requestAnimationFrame(() => area.current?.focus())
+  }
+
+  function reuse(value: string, next?: Action) {
+    remember()
+    setTree(false)
+    if (next) {
+      edit(value, next)
+      return
+    }
+    if (!autoDetectPaste) {
+      edit(value)
+    } else {
+      // A result is a new source. For instance, decoded Base64 may now be JSON.
+      manualChoice.current = false
+      if (isLargeText(value)) {
+        edit(value)
+        setDetecting('result')
+      } else {
+        const kind = detectPaste(value)
+        edit(value, resolveDetectedAction(action, kind, false))
+        if (!kind && value) conversion.pause('choose')
+      }
+    }
+    requestAnimationFrame(() => area.current?.focus())
+  }
+
+  function clearInput() {
+    edit('')
+    const expiresAt = Date.now() + 5000
+    setCleared({ input, filename, steps, expiresAt, detection: detecting, paused })
+    if (!generator) {
+      setSteps([])
+      setFilename(undefined)
+      mdSave.reset()
+    }
+    // Keep the deadline running even while Activity has suspended this window.
+    window.setTimeout(() => {
+      setCleared((old) => old?.expiresAt === expiresAt ? undefined : old)
+    }, 5000)
+  }
+  useLayoutEffect(() => {
+    if (cleared) area.current?.focus()
+  }, [cleared])
+
+  function undoClear() {
+    if (!cleared || input || Date.now() >= cleared.expiresAt) return
+    edit(cleared.input)
+    setSteps(cleared.steps)
+    setFilename(cleared.filename)
+    setDetecting(cleared.detection)
+    if (cleared.paused) conversion.pause(cleared.paused)
+    requestAnimationFrame(() => area.current?.focus())
+  }
+
+  function cancel() {
+    if (loading) return stopFile()
+    setDetecting(undefined)
+    conversion.pause('cancel')
   }
 
   function run() {
-    if ((!input && !generator) || detecting) return
-    if (generator) setResult(undefined)
-    manual.current = true
+    if ((!input && !generator) || detecting || loading) return
+    setCleared(undefined)
+    setFileError('')
+    setReveal(false)
     onSubmit(windowKey)
     setFolded(false)
-    setRunNumber((value) => value + 1)
+    conversion.run()
   }
 
-  useEffect(() => {
-    if (!submitted || detecting) return
-    const requested = manual.current
-    manual.current = false
-    // Random generators run only on an explicit request.
-    if ((!input && !generator) || (generator && !requested)) return
-    if (
-      !requested &&
-      processed.current?.input === input &&
-      processed.current.action === action &&
-      processed.current.indent === indent
-    ) return
-    const request = ++version.current
-    const controller = (currentTask.current = new AbortController())
-    setError('')
-    setBusy(true)
-    setReveal(false)
-    async function convert() {
-      try {
-        const draft = { ...sample(id), input, mode, from, to, touched: true }
-        let output: string
-        if (markdown) output = input
-        else if (action.transform) {
-          output =
-            isLargeText(input) && !generator && id !== 'time'
-              ? await background(
-                  { kind: 'convert', id, draft, indent, extra: action.label },
-                  controller.signal,
-                )
-              : action.transform(input)
-        } else output = await processText(id, draft, indent, controller.signal)
-        if (version.current === request) setResult(output)
-      } catch (err) {
-        if (version.current === request) {
-          setResult(undefined)
-          setError(err instanceof Error ? err.message : '处理失败，请检查输入内容')
-        }
-      } finally {
-        if (version.current === request) {
-          processed.current = { input, action, indent }
-          setBusy(false)
-        }
-      }
-    }
-    const delay = requested ? 0 : isLargeText(input) ? 400 : 180
-    const timer = window.setTimeout(convert, delay)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-      if (request === version.current) version.current++
-    }
-  }, [submitted, input, action, indent, runNumber, detecting, id, mode, from, to, generator, markdown])
+  function attachFiles(files: FileList | null) {
+    if (!files?.length) return
+    if (files.length === 1) void attach(files[0])
+    else onOpenFiles(Array.from(files))
+  }
 
-  async function attach(source?: File) {
+  async function attach(source: File) {
     if (!source || generator) return
-    currentTask.current?.abort()
-    const controller = (currentTask.current = new AbortController())
-    const request = ++version.current
-    setBusy(source.size >= workerThreshold)
+    stopFile()
+    const controller = (fileTask.current = new AbortController())
+    setFileError('')
+    setLoading(source.size >= workerThreshold)
     try {
       const text = await readTextFile(source, controller.signal)
-      if (request !== version.current) return
+      if (controller.signal.aborted) return
       const suffix = source.name.split('.').pop()?.toLowerCase()
       const next = actions.find(
         (a) =>
@@ -269,15 +404,21 @@ export default function QuickMode({
           !['password', 'uuid', 'vault', 'time'].includes(a.id),
       )
       const replace = () => {
+        mdSave.reset()
+        setSteps([])
+        setFilename(source.name)
         edit(text, next || action)
         area.current?.focus()
       }
-      if (input) confirmReplace(replace)
+      if (input) confirmReplace('file', replace)
       else replace()
     } catch (error) {
-      if (version.current === request) setError(error instanceof Error ? error.message : '文件读取失败')
+      if (!controller.signal.aborted) setFileError(error instanceof Error ? error.message : '文件读取失败')
     } finally {
-      if (version.current === request) setBusy(false)
+      if (fileTask.current === controller) {
+        fileTask.current = null
+        setLoading(false)
+      }
     }
   }
 
@@ -297,7 +438,7 @@ export default function QuickMode({
       onDrop={(e) => {
         e.preventDefault()
         setDrag(false)
-        attach(e.dataTransfer.files[0])
+        attachFiles(e.dataTransfer.files)
       }}
     >
       <div className={'quick-stage' + (showing ? ' split-result' : '') + (!submitted ? ' quick-home' : '')}>
@@ -316,18 +457,32 @@ export default function QuickMode({
           <div className={'composer' + (drag ? ' dragging' : '') + (showing ? ' has-result' : '')}>
             {submitted && (
               <div className="quick-heading">
-                <strong>{generator ? '生成设置' : '原文'}</strong>
+                <strong>{generator ? '生成设置' : steps.length ? '当前输入' : '原文'}</strong>
+                {filename && !generator && !temporary && <span className="quick-filename" title={filename}>{filename}</span>}
                 <span className="spacer" />
                 {folded && <IconButton label="展开结果" icon={PanelRightOpen} run={() => setFolded(false)} />}
                 {folded && focusButton}
               </div>
             )}
-            <TextPages name="输入" value={input} onChange={edit}>
-              {(part, replace) => (
+            {steps.length > 0 && !generator && (
+              <div className="quick-path">
+                <button aria-label="上一步" title={'返回' + steps.at(-1)!.label} onClick={() => back(steps.length - 1)}>
+                  <ChevronLeft size={14} />上一步
+                </button>
+                <span>{steps.at(-1)!.label}</span>
+                {steps.length > 1 && <button onClick={() => back(0)}>回到原文</button>}
+              </div>
+            )}
+            <TextPages name="输入" value={input} onChange={edit} jump={jump}>
+              {(part, replace, start) => (
                 <textarea
                   key={generator ? id : 'text'}
                   aria-label={active ? '输入内容' : undefined}
-                  ref={area}
+                  aria-invalid={errorAt !== undefined}
+                  ref={(el) => {
+                    area.current = el
+                    if (el) visiblePage.current = { part, start }
+                  }}
                   value={part}
                   spellCheck={false}
                   inputMode={generator ? 'numeric' : 'text'}
@@ -335,7 +490,13 @@ export default function QuickMode({
                   onPaste={handlePaste}
                   onChange={(e) => replace(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing || e.key !== 'Enter') return
+                    if (e.nativeEvent.isComposing) return
+                    if (cleared && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ') {
+                      e.preventDefault()
+                      undoClear()
+                      return
+                    }
+                    if (e.key !== 'Enter') return
                     if (e.metaKey || e.ctrlKey || (!submitted && !e.shiftKey && !e.altKey)) {
                       e.preventDefault()
                       run()
@@ -344,19 +505,19 @@ export default function QuickMode({
                 />
               )}
             </TextPages>
-            {error && (!showing || result !== undefined) && (
-              <div className="quick-error" role="alert">
-                {error}
-              </div>
+            {cleared && !input && (
+              <QuickUndo expiresAt={cleared.expiresAt} onUndo={undoClear} onExpire={expireUndo} />
             )}
+            {(!showing || result !== undefined) && errorMessage}
             <div className="quick-tools">
               <input
                 type="file"
                 aria-label={active ? '在极简模式打开文件' : undefined}
                 hidden
+                multiple
                 ref={file}
                 onChange={(e) => {
-                  attach(e.target.files?.[0])
+                  attachFiles(e.target.files)
                   e.target.value = ''
                 }}
               />
@@ -374,12 +535,8 @@ export default function QuickMode({
               <ActionPicker
                 action={action}
                 choose={(next) => {
-                  if (next.id === 'vault') {
-                    onVault()
-                    return
-                  }
-                  edit(undefined, next)
-                  requestAnimationFrame(() => area.current?.focus())
+                  choose(next)
+                  if (next.id !== 'vault') requestAnimationFrame(() => area.current?.focus())
                 }}
               />
               <span className="spacer" />
@@ -388,19 +545,12 @@ export default function QuickMode({
                 <IconButton label="复制原文" icon={Copy} run={() => copy(input)} />
               )}
               {!!input && (
-                <IconButton
-                  label="清空输入"
-                  icon={X}
-                  run={() => {
-                    edit('')
-                    area.current?.focus()
-                  }}
-                />
+                <IconButton label="清空输入" icon={X} run={clearInput} />
               )}
-              {busy || detecting ? (
+              {busy ? (
                 <span className="worker-status" role="status">
                   <LoaderCircle size={14} />
-                  {(detecting || isLargeText(input)) && <button onClick={() => edit()}>取消</button>}
+                  {(loading || detecting || isLargeText(input)) && <button onClick={cancel}>取消</button>}
                 </span>
               ) : (
                 <span className="quick-key">{submitted ? mod + ' ↵' : '↵'}</span>
@@ -408,7 +558,7 @@ export default function QuickMode({
               <button
                 className="quick-run"
                 onClick={run}
-                disabled={detecting || (!input && !generator)}
+                disabled={loading || !!detecting || (!input && !generator)}
                 aria-label="执行"
                 title={'执行 ' + action.label + (submitted ? ' (' + mod + ' Enter)' : ' (Enter)')}
               >
@@ -420,54 +570,65 @@ export default function QuickMode({
           {showing && (
             <div className="quick-result">
               <div className="quick-heading">
-                {json ? (
-                  <JsonViewSwitch tree={showTree} setTree={setTree} disabled={!treeAvailable} limited={limited} />
+                {json || id === 'xml' ? (
+                  <JsonViewSwitch language={id === 'xml' ? 'xml' : 'json'} tree={showTree} setTree={setTree} disabled={!treeAvailable} limited={limited} />
                 ) : <strong>{markdown ? '预览' : '处理结果'}</strong>}
                 <span className="spacer" />
-                {json && <JsonTools action={action} choose={(next) => edit(undefined, next)} compare={() => setComparing(true)} />}
+                {nextAction && result !== undefined && !json && (
+                  <button className="quick-next" aria-label={'下一步：' + nextAction.label}
+                    title={'用当前结果继续' + nextAction.label} onClick={() => reuse(result, nextAction)}>
+                    <ArrowRight size={14} />{nextAction.label}
+                  </button>
+                )}
+                {json && <JsonTools action={action} choose={choose} compare={() => setComparing(true)} />}
                 <IconButton label="收起结果" icon={PanelRightClose} run={() => setFolded(true)} />
                 {focusButton}
               </div>
               {error && result === undefined ? (
-                <div className="quick-error" role="alert">{error}</div>
+                errorMessage
               ) : result === undefined ? (
                 <div className="quick-pending" role="status">
-                  {busy || detecting ? '处理中…' : generator ? '点击执行生成结果' : '请输入内容'}
+                  {busy ? '处理中…' : paused === 'cancel' ? (
+                    <>
+                      已取消处理，原文已保留
+                      <button className="button" onClick={run}><RefreshCw size={15} />重新执行</button>
+                    </>
+                  ) : paused === 'choose' ? '未识别出合适的操作，请手动选择或点击执行' :
+                    generator ? '点击执行生成结果' : '请输入内容'}
                 </div>
               ) : (
                 <>
-                  {showTree ? <Tree source={result} language="json" copy={copy} /> : (
-                    <TextPages name={markdown ? '文档' : '输出'} value={result}>
-                      {(part) =>
-                        markdown ? (
-                          <article
-                            className="quick-output md-render"
-                            aria-label="Markdown 预览"
-                            onClick={(e) => {
-                              const link = (e.target as Element).closest('a')
-                              if (link?.href) {
-                                e.preventDefault()
-                                window.open(link.href, '_blank', 'noopener,noreferrer')
-                              }
-                            }}
-                            dangerouslySetInnerHTML={{ __html: renderMarkdown(part) }}
-                          />
-                        ) : (
-                          <pre className="quick-output" aria-label={active ? '处理结果' : undefined} tabIndex={0}>
-                            {id === 'password' && !reveal ? '•'.repeat(result.length) : part}
-                          </pre>
-                        )
-                      }
-                    </TextPages>
-                  )}
+                  <div className="quick-preview" inert={busy} aria-busy={busy}>
+                    {showTree ? <Tree source={result} language={id === 'xml' ? 'xml' : 'json'} copy={copy} /> : (
+                      <TextPages name={markdown ? '文档' : '输出'} value={result}>
+                        {(part) =>
+                          markdown ? (
+                            <article
+                              className="quick-output md-render"
+                              aria-label="Markdown 预览"
+                              onClick={(e) => {
+                                const link = (e.target as Element).closest('a')
+                                if (link?.href) {
+                                  e.preventDefault()
+                                  window.open(link.href, '_blank', 'noopener,noreferrer')
+                                }
+                              }}
+                              dangerouslySetInnerHTML={{ __html: renderMarkdown(part) }}
+                            />
+                          ) : (
+                            <pre className="quick-output" aria-label={active ? '处理结果' : undefined} tabIndex={0}>
+                              {id === 'password' && !reveal ? '•'.repeat(result.length) : part}
+                            </pre>
+                          )
+                        }
+                      </TextPages>
+                    )}
+                  </div>
                   <div className="quick-tools">
-                    {generator ? null : action.transform ? (
-                      <button className="subtle" disabled={busy || detecting} onClick={() => download(result, action.label + '.txt')}>
-                        <Download size={16} /> 保存结果
-                      </button>
-                    ) : (
-                      <button className="subtle" disabled={busy || detecting} onClick={() => onOpen(action.id, draft)}>
-                        <ArrowUpRight size={16} /> 在工作区打开
+                    {!generator && !action.transform && (
+                      <button className="subtle open-workspace" disabled={busy} aria-label="在工作区打开"
+                        title="在工作区打开" onClick={() => onOpen(action.id, draft, temporary)}>
+                        <ArrowUpRight size={16} /><span>在工作区打开</span>
                       </button>
                     )}
                     <span className="spacer" />
@@ -478,17 +639,19 @@ export default function QuickMode({
                         run={() => setReveal(!reveal)}
                       />
                     )}
+                    {!generator && <IconButton label="保存结果" icon={Download} disabled={markdown ? loading : busy} run={() => save()} />}
+                    {markdown && <IconButton label="另存为" icon={FilePenLine} disabled={loading} run={() => save(true)} />}
                     {!markdown && !generator && (
                       <IconButton
                         label="将结果用作输入"
                         icon={CornerDownLeft}
-                        disabled={busy || detecting}
-                        run={() => confirmReplace(() => edit(result))}
+                        disabled={busy}
+                        run={() => confirmReplace('result', () => reuse(result))}
                       />
                     )}
-                    <button className="primary" disabled={busy || detecting} onClick={() => copy(result)}>
+                    <button className="primary" aria-label="复制结果" title="复制结果" disabled={busy} onClick={() => copy(result)}>
                       <Copy size={15} />
-                      复制结果
+                      <span>复制结果</span>
                     </button>
                   </div>
                 </>

@@ -73,17 +73,25 @@ function Results({ changes, copy }: { changes: Change[]; copy: Copy }) {
   )
 }
 
-export default function JsonCompare({ input, close, copy }: {
+export default function JsonCompare({ input, initialRight, close, copy }: {
+  initialRight?: string
   input: string
   close: () => void
   copy: Copy
 }) {
-  const [values, setValues] = useState([input, ''])
+  const [values, setValues] = useState([input, initialRight ?? ''])
   const [changes, setChanges] = useState<Change[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const task = useRef<AbortController | null>(null)
-  useEffect(() => () => task.current?.abort(), [])
+  useEffect(() => {
+    // Only an explicit pair of files should run on open. The regular editor starts blank on the right.
+    if (initialRight !== undefined) {
+      if (values.every((value) => value.trim())) void run()
+      else setError('文件内容为空，请补全两份 JSON 后再对比')
+    }
+    return () => task.current?.abort()
+  }, [])
   function update(next: string[]) {
     setChanges(undefined)
     setError('')
@@ -106,7 +114,7 @@ export default function JsonCompare({ input, close, copy }: {
     } catch (error) {
       if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '处理失败')
     } finally {
-      setBusy(false)
+      if (task.current === controller) setBusy(false)
     }
   }
   return (

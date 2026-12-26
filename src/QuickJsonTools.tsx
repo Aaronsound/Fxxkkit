@@ -6,14 +6,15 @@ const jsonActions = actions.filter((item) => item.id === 'json' || (item.id === 
 const shortcuts = ['JSON 格式化', 'JSON 压缩', 'JSON 字符串转义', 'JSON 字符串还原']
 const shortLabels = ['格式化', '压缩', '转义', '还原']
 
-export function JsonViewSwitch({ tree, setTree, disabled, limited }: {
+export function JsonViewSwitch({ tree, setTree, disabled, limited, language = 'json' }: {
+  language?: 'json' | 'xml'
   tree: boolean
   setTree: (value: boolean) => void
   disabled: boolean
   limited: boolean
 }) {
   return (
-    <div className="segment quick-json-view" role="group" aria-label="JSON 视图">
+    <div className="segment quick-json-view" role="group" aria-label={language.toUpperCase() + ' 视图'}>
       <button aria-pressed={!tree} onClick={() => setTree(false)}>
         <Code2 size={15} />代码
       </button>

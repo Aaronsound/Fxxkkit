@@ -13,14 +13,80 @@ export function useQuickWindows() {
     setState((old) => ({ ...old, current }))
   }
 
-  function create() {
+  function create(temporary = false) {
     setVault((old) => old === 'active' ? 'locked' : old)
     setState((old) => {
       // An unfinished input stays accessible via 新建窗口 without becoming a tab.
-      const pending = old.items.find((item) => !item.submitted)
+      const pending = old.items.find((item) => !item.submitted && !!item.temporary === temporary)
       if (pending) return { ...old, current: pending.key }
       const key = 'quick-' + old.next
-      return { items: [...old.items, { key }], current: key, next: old.next + 1 }
+      return { items: [...old.items, { key, temporary }], current: key, next: old.next + 1 }
+    })
+  }
+
+  function openFiles(drafts: QuickDraft[], temporary: boolean) {
+    if (!drafts.length) return
+    setVault((old) => old === 'active' ? 'locked' : old)
+    setState((old) => {
+      const opened = drafts.map((draft, i) => ({
+        key: 'quick-' + (old.next + i),
+        draft: { ...draft, submitted: true },
+        temporary,
+        submitted: true,
+      }))
+      return {
+        items: [...old.items, ...opened],
+        current: opened[0].key,
+        next: old.next + opened.length,
+      }
+    })
+  }
+
+  function duplicate(key: string) {
+    setVault((old) => old === 'active' ? 'locked' : old)
+    setState((old) => {
+      const at = old.items.findIndex((item) => item.key === key)
+      if (at < 0) return old
+      const original = old.items[at]
+      const current = 'quick-' + old.next
+      // A generator may have an unrelated earlier draft. Copy neither that nor its output.
+      const source: QuickDraft | undefined = original.generator
+        ? { label: original.generator, input: '' }
+        : original.draft
+      if (!source) return old
+      const label = original.draft?.name ||
+        (original.temporary ? '临时窗口 ' + key.slice(6) : source.filename || source.label)
+      const base = label.slice(0, 56) + ' 副本'
+      let name = base
+      let suffix = 1
+      while (old.items.some((item) => item.draft?.name === name)) name = base + ' ' + ++suffix
+      const draft = { ...source, name, submitted: true }
+      const items = [...old.items]
+      items.splice(at + 1, 0, { ...original, key: current, draft })
+      return { items, current, next: old.next + 1 }
+    })
+  }
+
+  function reorder([keys]: string[][]) {
+    setState((old) => {
+      const byKey = new Map(old.items.filter((item) => item.submitted).map((item) => [item.key, item]))
+      if (keys.length !== byKey.size || keys.some((key) => !byKey.has(key))) return old
+      let index = 0
+      const items = old.items.map((item) => item.submitted ? byKey.get(keys[index++])! : item)
+      return { ...old, items }
+    })
+  }
+
+  function closeOthers(key: string) {
+    setVault(key === 'vault' ? 'active' : 'closed')
+    setState((old) => {
+      // Only close visible windows. Unsubmitted inputs are still reachable from New.
+      const items = old.items.filter((item) => !item.submitted || item.key === key)
+      if (!items.length) {
+        const current = 'quick-' + old.next
+        return { items: [{ key: current }], current, next: old.next + 1 }
+      }
+      return { ...old, items, current: key === 'vault' ? items[0].key : key }
     })
   }
 
@@ -32,7 +98,10 @@ export function useQuickWindows() {
         const current = 'quick-' + old.next
         return { items: [{ key: current }], current, next: old.next + 1 }
       }
-      const current = key === old.current ? items[Math.min(index, items.length - 1)].key : old.current
+      const adjacent = items.slice(index).find((item) => item.submitted) ??
+        items.slice(0, index).reverse().find((item) => item.submitted) ??
+        items.find((item) => !item.temporary) ?? items[0]
+      const current = key === old.current ? adjacent.key : old.current
       return { ...old, items, current }
     })
   }
@@ -41,7 +110,8 @@ export function useQuickWindows() {
     setState((old) => {
       const item = old.items.find((item) => item.key === key)
       if (!item) return old
-      const unchanged = item.draft?.input === draft.input && item.draft?.label === draft.label
+      const unchanged = item.draft?.input === draft.input && item.draft?.label === draft.label &&
+        item.draft?.filename === draft.filename && item.draft?.steps === draft.steps
       if (item.generator === generator && (generator || unchanged)) return old
       const next = {
         ...item,
@@ -82,5 +152,8 @@ export function useQuickWindows() {
     setState({ items, current, next })
   }
 
-  return { ...state, vault, setVault, select, create, close, update, submit, rename, restore }
+  return {
+    ...state, vault, setVault, select, create, close, update, submit, rename, restore,
+    openFiles, duplicate, reorder, closeOthers,
+  }
 }

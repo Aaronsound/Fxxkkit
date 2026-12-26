@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
-import { Pencil, Plus, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { Copy, EyeOff, Pencil, Plus, X, XCircle } from 'lucide-react'
 import { mac, tools } from './catalog'
 import type { ToolTab } from './useTabs'
 import './tab-menu.css'
@@ -12,9 +12,19 @@ type Props = {
   create: () => void
   rename?: () => void
   close: () => void
+  temporary?: () => void
+  duplicate?: () => void
+  closeOthers?: () => void
 }
 
-export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: Props) {
+export function ContextMenu({ x, y, label, dismiss, rename, children }: {
+  x: number
+  y: number
+  label: string
+  dismiss: () => void
+  rename?: () => void
+  children: ReactNode
+}) {
   const menu = useRef<HTMLDivElement>(null)
   const previous = useRef<HTMLElement | null>(null)
 
@@ -27,7 +37,7 @@ export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: P
       previous.current = document.activeElement
     }
     el.querySelector('button')?.focus({ preventScroll: true })
-  }, [x, y, tab.key, rename !== undefined])
+  }, [x, y, label, rename !== undefined])
 
   useEffect(() => {
     function outside(event: Event) {
@@ -45,11 +55,6 @@ export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: P
     }
   }, [dismiss])
 
-  function run(action: () => void) {
-    dismiss()
-    action()
-  }
-
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     const { key } = event
     if (key === 'Escape' || key === 'Tab') {
@@ -59,10 +64,11 @@ export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: P
       previous.current?.focus({ preventScroll: true })
     } else if (key === 'F2' && rename) {
       event.preventDefault()
-      run(rename)
+      dismiss()
+      rename()
     } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
       event.preventDefault()
-      const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
       const at = buttons.indexOf(event.target as HTMLButtonElement)
       const next = key === 'ArrowDown' ? at + 1 : at - 1
       const index = key === 'Home' ? 0 : key === 'End' ? -1 : next
@@ -75,18 +81,40 @@ export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: P
       ref={menu}
       className="tab-menu"
       role="menu"
-      aria-label={tab.name}
+      aria-label={label}
       onKeyDown={navigate}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
       }}
     >
+      {children}
+    </div>
+  )
+}
+
+export default function TabMenu({ x, y, tab, dismiss, create, rename, close, duplicate, temporary, closeOthers }: Props) {
+  function run(action: () => void) {
+    dismiss()
+    action()
+  }
+  return (
+    <ContextMenu x={x} y={y} label={tab.name} dismiss={dismiss} rename={rename}>
       {tab.id !== 'vault' && (
         <button role="menuitem" tabIndex={-1} onClick={() => run(create)}>
           <Plus size={16} />
           新建 {tools[tab.id].name}
           <kbd aria-hidden="true">{mac ? '⌥ ⌘ N' : 'Ctrl Alt N'}</kbd>
+        </button>
+      )}
+      {temporary && (
+        <button role="menuitem" tabIndex={-1} onClick={() => run(temporary)}>
+          <EyeOff size={15} />新建临时窗口
+        </button>
+      )}
+      {duplicate && (
+        <button role="menuitem" tabIndex={-1} onClick={() => run(duplicate)}>
+          <Copy size={15} />复制窗口
         </button>
       )}
       {rename && (
@@ -100,6 +128,11 @@ export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: P
         <X size={16} />
         关闭
       </button>
-    </div>
+      {closeOthers && (
+        <button role="menuitem" tabIndex={-1} onClick={() => run(closeOthers)}>
+          <XCircle size={15} />关闭其他窗口
+        </button>
+      )}
+    </ContextMenu>
   )
 }

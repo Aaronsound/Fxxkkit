@@ -1,6 +1,6 @@
 // node tests/desktop.mjs "/path/to/Fxxkkit.app" or "C:\path\to\Fxxkkit.exe"
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +70,16 @@ try {
   await input.fill('{"test":123}')
   await button('执行').click()
   assert.deepEqual(JSON.parse(await page.getByLabel('处理结果').innerText()), { test: 123 })
+  await button('清空输入').click()
+  await button('撤销').waitFor()
+  await input.press('ControlOrMeta+z')
+  assert.equal(await input.inputValue(), '{"test":123}')
+  await button('压缩').dblclick()
+  await page.getByLabel('处理结果').getByText('{"test":123}', { exact: true }).waitFor()
+  await button('将结果用作输入').click()
+  await button('替换输入').click()
+  await button('选择操作').getByText('JSON 格式化', { exact: true }).waitFor()
+  await page.getByLabel('处理结果').getByText(/"test": 123/).waitFor()
 
   // Exercise the actual main-frame bridge, including cancellation and UTF-8 output.
   const filename = path.join(profile, '临时文档.md')
@@ -86,6 +96,58 @@ try {
   assert.equal(await save(), false)
   assert.equal(await save(), true)
   assert.equal(await readFile(filename, 'utf8'), content)
+
+  const second = path.join(profile, '另存文档.md')
+  await desktop.evaluate(({ dialog }, [first, second]) => {
+    const choices = [first, second]
+    dialog.showSaveDialog = async () => {
+      const filePath = choices.shift()
+      return { filePath, canceled: !filePath }
+    }
+  }, [filename, second])
+  const write = (text, handle) => page.evaluate(([content, handle]) =>
+    window.fxxkkit.saveDocument('新文档.md', content, handle), [text, handle])
+  const target = await write('第一次')
+  assert.equal(target.name, '临时文档.md')
+  assert.ok(target.handle && !target.handle.includes(profile))
+  assert.deepEqual(await write('第二次', target.handle), target)
+  const another = await write('副本')
+  assert.equal(another.name, '另存文档.md')
+  assert.notEqual(another.handle, target.handle)
+  assert.equal(await readFile(filename, 'utf8'), '第二次')
+  assert.equal(await readFile(second, 'utf8'), '副本')
+  await writeFile(second, '外部编辑')
+  assert.equal(await write('过期内容', another.handle), null)
+  assert.equal(await readFile(second, 'utf8'), '外部编辑')
+
+  // Test the main process deadline without waiting or accessing the real clipboard.
+  await desktop.evaluate(({ clipboard }) => {
+    let value = ''
+    const schedule = globalThis.setTimeout
+    globalThis.setTimeout = (run, delay, ...args) => {
+      if (delay !== 15000) return schedule(run, delay, ...args)
+      globalThis.expireClipboard = run
+      return 0
+    }
+    const methods = {
+      writeText: (text) => { value = text },
+      readText: () => value,
+      clear: () => { value = '' },
+    }
+    for (const [method, fn] of Object.entries(methods)) {
+      clipboard[method] = fn
+      if (clipboard[method] !== fn) throw new Error('无法模拟剪贴板')
+    }
+  })
+  for (const changed of [true, false]) {
+    await page.evaluate(() => window.fxxkkit.copyPassword('test-only', 15))
+    const after = await desktop.evaluate(({ clipboard }, changed) => {
+      if (changed) clipboard.writeText('other')
+      globalThis.expireClipboard()
+      return clipboard.readText()
+    }, changed)
+    assert.equal(after, changed ? 'other' : '')
+  }
 
   const prompt = await desktop.evaluate(({ BrowserWindow, dialog }) => {
     return new Promise((resolve) => {
@@ -114,6 +176,8 @@ try {
   await reopened.getByRole('button', { name: '恢复草稿' }).click()
   await reopened.getByRole('dialog').waitFor({ state: 'detached' })
   assert.equal(await reopened.getByLabel('输入内容').inputValue(), '{"test":123}')
+  await reopened.getByRole('button', { name: '上一步', exact: true }).click()
+  await reopened.getByRole('button', { name: '选择操作' }).getByText('JSON 压缩', { exact: true }).waitFor()
   await reopened.getByRole('button', { name: '清空输入' }).click()
   const payload = JSON.stringify({ note: 'a'.repeat(3 * 1024 * 1024), id: 123 })
   await reopened.getByLabel('在极简模式打开文件').setInputFiles({
@@ -127,7 +191,7 @@ try {
   assert.ok((await reopened.getByLabel('处理结果').textContent()).startsWith('{\n  "note":'))
   await reopened.getByLabel('输入内容').waitFor()
   await reopened.getByRole('button', { name: '清空输入' }).click()
-  console.log('桌面单实例、原生菜单、文档保存、退出确认、重启恢复与后台转换测试通过')
+  console.log('桌面单实例、原生菜单、文档保存与冲突保护、剪贴板定时清理、退出确认、重启恢复与后台转换测试通过')
 } finally {
   if (desktop) {
     await desktop

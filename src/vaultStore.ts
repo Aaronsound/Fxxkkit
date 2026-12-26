@@ -215,15 +215,72 @@ export async function changeMaster(session: Session, current: string, next: stri
   return { key, encrypted, accounts: session.accounts }
 }
 
-// A backup may contain an older version of an account. Keep the local version.
-export function newAccounts(existing: Account[], incoming: Account[]) {
-  const ids = new Set(existing.map((item) => item.id))
-  const identity = (item: Account) => JSON.stringify([new URL(item.url).href, item.username])
-  const logins = new Set(existing.map(identity))
-  return incoming.filter((item) => {
-    const login = identity(item)
-    if (ids.has(item.id) || logins.has(login)) return false
-    logins.add(login)
-    return true
-  })
+type Change = { local: Account; backup: Account; fields: string[] }
+export type ImportPlan = {
+  additions: Account[]
+  changes: Change[]
+  same: number
+  ambiguous: number
+}
+
+function identity(item: Account) {
+  return JSON.stringify([new URL(item.url).href, item.username])
+}
+
+function byLogin(accounts: Account[]) {
+  const logins = new Map<string, Account[]>()
+  for (const item of accounts) {
+    const key = identity(item)
+    const matches = logins.get(key)
+    if (matches) matches.push(item)
+    else logins.set(key, [item])
+  }
+  return logins
+}
+
+// IDs follow edits made to the same account. Other devices can have independent IDs.
+// Do not guess when two accounts would claim the same login or replace the same record.
+export function planImport(existing: Account[], incoming: Account[]): ImportPlan {
+  const localIds = new Map(existing.map((item) => [item.id, item]))
+  const backupIds = new Set(incoming.map((item) => item.id))
+  const localLogins = byLogin(existing)
+  const backupLogins = byLogin(incoming)
+  const plan: ImportPlan = { additions: [], changes: [], same: 0, ambiguous: 0 }
+  for (const backup of incoming) {
+    const login = identity(backup)
+    const localById = localIds.get(backup.id)
+    const matches = localLogins.get(login) ?? []
+    const local = localById || matches[0]
+    if (!localById || identity(localById) !== login) {
+      if (
+        backupLogins.get(login)!.length > 1 ||
+        matches.length > 1 ||
+        (matches.length && (localById || backupIds.has(matches[0].id)))
+      ) {
+        plan.ambiguous++
+        continue
+      }
+    }
+    if (!local) {
+      plan.additions.push(backup)
+      continue
+    }
+    const fields: string[] = []
+    if (local.password !== backup.password) fields.push('密码')
+    if (local.username !== backup.username) fields.push('用户名')
+    if (new URL(local.url).href !== new URL(backup.url).href) fields.push('网址')
+    if (local.name !== backup.name) fields.push('名称')
+    if ((local.group || '') !== (backup.group || '')) fields.push('分组')
+    if (fields.length) plan.changes.push({ local, backup, fields })
+    else plan.same++
+  }
+  return plan
+}
+
+export function mergeImport(existing: Account[], plan: ImportPlan, selected: Set<string>) {
+  const updates = new Map<string, Account>()
+  for (const { local, backup } of plan.changes) {
+    if (selected.has(local.id)) updates.set(local.id, { ...backup, id: local.id })
+  }
+  return [...plan.additions, ...existing.map((item) => updates.get(item.id) ?? item)]
 }

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  ArrowDownAZ,
+  LocateFixed,
+  Save,
   ArrowLeftRight,
   ArrowRight,
   ArrowRightFromLine,
@@ -37,6 +40,8 @@ import {
   type ToolId,
 } from './catalog'
 import { Choice, IconButton, Popover, ToolIcon } from './ui'
+import { useMarkdownSave } from './documents'
+import { errorOffset, localOffset, type Jump } from './errorLocation'
 import { Editor, Tree } from './Editor'
 import { usePaneSplit } from './PaneDivider'
 import { isLargeText, processText } from './background'
@@ -55,6 +60,7 @@ type Props = {
   send: (id: ToolId, text: string, lang: string, destination?: TabKey) => void
   documents: Pick<ToolTab, 'key' | 'name'>[]
   newInstance: () => void
+  onSaved: (filename: string, modified: boolean) => void
   changeIndent: (value: string) => void
   toggleWrap: () => void
   openFile: () => void
@@ -96,6 +102,8 @@ export default function Workspace(props: Props) {
   const { input, mode, filename } = draft
   const [tree, setTree] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const mdSave = useMarkdownSave(toast)
+  const [jump, setJump] = useState<Jump>()
   const [cursor, setCursor] = useState([1, 1])
   const [output, setOutput] = useState('')
   const [error, setError] = useState('')
@@ -119,6 +127,8 @@ export default function Workspace(props: Props) {
     return count
   }, [output])
   const isFormat = id === 'json' || id === 'xml'
+  const errorAt = useMemo(() => isFormat && !busy ? errorOffset(input, error) : undefined,
+    [isFormat, input, error, busy])
   const isGenerator = id === 'uuid' || id === 'time' || id === 'password'
   const hasFlip = ['base64', 'unicode', 'url', 'csv', 'number'].includes(id)
   const outputLang = isFormat ? id : detect(output)
@@ -133,7 +143,7 @@ export default function Workspace(props: Props) {
     />
   )
   const heading = numbered(props.tab) ? name : tools[id].name
-  const subtitle = name !== heading ? name : filename
+  const subtitle = props.tab.temporary ? undefined : name !== heading ? name : filename
   const exportName = name === tools[id].name ? '' : name.replace(/[\\/:*?"<>|]/g, '-')
   const title = (
     <div className="heading">
@@ -157,9 +167,10 @@ export default function Workspace(props: Props) {
     </div>
   )
   const sampleData = () =>
-    confirmReplace(() =>
-      update({ ...sample(id), filename: undefined, touched: false, revealEnd: false }),
-    )
+    confirmReplace(() => {
+      mdSave.reset()
+      update({ ...sample(id), filename: undefined, touched: false, revealEnd: false })
+    })
   const clear = () => update({ input: '', filename: undefined, touched: false, revealEnd: false })
 
   useEffect(() => {
@@ -232,16 +243,10 @@ export default function Workspace(props: Props) {
     update({ mode: nextMode })
     setRunNumber((n) => n + 1)
   }
-  async function saveMarkdown() {
+  async function saveMarkdown(saveAs = false) {
     const name = filename || (exportName.replace(/\.md$/i, '') || '未命名') + '.md'
-    try {
-      if (window.fxxkkit) {
-        if (!(await window.fxxkkit.saveMarkdown(name, input))) return
-      } else download(input, name)
-      if (savedInput.current === input) update({ touched: false })
-    } catch {
-      toast('保存失败，请检查文件权限和可用空间')
-    }
+    const saved = await mdSave.save(name, input, saveAs)
+    if (saved) props.onSaved(saved, savedInput.current !== input)
   }
   useEffect(() => {
     if (id === 'vault') return
@@ -260,7 +265,7 @@ export default function Workspace(props: Props) {
       }
       if (e.key.toLowerCase() === 's' && id === 'md') {
         e.preventDefault()
-        saveMarkdown()
+        saveMarkdown(e.shiftKey)
       }
       if (e.key.toLowerCase() === 'o') {
         e.preventDefault()
@@ -288,7 +293,7 @@ export default function Workspace(props: Props) {
       >
         {(part, replace) => (
           <Markdown
-            filename={subtitle || (numbered(props.tab) ? name : undefined)}
+            filename={props.tab.temporary ? '临时 · Markdown' : filename || subtitle || (numbered(props.tab) ? name : undefined)}
             focusButton={focusButton}
             toggleFocus={props.toggleFocus}
             revealEnd={!!draft.revealEnd}
@@ -315,6 +320,10 @@ export default function Workspace(props: Props) {
                     <FilePlus2 size={16} />
                     新建文档
                   </button>
+                  <button onClick={() => saveMarkdown(true)}>
+                    <Save size={16} />另存为
+                    <kbd aria-hidden="true">{mod} Shift S</kbd>
+                  </button>
                   <button onClick={() => copy(input)} disabled={!input}>
                     <Copy size={16} />
                     复制 Markdown
@@ -324,7 +333,7 @@ export default function Workspace(props: Props) {
                     载入示例
                   </button>
                 </Popover>
-                <button className="primary" title={'保存 .md (' + mod + ' S)'} onClick={saveMarkdown}>
+                <button className="primary" title={'保存 .md (' + mod + ' S)'} onClick={() => saveMarkdown()}>
                   <Download size={16} />
                   保存
                 </button>
@@ -383,6 +392,9 @@ export default function Workspace(props: Props) {
                 <button className="button compare-button" aria-label="JSON 对比" title="JSON 对比" onClick={() => setComparing(true)}>
                   <GitCompare size={16} /><span>对比</span>
                 </button>
+              )}
+              {id === 'json' && (
+                <IconButton label="JSON 键名排序" icon={ArrowDownAZ} run={() => run(2)} disabled={!input} />
               )}
               <span className="indent-label">缩进</span>
               <Choice
@@ -461,10 +473,13 @@ export default function Workspace(props: Props) {
                 disabled={!input}
               />
             </div>
-            <TextPages value={input} name="输入" onChange={(input) => update({ input, touched: true })}>
-              {(part, replace) => (
+            <TextPages value={input} name="输入" jump={jump}
+              onChange={(input) => { setJump(undefined); update({ input, touched: true }) }}>
+              {(part, replace, start) => (
                 <Editor
                   value={part}
+                  errorAt={localOffset(part, start, errorAt)}
+                  jump={jump}
                   language={isFormat ? id : id === 'csv' && mode === 1 ? 'json' : undefined}
                   indent={indent}
                   wrap={wrap}
@@ -563,6 +578,11 @@ export default function Workspace(props: Props) {
               <div className="error">
                 <AlertCircle size={18} />
                 {error}
+                {errorAt !== undefined && (
+                  <button className="locate-error" onClick={() => setJump({ offset: errorAt })}>
+                    <LocateFixed size={15} />定位错误
+                  </button>
+                )}
               </div>
             ) : tree && !treeLimited && output ? (
               <Tree source={output} language={id} copy={copy} />

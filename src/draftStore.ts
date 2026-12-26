@@ -1,8 +1,24 @@
 import { ids } from './catalog'
 import type { ToolTab } from './useTabs'
 
-export type QuickDraft = { label: string; input: string; name?: string; submitted?: boolean }
-export type QuickWindow = { key: string; draft?: QuickDraft; generator?: string; submitted?: boolean }
+export type QuickDraft = {
+  label: string
+  input: string
+  name?: string
+  filename?: string
+  steps?: { input: string; label: string; tree?: boolean }[]
+  submitted?: boolean
+}
+export type QuickWindow = {
+  key: string
+  draft?: QuickDraft
+  generator?: string
+  submitted?: boolean
+  temporary?: boolean
+}
+export function hasQuickInput(draft?: QuickDraft): draft is QuickDraft {
+  return !!draft?.input || !!draft?.steps?.length
+}
 export type DraftSet = {
   tabs: ToolTab[]
   current: string
@@ -23,6 +39,7 @@ const sessions = 'sessions'
 const bodies = 'bodies'
 const lockName = (id: string) => 'workkit-drafts:' + id
 const eligible = (tab: ToolTab) =>
+  !tab.temporary &&
   tab.draft.touched &&
   tab.draft.input &&
   ids.includes(tab.id) &&
@@ -107,7 +124,7 @@ export class DraftStore {
     info.keys.forEach((key, i) => {
       // Earlier versions stored one input under the key "quick".
       const draft = values[i] as QuickDraft | undefined
-      if ((key === 'quick' || /^quick-\d+$/.test(key)) && draft?.input)
+      if ((key === 'quick' || /^quick-\d+$/.test(key)) && hasQuickInput(draft))
         quick.push({ key: key === 'quick' ? 'quick-1' : key, draft, submitted: draft.submitted ?? !!draft.name })
     })
     if (!tabs.length && !quick.length) throw new Error('无法读取这份草稿')
@@ -122,7 +139,7 @@ export class DraftStore {
       if (eligible(tab)) entries.set(tab.key, tab)
     }
     for (const item of quick) {
-      if (item.draft?.input) entries.set(item.key, item.draft)
+      if (!item.temporary && hasQuickInput(item.draft)) entries.set(item.key, item.draft)
     }
     if (!entries.size && !this.previous.size) return
 
@@ -138,7 +155,16 @@ export class DraftStore {
       if (!entries.has(key)) docs.delete([this.id, key])
     }
     if (entries.size) {
-      index.put({ id: this.id, savedAt: Date.now(), keys: [...entries.keys()], current, minimal, quickCurrent })
+      const keys = [...entries.keys()]
+      // Do not persist identifiers for temporary windows alongside ordinary drafts.
+      index.put({
+        id: this.id,
+        savedAt: Date.now(),
+        keys,
+        current: entries.has(current) ? current : 'all',
+        quickCurrent: entries.has(quickCurrent) ? quickCurrent : undefined,
+        minimal,
+      })
     } else index.delete(this.id)
     const previous = this.previous
     this.previous = entries

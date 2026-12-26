@@ -7,25 +7,28 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { Archive, FileUp, KeyRound, LockKeyhole, Vault as VaultIcon } from 'lucide-react'
+import { Archive, FileUp, KeyRound, LockKeyhole, Settings2, Vault as VaultIcon } from 'lucide-react'
 import { Modal } from './ui'
 import { download } from './catalog'
 import VaultAccounts from './VaultAccounts'
+import VaultReview from './VaultReview'
+import VaultSettings, { useVaultSettings } from './VaultSettings'
+import { copyVaultText } from './vaultClipboard'
 import {
   createVault,
   changeMaster,
-  newAccounts,
+  mergeImport,
+  planImport,
   readVault,
   restoreVault,
   saveVault,
   unlockVault,
   VaultConflict,
   type Session,
-  type Account,
+  type ImportPlan,
 } from './vaultStore'
 import './vault.css'
 
-const idleLimit = 5 * 60 * 1000
 const minMasterLength = 8
 
 function VaultGate({ onUnlock }: { onUnlock: (session: Session) => void }) {
@@ -170,7 +173,7 @@ function VaultGate({ onUnlock }: { onUnlock: (session: Session) => void }) {
         <button className="primary" type="submit" disabled={busy}>
           {busy ? '处理中…' : creating ? '创建并解锁' : restoring ? '恢复并解锁' : '解锁'}
         </button>
-        {creating && <small>数据加密保存在当前浏览器，忘记主密码将无法找回。</small>}
+        {creating && <small>密码库加密保存在本机，忘记主密码将无法找回。</small>}
         <input
           type="file"
           accept=".fxxkkit,.workkit"
@@ -223,29 +226,30 @@ function ManageVault({ action, session, close, commit, busy }: {
   busy: boolean
 }) {
   const [error, setError] = useState('')
-  const [preview, setPreview] = useState<{ accounts: Account[]; skipped: number }>()
+  const [preview, setPreview] = useState<ImportPlan>()
+  const [selected, setSelected] = useState(new Set<string>())
   const [reading, setReading] = useState(false)
   const importing = action === '导入备份'
   const disabled = busy || reading
+  const nothingToImport = !!preview && !preview.additions.length && !selected.size
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (disabled) return
+    if (disabled || nothingToImport) return
     const form = new FormData(event.currentTarget)
     const master = String(form.get('master') ?? '')
     setError('')
     try {
       if (preview) {
         await commit(
-          () => saveVault(session, [...preview.accounts, ...session.accounts]),
-          '已导入 ' + preview.accounts.length + ' 个账号',
+          () => saveVault(session, mergeImport(session.accounts, preview, selected)),
+          '已新增 ' + preview.additions.length + ' 个账号，更新 ' + selected.size + ' 个账号',
         )
       } else if (importing) {
         const file = form.get('backup')
         if (!(file instanceof File) || !file.size) throw new Error('请选择加密备份文件。')
         setReading(true)
         const backup = await unlockVault(await file.text(), master)
-        const accounts = newAccounts(session.accounts, backup.accounts)
-        setPreview({ accounts, skipped: backup.accounts.length - accounts.length })
+        setPreview(planImport(session.accounts, backup.accounts))
       } else {
         const next = String(form.get('next'))
         if (Array.from(next.trim()).length < minMasterLength) throw new Error('新主密码至少需要 8 个字符。')
@@ -260,10 +264,10 @@ function ManageVault({ action, session, close, commit, busy }: {
     }
   }
   return (
-    <Modal title={action} className="va-modal" close={() => { if (!disabled) close() }}>
+    <Modal title={action} className={preview ? 'va-modal vault-review-modal' : 'va-modal'} close={() => { if (!disabled) close() }}>
       <form autoComplete="off" onSubmit={submit}>
         {preview ? (
-          <p>可导入 {preview.accounts.length} 个账号，跳过 {preview.skipped} 个重复账号。已有账号会保留。</p>
+          <VaultReview plan={preview} selected={selected} setSelected={setSelected} disabled={disabled} />
         ) : (
           <fieldset disabled={disabled}>
             {importing && (
@@ -274,7 +278,7 @@ function ManageVault({ action, session, close, commit, busy }: {
               <input name="master" type="password" autoComplete="off" required autoFocus={!importing} />
             </label>
             {importing ? (
-              <p>按账号 ID 或网址和用户名去重，保留本机已有账号。</p>
+              <p>先核对新增和变更的账号，确认后再导入。已有账号默认保留本机版本。</p>
             ) : (
               <>
                 <label>新主密码<input name="next" type="password" autoComplete="new-password" required placeholder="至少 8 个字符" /></label>
@@ -287,7 +291,7 @@ function ManageVault({ action, session, close, commit, busy }: {
         {error && <div className="va-error" role="alert">{error}</div>}
         <footer>
           <button type="button" className="button" disabled={disabled} onClick={close}>取消</button>
-          <button type="submit" className="primary" disabled={disabled || preview?.accounts.length === 0}>
+          <button type="submit" className="primary" disabled={disabled || nothingToImport}>
             {disabled ? '处理中…' : preview ? '确认导入' : importing ? '检查备份' : '确认修改'}
           </button>
         </footer>
@@ -299,7 +303,9 @@ function ManageVault({ action, session, close, commit, busy }: {
 export default function Vault({ title, notify }: VaultProps) {
   const [session, setSession] = useState<Session>()
   const [gateVersion, setGateVersion] = useState(0)
-  const [management, setManagement] = useState<Management>()
+  const [management, setManagement] = useState<Management | '安全设置'>()
+  const { settings, save } = useVaultSettings(notify)
+  const idleLimit = settings.idleMinutes * 60 * 1000
   const [busy, setBusy] = useState(false)
   const epoch = useRef(0)
   const lock = useCallback(() => {
@@ -342,7 +348,7 @@ export default function Vault({ title, notify }: VaultProps) {
       clearTimeout(timer)
       events.forEach((name) => window.removeEventListener(name, activity, true))
     }
-  }, [session, lock])
+  }, [session, lock, idleLimit])
 
   async function commit(write: () => Promise<Session>, message?: string) {
     if (!session || busy) throw new Error('请稍后重试。')
@@ -385,13 +391,8 @@ export default function Vault({ title, notify }: VaultProps) {
     }
   }
 
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value)
-      notify('已复制到剪贴板')
-    } catch {
-      notify('复制失败，请检查剪贴板权限')
-    }
+  function copy(value: string, password: boolean) {
+    return copyVaultText(value, password, settings.clearSeconds, notify)
   }
   return (
     <>
@@ -419,10 +420,17 @@ export default function Vault({ title, notify }: VaultProps) {
       {session ? (
         <>
           <VaultAccounts accounts={session.accounts} onSave={(accounts) => commit(() => saveVault(session, accounts))} copy={copy} notify={notify} managing={!!management} />
-          {management && <ManageVault action={management} session={session} close={() => setManagement(undefined)} commit={commit} busy={busy} />}
+          {management === '安全设置' ? (
+            <VaultSettings settings={settings} save={save} close={() => setManagement(undefined)} />
+          ) : management && (
+            <ManageVault action={management} session={session} close={() => setManagement(undefined)} commit={commit} busy={busy} />
+          )}
           <div className="vault-footer">
             <LockKeyhole size={13} />
-            离开密码库或闲置 5 分钟后自动锁定
+            离开密码库或闲置 {settings.idleMinutes} 分钟后自动锁定
+            <button disabled={busy} onClick={() => setManagement('安全设置')}>
+              <Settings2 size={14} />安全设置
+            </button>
           </div>
         </>
       ) : (

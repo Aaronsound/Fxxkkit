@@ -560,6 +560,17 @@
 }
 .quick-pending {
   color: var(--muted);
+  gap: 12px;
+}
+.quick-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.quick-preview[inert] {
+  opacity: .55;
+  pointer-events: none;
 }
 .quick-output {
   margin: 0;

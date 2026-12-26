@@ -15,7 +15,7 @@ export type Action = {
   from?: number
   to?: number
   placeholder?: string
-  transform?: (input: string) => string
+  transform?: (input: string, indent?: string) => string
 }
 
 export const actions: Action[] = []

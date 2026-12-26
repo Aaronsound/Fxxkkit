@@ -1,0 +1,56 @@
+.quick-filename,
+.quick-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.quick-filename { margin-left: 10px; max-width: 52%; }
+.quick-path {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 4px 9px;
+}
+.quick-path span { flex: 1; }
+.quick-next,
+.quick-path button,
+.locate-error {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 500;
+  font-size: 12px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.quick-next {
+  background: var(--tint);
+  margin-right: 6px;
+}
+.quick-path button:first-child { padding-left: 0; }
+.quick-path button:hover,
+.locate-error:hover { text-decoration: underline; }
+.quick-next:hover { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.quick-result .quick-error { gap: 10px; }
+.locate-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.error:has(.locate-error) { flex-wrap: wrap; }
+.cm-invalid-line,
+.composer textarea[aria-invalid=true]::selection {
+  background: color-mix(in srgb, var(--danger) 17%, transparent);
+}
+@container (max-width: 355px) {
+  .quick-result .open-workspace span { display: none; }
+  .quick-result .open-workspace { padding: 6px; }
+}
+@container (max-width: 274px) {
+  .quick-result .quick-tools .primary span,
+  .quick-result .quick-heading:has(.quick-next) strong { display: none; }
+}
+@media (max-width: 760px) {
+  .quick-result .quick-heading:has(.quick-next):not(:has(.quick-json-view)) { display: flex; }
+}

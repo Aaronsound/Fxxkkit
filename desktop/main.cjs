@@ -1,7 +1,7 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, clipboard, ipcMain, session, shell } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { rename, unlink, writeFile } = require('node:fs/promises')
+const { rename, unlink, writeFile, stat } = require('node:fs/promises')
 const { mkdirSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 
@@ -27,7 +27,24 @@ function suggestedName(name) {
   return name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^[. ]+|[. ]+$/g, '') || '未命名'
 }
 
-async function saveMarkdown(event, filename, content) {
+const savedDocuments = new Map()
+let clearClipboard
+function copyPassword(event, text, seconds) {
+  if (!isAppWindow(event.sender) || event.senderFrame !== event.sender.mainFrame ||
+      typeof text !== 'string' || ![0, 15, 30, 60].includes(seconds))
+    throw new Error('复制请求无效')
+  clipboard.writeText(text)
+  clearClipboard?.(false)
+  if (!seconds) return
+  const timer = setTimeout(() => clearClipboard?.(), seconds * 1000)
+  clearClipboard = (check = true) => {
+    clearTimeout(timer)
+    clearClipboard = undefined
+    if (check && clipboard.readText() === text) clipboard.clear()
+  }
+}
+
+async function saveDocument(event, filename, content, handle) {
   if (
     !isAppWindow(event.sender) ||
     event.senderFrame !== event.sender.mainFrame ||
@@ -35,20 +52,32 @@ async function saveMarkdown(event, filename, content) {
     typeof content !== 'string'
   )
     throw new Error('保存请求无效')
-  if (saving) return false
+  if (saving) return null
   saving = true
   try {
-    const name = suggestedName(filename.replace(/\.(md|markdown)$/i, '')) + '.md'
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-      title: '保存 Markdown 文档',
-      defaultPath: path.join(app.getPath('documents'), name),
-      filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
-      buttonLabel: '保存',
-      properties: ['createDirectory', 'showOverwriteConfirmation'],
-    })
-    if (canceled || !filePath) return false
-    if (path.extname(filePath).toLowerCase() !== '.md') throw new Error('请保存为 .md 文件')
-
+    // Renderer code can reuse only the destination approved by this window's OS picker.
+    // If another app (or another tab) has changed it, ask where to save again.
+    const existing = savedDocuments.get(handle)
+    let filePath
+    if (existing) {
+      const info = await stat(existing.path).catch(() => null)
+      if (info && info.mtimeMs === existing.modified && info.size === existing.size &&
+          info.ino === existing.ino) filePath = existing.path
+    }
+    if (!filePath) {
+      const suffix = filename.match(/\.(md|markdown)$/i)?.[0] || '.md'
+      const name = suggestedName(filename.replace(/\.(md|markdown)$/i, '')) + suffix
+      const chosen = await dialog.showSaveDialog(mainWindow, {
+        title: existing ? '文件已在其他位置更改，请确认保存位置' : '保存 Markdown 文档',
+        defaultPath: existing?.path ?? path.join(app.getPath('documents'), name),
+        filters: [{ name: 'Markdown 文档', extensions: ['md', 'markdown'] }],
+        buttonLabel: '保存',
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+      })
+      if (chosen.canceled || !chosen.filePath) return null
+      filePath = chosen.filePath
+      if (!/\.(md|markdown)$/i.test(filePath)) throw new Error('请保存为 Markdown 文件')
+    }
     // Finish the UTF-8 write before replacing an existing document.
     const temp = path.join(path.dirname(filePath), '.fxxkkit-' + randomUUID() + '.tmp')
     try {
@@ -58,7 +87,11 @@ async function saveMarkdown(event, filename, content) {
       await unlink(temp).catch(() => {})
       throw new Error('文档保存失败，请检查文件权限和可用空间')
     }
-    return true
+    const info = await stat(filePath)
+    const key = existing ? handle : randomUUID()
+    if (savedDocuments.size >= 256) savedDocuments.delete(savedDocuments.keys().next().value)
+    savedDocuments.set(key, { path: filePath, modified: info.mtimeMs, size: info.size, ino: info.ino })
+    return { name: path.basename(filePath), handle: key }
   } finally {
     saving = false
   }
@@ -118,6 +151,7 @@ function showWindow() {
   })
   mainWindow = win
   win.once('closed', () => {
+    savedDocuments.clear()
     mainWindow = undefined
   })
   win.once('ready-to-show', () => win.show())
@@ -230,7 +264,11 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.whenReady().then(() => {
     configureSession()
-    ipcMain.handle('fxxkkit:save-markdown', saveMarkdown)
+    ipcMain.handle('fxxkkit:save-markdown', async (event, name, content) =>
+      !!(await saveDocument(event, name, content)))
+    ipcMain.handle('fxxkkit:save-document', saveDocument)
+    ipcMain.handle('fxxkkit:copy-password', copyPassword)
+    app.on('will-quit', () => clearClipboard?.())
     installMenu()
     showWindow()
     app.on('activate', showWindow)

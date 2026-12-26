@@ -1,3 +1,5 @@
+import { largeJson, largeXml } from './largeTransforms'
+import { sortJson } from './sortJson'
 import type { Draft, ToolId } from './catalog'
 import { base64, csv, formatJson, formatXml, unicode } from './transforms'
 
@@ -27,9 +29,16 @@ export async function convert(id: ToolId, draft: Draft, indent: string): Promise
   const decode = mode === 1
   switch (id) {
     case 'json':
-      return formatJson(input, mode ? '' : indent)
     case 'xml':
-      return formatXml(input, mode ? '' : indent)
+      try {
+        if (id === 'json') return mode === 2 ? sortJson(input, indent) : formatJson(input, mode ? '' : indent)
+        return formatXml(input, mode ? '' : indent)
+      } catch (error) {
+        // Native parser messages vary by engine. Get consistent line/column diagnostics.
+        if (id === 'json') largeJson(input, '')
+        else if (!(error instanceof Error && /第 \d+ 行/.test(error.message))) largeXml(input, '')
+        throw error
+      }
     case 'base64':
       return base64(input, decode)
     case 'unicode':

@@ -1,6 +1,7 @@
 import type { Draft, ToolId } from './catalog'
 import { convert } from './convert'
 import type { Change } from './jsonCompare'
+import type { PasteKind } from './detectPaste'
 import TransformWorker from './transform.worker?worker&inline'
 
 export const workerThreshold = 256 * 1024
@@ -16,6 +17,7 @@ export type Job =
 
 // Each heavy task owns a short-lived worker. Terminating it interrupts even synchronous parsers.
 export function background(job: CompareJob, signal?: AbortSignal): Promise<Change[]>
+export function background(job: Extract<Job, { kind: 'detect' }>, signal?: AbortSignal): Promise<PasteKind | ''>
 export function background(job: Exclude<Job, CompareJob>, signal?: AbortSignal): Promise<string>
 export function background(job: Job, signal?: AbortSignal): Promise<string | Change[]> {
   return new Promise((resolve, reject) => {

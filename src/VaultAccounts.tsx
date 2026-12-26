@@ -20,7 +20,7 @@ type Props = {
   accounts: Account[]
   managing: boolean
   onSave: (next: Account[]) => Promise<void>
-  copy: (text: string) => void
+  copy: (text: string, password: boolean) => void
   notify: (message: string) => void
 }
 
@@ -198,7 +198,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                         label="复制用户名"
                         icon={Copy}
                         size={16}
-                        run={() => copy(entry.username)}
+                        run={() => copy(entry.username, false)}
                       />
                     </div>
                     <div className="va-cell va-secret">
@@ -213,7 +213,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                         label="复制密码"
                         icon={Copy}
                         size={16}
-                        run={() => copy(entry.password)}
+                        run={() => copy(entry.password, true)}
                       />
                     </div>
                     <div className="va-tools">

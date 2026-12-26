@@ -183,7 +183,7 @@ export const titleOf = (id: Page) => (isTool(id) ? tools[id].name : directoryNam
 
 export const numberBases = [2, 8, 10, 16]
 export const operations: Partial<Record<ToolId, string[]>> = {
-  json: ['格式化', '压缩'],
+  json: ['格式化', '压缩', '键名排序'],
   xml: ['格式化', '压缩'],
   unicode: ['转义', '反转义'],
   base64: ['编码', '解码'],

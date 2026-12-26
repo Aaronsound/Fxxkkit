@@ -33,6 +33,7 @@ import QuickWindows from './QuickWindows'
 import { useQuickWindows } from './useQuickWindows'
 import { readTextFile } from './readTextFile'
 import TabMenu from './TabMenu'
+import JsonPair from './JsonPair'
 
 const settingsKey = 'workkit.preferences'
 const favicon = document.createElement('link')
@@ -112,6 +113,7 @@ function App() {
   const tabSort = useToolSort([tabs.map((tab) => tab.key)], session.reorder)
   const [hint, setHint] = useState<{ text: string; y: number }>()
   const [drag, setDrag] = useState(false)
+  const [pair, setPair] = useState<File[]>()
   const upload = useRef<HTMLInputElement>(null)
   const timer = useRef<number>(0)
   const sidebar = useRef<HTMLElement>(null)
@@ -206,10 +208,10 @@ function App() {
     if (key === 'all' || key === 'opened') setFocused(false)
     session.select(key)
   }
-  function open(id: ToolId, initial?: Partial<Draft>) {
+  function open(id: ToolId, initial?: Partial<Draft>, temporary = false) {
     finishNavigation()
     if (minimal) switchMode(false)
-    session.create(id, initial)
+    session.create(id, initial, temporary)
   }
   function ask(options: Prompt) {
     setPrompt(options)
@@ -229,6 +231,31 @@ function App() {
       })
     } else close()
   }
+  function closeOthers(tab: ToolTab) {
+    const close = () => {
+      finishNavigation()
+      session.closeOthers(tab.key)
+    }
+    const edited = tabs.filter((item) => item !== tab && item.draft.touched && item.draft.input)
+    if (!edited.length) return close()
+    ask({
+      title: '关闭其他窗口？',
+      description: '将保留「' + tab.name + '」，其余窗口中 ' + edited.length + ' 份未保存的内容会被清除。',
+      action: '关闭其他窗口',
+      run: close,
+    })
+  }
+
+  function saved(tab: ToolTab, filename: string, modified: boolean) {
+    let name = filename
+    let n = 1
+    while (tabs.some((other) => other.key !== tab.key && other.name === name)) name = filename + ' ' + ++n
+    session.update(tab.key, {
+      name: tab.temporary ? tab.name : name,
+      draft: { filename, touched: modified },
+    })
+  }
+
   function rename(tab: ToolTab, value: string) {
     setRenaming(undefined)
     const name = value.trim()
@@ -262,11 +289,11 @@ function App() {
       if (doc) {
         session.update(doc.key, { draft })
         select(doc.key)
-      } else open('md', draft)
+      } else open('md', draft, active?.temporary)
       toast('已插入文档末尾')
       return
     }
-    open(target, { input: text, mode: 0, touched: true })
+    open(target, { input: text, mode: 0, touched: true }, active?.temporary)
     toast('已发送到 ' + tools[target].name)
   }
   async function copy(text: string) {
@@ -286,7 +313,16 @@ function App() {
       return success
     }
   }
-  async function load(file?: File) {
+  async function loadFiles(files: File[], separate = false) {
+    if (!separate && files.length === 2 && files.every((file) => /\.json$/i.test(file.name))) {
+      setPair(files)
+      return
+    }
+    // Sequential reads preserve the drop order and avoid decoding several large files at once.
+    for (const file of files) await load(file, files.length > 1)
+  }
+
+  async function load(file?: File, forceNew = false) {
     if (!file) return
     const ext = file.name.split('.').pop()!.toLowerCase()
     const types: Record<string, ToolId> = {
@@ -312,6 +348,7 @@ function App() {
             : sample(id).mode,
       }
       if (
+        !forceNew &&
         active?.id === id &&
         activeRef.current === active &&
         !active.draft.touched &&
@@ -320,7 +357,7 @@ function App() {
       ) {
         session.update(active.key, { draft })
         select(active.key)
-      } else open(id, draft)
+      } else open(id, draft, active?.temporary)
     } catch (error) {
       toast(error instanceof Error ? error.message : '文件读取失败')
     }
@@ -363,13 +400,13 @@ function App() {
         const tab = contextTab ?? active
         if (!tab || tab.id === 'vault') return
         e.preventDefault()
-        if (!e.repeat) open(tab.id)
+        if (!e.repeat) open(tab.id, undefined, tab.temporary)
         return
       }
       if (e.key === 'Escape') {
         setHint(undefined)
         if (searching) endSearch()
-        else if (focused && !document.querySelector('.menu,.cm-panels')) toggleFocus()
+        else if (focused && !document.querySelector('.menu:not([popover]),:popover-open,.cm-panels')) toggleFocus()
         return
       }
       if (!e.metaKey && !e.ctrlKey) return
@@ -487,7 +524,7 @@ function App() {
             {name}
             {tab?.draft.touched && <i className="draft-dot" aria-label="已修改" />}
           </b>
-          <small>{tab?.draft.filename || (tab && name !== item.name ? item.name : item.info)}</small>
+          <small>{tab?.temporary ? '临时窗口 · 不保存草稿' : tab?.draft.filename || (tab && name !== item.name ? item.name : item.info)}</small>
         </button>
         {tab ? (
           <IconButton
@@ -511,7 +548,7 @@ function App() {
   }
   // Activity preserves independent tool state. Always unmount the vault when leaving it.
   const visibleTools = tabs.filter((tab) => tab.id !== 'vault' || (tab.key === current && !minimal))
-  const documents = tabs.filter((tab) => tab.id === 'md')
+  const documents = tabs.filter((tab) => tab.id === 'md' && !!tab.temporary === !!active?.temporary)
   return (
     <div
       className={
@@ -544,7 +581,7 @@ function App() {
         e.preventDefault()
         e.stopPropagation()
         setDrag(false)
-        if (!dialog && !document.querySelector('dialog[open]')) load(e.dataTransfer.files[0])
+        if (!dialog && !document.querySelector('dialog[open]')) loadFiles(Array.from(e.dataTransfer.files))
       }}
     >
       <aside
@@ -690,7 +727,8 @@ function App() {
                 toast={toast}
                 send={send}
                 documents={documents}
-                newInstance={() => open(tab.id)}
+                onSaved={(name, modified) => saved(tab, name, modified)}
+                newInstance={() => open(tab.id, undefined, tab.temporary)}
                 changeIndent={(indent) => {
                   session.update(tab.key, { indent })
                   preferences({ indent })
@@ -750,10 +788,11 @@ function App() {
       <input
         ref={upload}
         type="file"
+        multiple
         hidden
         aria-label="在工作区打开文件"
         onChange={(e) => {
-          load(e.target.files?.[0])
+          loadFiles(Array.from(e.target.files ?? []))
           e.target.value = ''
         }}
       />
@@ -775,8 +814,15 @@ function App() {
           onExit={() => switchMode(false)}
           onSettings={() => setDialog('settings')}
           onOpen={open}
-          confirmReplace={(task) =>
-            ask({
+          confirmReplace={(kind, task) =>
+            ask(kind === 'result' ? {
+              title: '将结果用作输入？',
+              description: prefs.autoDetectPaste
+                ? '结果将替换当前原文，并重新识别适合的操作。'
+                : '结果将替换当前原文，继续使用当前操作。',
+              action: '替换输入',
+              run: task,
+            } : {
               title: '替换当前输入？',
               description: '打开文件后，输入框中的内容将被替换。',
               action: '打开文件',
@@ -785,13 +831,25 @@ function App() {
           }
         />
       </Activity>
+      {pair && (
+        <JsonPair files={pair} close={() => setPair(undefined)} copy={copy}
+          open={() => { setPair(undefined); loadFiles(pair, true) }} />
+      )}
       {context && contextTab && (
         <TabMenu
           x={context.x}
           y={context.y}
           tab={contextTab}
           dismiss={() => setContext(undefined)}
-          create={() => open(contextTab.id)}
+          create={() => open(contextTab.id, undefined, contextTab.temporary)}
+          temporary={!['vault', 'password', 'uuid', 'time'].includes(contextTab.id)
+            ? () => open(contextTab.id, { input: '' }, true) : undefined}
+          duplicate={!['vault', 'password', 'uuid', 'time'].includes(contextTab.id) ? () => {
+            finishNavigation()
+            session.create(contextTab.id, { ...contextTab.draft, touched: !!contextTab.draft.input },
+              contextTab.temporary, contextTab)
+          } : undefined}
+          closeOthers={tabs.length > 1 ? () => closeOthers(contextTab) : undefined}
           rename={() => {
             endSearch()
             setFocused(false)
@@ -935,7 +993,8 @@ function App() {
             切换侧边栏: 'B',
             打开文件: 'O',
             格式化或转换: 'Enter',
-            保存文档: 'S',
+            '保存文档 / 极简结果': 'S',
+            'Markdown 另存为': 'Shift S',
             设置: ',',
             快捷键: '/',
           }).map(([label, key]) => (

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Files } from 'lucide-react'
-import { DraftStore, type DraftInfo, type DraftSet } from './draftStore'
+import { DraftStore, hasQuickInput, type DraftInfo, type DraftSet } from './draftStore'
 import { Modal } from './ui'
 
 function count({ tabs, quick }: DraftSet) {
+  // Keep the exit warning for temporary inputs even though DraftStore never writes them.
   return tabs.filter((tab) => tab.draft.touched && tab.draft.input).length +
-    quick.filter((item) => item.draft?.input).length
+    quick.filter((item) => hasQuickInput(item.draft)).length
 }
 
 export function useDrafts(

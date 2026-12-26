@@ -4,6 +4,7 @@ import { detectPaste } from './detectPaste'
 import { extras } from './extraActions'
 import { largeJson, largeXml } from './largeTransforms'
 import { decodeText } from './decodeText'
+import { sortJson } from './sortJson'
 import { compareJson } from './jsonCompare'
 
 async function perform(job: Job) {
@@ -26,9 +27,10 @@ async function perform(job: Job) {
   if (extra) {
     const action = extras.find((item) => item.id === id && item.label === extra)
     if (!action) throw new Error('操作不可用')
-    return action.transform(draft.input)
+    return action.transform(draft.input, indent)
   }
   const spacing = draft.mode ? '' : indent
+  if (id === 'json' && draft.mode === 2) return sortJson(draft.input, indent)
   if (id === 'json') return largeJson(draft.input, spacing)
   if (id === 'xml') return largeXml(draft.input, spacing)
   if (id === 'unicode' && !draft.mode && draft.input.length > 8 * 1024 * 1024)

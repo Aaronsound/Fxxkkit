@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Annotation, EditorState, Compartment, Transaction } from '@codemirror/state'
 import {
   EditorView,
@@ -30,10 +30,6 @@ import { searchKeymap } from '@codemirror/search'
 import { json } from '@codemirror/lang-json'
 import { xml } from '@codemirror/lang-xml'
 import { tags } from '@lezer/highlight'
-import { parser } from '@lezer/json'
-import type { SyntaxNode } from '@lezer/common'
-import { propertyPath } from './jsonCompare'
-import { Copy, Braces } from 'lucide-react'
 
 const highlighting = HighlightStyle.define([
   { tag: [tags.propertyName, tags.tagName, tags.attributeName], color: 'var(--syntax-key)' },
@@ -76,6 +72,8 @@ type EditorProps = {
   readOnly?: boolean
   wrap: boolean
   indent: string
+  errorAt?: number
+  jump?: { offset: number }
   onChange?: (value: string) => void
   onCursor?: (line: number, col: number) => void
 }
@@ -93,6 +91,7 @@ export function Editor(props: EditorProps) {
   const latest = useRef(props)
   latest.current = props
   const wrap = useMemo(() => new Compartment(), [])
+  const marker = useMemo(() => new Compartment(), [])
   const spacing = useMemo(() => new Compartment(), [])
   const { language, readOnly = false, indent, value } = props
   // CodeMirror stores normalized lines. Keep the source string for byte-sensitive tools.
@@ -101,6 +100,7 @@ export function Editor(props: EditorProps) {
   const extensions = useMemo(
     () => [
       lineNumbers(),
+      marker.of([]),
       drawSelection(),
       history(),
       bracketMatching(),
@@ -145,7 +145,7 @@ export function Editor(props: EditorProps) {
         }
       }),
     ],
-    [language, readOnly, spacing, wrap],
+    [language, readOnly, spacing, wrap, marker],
   )
   // Activity suspends layout effects. Keep the immutable state while releasing the DOM view.
   const snapshot = useRef<{
@@ -206,6 +206,20 @@ export function Editor(props: EditorProps) {
       ],
     })
   }, [props.wrap, indent, spacing, wrap])
+  useLayoutEffect(() => {
+    const view = ref.current!
+    const pos = props.errorAt
+    if (readOnly) return
+    const line = pos !== undefined && pos <= view.state.doc.length ? view.state.doc.lineAt(pos) : null
+    const decorations = line ? Decoration.set([
+      Decoration.line({ class: 'cm-invalid-line' }).range(line.from),
+    ]) : Decoration.none
+    view.dispatch({ effects: marker.reconfigure(EditorView.decorations.of(decorations)) })
+    if (line && props.jump && pos !== undefined) {
+      view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) })
+      view.focus()
+    }
+  }, [props.errorAt, props.jump, value, marker, readOnly])
   return (
     <div
       className="editor"
@@ -215,132 +229,4 @@ export function Editor(props: EditorProps) {
   )
 }
 
-type Branch = { name: string; type: string; value: string; children?: Branch[]; path?: string; node?: SyntaxNode }
-function jsonBranch(text: string, node: SyntaxNode, name: string, path = '$'): Branch {
-  const type = node.name
-  if (type !== 'Object' && type !== 'Array') return { name, type, value: text.slice(node.from, node.to), path, node }
-  const children: Branch[] = []
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name === 'Property') {
-      const key = child.firstChild!
-      const label = text.slice(key.from + 1, key.to - 1)
-      children.push(jsonBranch(text, child.lastChild!, label, path + propertyPath(JSON.parse('"' + label + '"'))))
-    } else if (type === 'Array' && !['[', ']', ','].includes(child.name)) {
-      const index = '[' + children.length + ']'
-      children.push(jsonBranch(text, child, index, path + index))
-    }
-  }
-  const value = type === 'Object' ? '{' + children.length + '}' : '[' + children.length + ']'
-  return { name, type, value, children, path, node }
-}
-function xmlBranch(el: Element): Branch {
-  const children: Branch[] = Array.from(el.attributes, (a) => ({
-    name: '@' + a.name,
-    type: 'String',
-    value: a.value,
-  }))
-  for (const child of el.childNodes) {
-    if (child instanceof Element) children.push(xmlBranch(child))
-    else if (child.textContent?.trim())
-      children.push({ name: child.nodeName, type: 'String', value: child.textContent.trim() })
-  }
-  if (children.length === 1 && children[0].name === '#text') return { ...children[0], name: el.tagName }
-  return { name: el.tagName, type: 'Object', value: '{' + children.length + '}', children }
-}
-// Render a short index for large collections. Closed branches don't mount their descendants.
-const groupSize = 100
-function branches(children: Branch[], array: boolean) {
-  if (children.length <= groupSize) return children
-  const groups: Branch[] = []
-  for (let start = 0; start < children.length; start += groupSize) {
-    const end = Math.min(start + groupSize, children.length)
-    if (end - start === 1) {
-      groups.push(children[start])
-      break
-    }
-    groups.push({
-      name: array ? '[' + start + ' … ' + (end - 1) + ']' : '第 ' + (start + 1) + '–' + end + ' 项',
-      type: 'Range',
-      value: '',
-      children: children.slice(start, end),
-    })
-  }
-  return groups
-}
-type PickNode = (item: Branch, target: HTMLElement) => void
-function BranchRow({ item, depth, expanded, pick }: { item: Branch; depth: number; expanded: boolean; pick: PickNode }) {
-  const [open, setOpen] = useState(expanded)
-  const content = (
-    <>
-      <b>{item.name}</b>
-      <span className={'tree-' + item.type}>{item.value}</span>
-    </>
-  )
-  const label = item.path ? (
-    <button className="node-label" title="复制路径或字段值" onClick={(event) => {
-      event.preventDefault()
-      pick(item, event.currentTarget)
-    }}>{content}</button>
-  ) : content
-  if (!item.children?.length) return <div className="leaf">{label}</div>
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{label}</summary>
-      {open && (
-        <section>
-          {branches(item.children, item.type === 'Array').map((child, i) => (
-            <BranchRow
-              key={child.type + i}
-              item={child}
-              pick={pick}
-              depth={depth + 1}
-              expanded={depth < 3 && (child.type !== 'Range' || i === 0)}
-            />
-          ))}
-        </section>
-      )}
-    </details>
-  )
-}
-
-export const Tree = memo(function Tree({ source, language, copy }: { source: string; language: string; copy: (text: string) => void }) {
-  const menu = useRef<HTMLDivElement>(null)
-  const selected = useRef<Branch | null>(null)
-  function pick(item: Branch, target: HTMLElement) {
-    const popup = menu.current!
-    const rect = target.getBoundingClientRect()
-    selected.current = item
-    popup.showPopover()
-    popup.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8)) + 'px'
-    popup.style.top = (rect.bottom + popup.offsetHeight + 8 > window.innerHeight
-      ? rect.top - popup.offsetHeight - 4 : rect.bottom + 4) + 'px'
-    popup.querySelector('button')?.focus({ preventScroll: true })
-  }
-  function copyNode(path: boolean) {
-    const item = selected.current!
-    menu.current?.hidePopover()
-    copy(path ? item.path! : source.slice(item.node!.from, item.node!.to))
-  }
-  useLayoutEffect(() => {
-    menu.current?.hidePopover()
-    selected.current = null
-  }, [source])
-  const tree = useMemo(
-    () =>
-      language === 'xml'
-        ? xmlBranch(new DOMParser().parseFromString(source, 'application/xml').documentElement)
-        : jsonBranch(source, parser.parse(source).topNode.firstChild!, 'root'),
-    [source, language],
-  )
-  return (
-    <div className="tree" onScroll={() => menu.current?.hidePopover()}>
-      <BranchRow item={tree} depth={0} expanded pick={pick} />
-      {language === 'json' && (
-        <div ref={menu} className="menu node-menu" popover="auto">
-          <button onClick={() => copyNode(true)}><Braces size={15} />复制 JSONPath</button>
-          <button onClick={() => copyNode(false)}><Copy size={15} />复制字段值</button>
-        </div>
-      )}
-    </div>
-  )
-})
+export { Tree } from './Tree'
