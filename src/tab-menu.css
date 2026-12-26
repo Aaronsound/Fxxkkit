@@ -1,0 +1,43 @@
+.tab-menu {
+  position: fixed;
+  z-index: 60;
+  inset: 0 auto auto 0;
+  width: max-content;
+  min-width: min(168px, 100vw - 16px);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  box-shadow:
+    0 8px 30px #1619351c,
+    0 2px 5px #1518300c;
+}
+.tab-menu button {
+  display: flex;
+  width: 100%;
+  padding: 8px 10px;
+  gap: 10px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  justify-content: flex-start;
+}
+.tab-menu button:hover,
+.tab-menu button:focus-visible {
+  color: var(--accent);
+  background: var(--tint);
+  outline: none;
+}
+.tab-menu kbd {
+  margin-left: auto;
+  padding: 0 0 0 12px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.tab-menu button:is(:focus-visible, :hover) kbd {
+  color: inherit;
+}

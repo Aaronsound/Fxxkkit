@@ -1,0 +1,106 @@
+.vault-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0 clamp(44px, 12vh, 120px);
+  color: var(--muted);
+}
+.vault-gate {
+  display: grid;
+  justify-items: center;
+  width: min(360px, 100%);
+  color: var(--ink);
+  text-align: center;
+}
+.vault-symbol {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  color: var(--accent);
+  background: var(--tint);
+}
+.vault-gate h2 {
+  margin: 18px 0 6px;
+  font-size: 21px;
+  font-weight: 650;
+}
+.vault-gate p {
+  font-size: 14px;
+  margin: 0 0 24px;
+  color: var(--icon);
+}
+.vault-gate label {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.vault-gate label + label {
+  margin-top: 15px;
+}
+.vault-gate input[type='password'] {
+  padding: 0 13px;
+  height: 42px;
+  width: 100%;
+  outline: none;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.vault-gate input::placeholder {
+  color: var(--hint);
+}
+.vault-gate input[type='password']:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.vault-error {
+  justify-self: start;
+  color: var(--danger);
+  margin-top: 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.vault-gate .primary {
+  width: 100%;
+  height: 41px;
+  margin-top: 20px;
+  font-size: 14px;
+}
+.vault-gate small {
+  color: var(--muted);
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.vault-gate .restore-link {
+  margin-top: 24px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.vault-gate .restore-link:hover {
+  text-decoration: underline;
+}
+.vault-footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-top: 16px;
+  color: var(--muted);
+}
+@media (max-height: 700px) {
+  .vault-center {
+    padding: 12px 0 24px;
+  }
+}

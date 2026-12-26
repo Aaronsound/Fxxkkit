@@ -1,0 +1,167 @@
+.modal.json-compare {
+  width: min(960px, 94vw);
+  max-width: 94vw;
+  max-height: 92dvh;
+  overflow: auto;
+}
+.diff-inputs, .diff-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.diff-label, .diff-actions, .diff-filters, .diff-label label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diff-label {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.diff-label label {
+  position: relative;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--icon);
+}
+.diff-label input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.diff-label label:hover, .diff-label label:focus-within {
+  color: var(--accent);
+}
+.diff-inputs textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  height: clamp(115px, 23vh, 240px);
+  color: var(--ink);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font: 13px/1.65 var(--mono);
+  outline: none;
+}
+.diff-inputs textarea:focus {
+  border-color: var(--accent);
+}
+.diff-actions {
+  margin: 14px 0 0;
+  color: var(--icon);
+  font-size: 13px;
+}
+.diff-actions span {
+  flex: 1;
+}
+.diff-error, .diff-empty {
+  margin-top: 18px;
+  text-align: center;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.diff-empty {
+  color: var(--success);
+}
+.diff-filters {
+  margin: 18px 0 10px;
+  font-size: 13px;
+  color: var(--icon);
+}
+.diff-filters button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--surface);
+}
+.diff-filters button[aria-pressed=true], .diff-filters button:hover:not(:disabled) {
+  background: var(--tint);
+  color: var(--accent);
+}
+.diff-list {
+  max-height: 35vh;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.diff-row {
+  grid-template-columns: 1.2fr 1fr 1fr;
+  padding: 12px 15px;
+  align-items: start;
+  font-size: 13px;
+}
+.diff-row + .diff-row {
+  border-top: 1px solid var(--line);
+}
+.diff-head {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--icon);
+  padding-block: 8px;
+}
+.diff-row button {
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  align-items: flex-start;
+}
+.diff-row code {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.diff-row button:hover {
+  color: var(--accent);
+}
+.diff-value svg {
+  color: var(--muted);
+  opacity: 0;
+  margin-top: 2px;
+}
+.diff-value:hover svg, .diff-value:focus-visible svg {
+  opacity: 1;
+}
+.diff-path span {
+  flex: none;
+  font-size: 12px;
+  color: var(--kind);
+  padding: 1px 6px;
+  background: color-mix(in srgb, var(--kind) 10%, transparent);
+  border-radius: 5px;
+}
+.diff-path [data-kind="新增"] { --kind: var(--success); }
+.diff-path [data-kind="删除"] { --kind: var(--danger); }
+.diff-path [data-kind="修改"] { --kind: var(--syntax-num); }
+.tree .node-label {
+  font: inherit;
+  padding: 0 4px;
+  margin-left: -4px;
+  gap: 0;
+  border-radius: 4px;
+}
+.tree .node-label:hover {
+  background: var(--tint);
+}
+.tree .node-menu {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  font-family: system-ui, sans-serif;
+}
+@media (max-width: 950px) {
+  .compare-button span { display: none; }
+}
+@media (max-width: 680px) {
+  .diff-inputs { grid-template-columns: 1fr; }
+  .diff-row { gap: 6px; padding-inline: 7px; }
+  .diff-path { flex-direction: column; }
+  .diff-filters { flex-wrap: wrap; }
+}

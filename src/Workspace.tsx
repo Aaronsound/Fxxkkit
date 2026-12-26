@@ -1,0 +1,603 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowRightFromLine,
+  CheckCheck,
+  ChevronDown,
+  CircleCheck,
+  ClipboardPaste,
+  Code2,
+  Copy,
+  Download,
+  FileCode2,
+  FilePlus2,
+  FolderOpen,
+  GitCompare,
+  Maximize,
+  Minimize,
+  ListTree,
+  LoaderCircle,
+  Minimize2,
+  Play,
+  SquarePlus,
+  Trash2,
+  WandSparkles,
+  WrapText,
+} from 'lucide-react'
+import {
+  download,
+  mod,
+  numberBases,
+  operations,
+  sample,
+  tools,
+  type Draft,
+  type ToolId,
+} from './catalog'
+import { Choice, IconButton, Popover, ToolIcon } from './ui'
+import { Editor, Tree } from './Editor'
+import { usePaneSplit } from './PaneDivider'
+import { isLargeText, processText } from './background'
+import TextPages from './TextPages'
+import Markdown from './Markdown'
+import Generators from './Generators'
+import Vault from './Vault'
+import JsonCompare from './CompareDialog'
+import { numbered, type TabKey, type ToolTab } from './useTabs'
+
+type Props = {
+  tab: ToolTab
+  update: (change: Partial<Draft>) => void
+  copy: (value: string) => Promise<boolean>
+  toast: (message: string) => void
+  send: (id: ToolId, text: string, lang: string, destination?: TabKey) => void
+  documents: Pick<ToolTab, 'key' | 'name'>[]
+  newInstance: () => void
+  changeIndent: (value: string) => void
+  toggleWrap: () => void
+  openFile: () => void
+  confirmReplace: (task: () => void) => void
+  focused: boolean
+  toggleFocus: () => void
+}
+const indents = ['  ', '    ', '\t']
+
+function bytes(text: string) {
+  const size = new Blob([text]).size
+  if (size >= 1024 * 1024) return (size / (1024 * 1024)).toFixed(2) + ' MB'
+  return size >= 1024 ? (size / 1024).toFixed(1) + ' KB' : size + ' B'
+}
+
+function Panes({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
+  const { ratio, divider } = usePaneSplit()
+  return (
+    <div
+      className="panes"
+      style={{ gridTemplateColumns: ratio + 'fr 16px ' + (100 - ratio) + 'fr' }}
+    >
+      {left}
+      {divider}
+      {right}
+    </div>
+  )
+}
+
+function detect(text: string): 'json' | 'xml' | undefined {
+  const source = text.trimStart()
+  if (source.startsWith('{') || source.startsWith('[')) return 'json'
+  if (source.startsWith('<')) return 'xml'
+}
+
+export default function Workspace(props: Props) {
+  const { id, name, draft, indent, wrap } = props.tab
+  const { update, copy, toast, send, changeIndent, toggleWrap, openFile, confirmReplace } = props
+  const { input, mode, filename } = draft
+  const [tree, setTree] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const [cursor, setCursor] = useState([1, 1])
+  const [output, setOutput] = useState('')
+  const [error, setError] = useState('')
+  const [runNumber, setRunNumber] = useState(0)
+  const [complete, setComplete] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const task = useRef<AbortController | null>(null)
+  const savedInput = useRef(input)
+  savedInput.current = input
+  const large = isLargeText(input)
+  const treeLimited = output.length > 2 * 1024 * 1024
+  const manual = useRef(false)
+  const pasteRequest = useRef(0)
+  const converted = useRef<{ draft: Draft; indent: string } | null>(null)
+  const inputSize = useMemo(() => bytes(input), [input])
+  const outputSize = useMemo(() => bytes(output), [output])
+  const outputLines = useMemo(() => {
+    if (!output) return 0
+    let count = 1
+    for (let i = output.indexOf('\n'); i !== -1; i = output.indexOf('\n', i + 1)) count++
+    return count
+  }, [output])
+  const isFormat = id === 'json' || id === 'xml'
+  const isGenerator = id === 'uuid' || id === 'time' || id === 'password'
+  const hasFlip = ['base64', 'unicode', 'url', 'csv', 'number'].includes(id)
+  const outputLang = isFormat ? id : detect(output)
+  const actions = operations[id]
+  const focusButton = (
+    <IconButton
+      label={props.focused ? '退出专注模式 (Esc)' : '进入专注模式'}
+      icon={props.focused ? Minimize : Maximize}
+      run={props.toggleFocus}
+      size={16}
+      className="focus-button"
+    />
+  )
+  const heading = numbered(props.tab) ? name : tools[id].name
+  const subtitle = name !== heading ? name : filename
+  const exportName = name === tools[id].name ? '' : name.replace(/[\\/:*?"<>|]/g, '-')
+  const title = (
+    <div className="heading">
+      <h1 onDoubleClick={props.toggleFocus} title="双击切换专注模式">
+        {heading}
+      </h1>
+      {subtitle && (
+        <span title={subtitle} className="filename">
+          {subtitle}
+        </span>
+      )}
+      {id !== 'vault' && (
+        <IconButton
+          label={'新建 ' + tools[id].name}
+          icon={SquarePlus}
+          run={props.newInstance}
+          size={17}
+        />
+      )}
+      {focusButton}
+    </div>
+  )
+  const sampleData = () =>
+    confirmReplace(() =>
+      update({ ...sample(id), filename: undefined, touched: false, revealEnd: false }),
+    )
+  const clear = () => update({ input: '', filename: undefined, touched: false, revealEnd: false })
+
+  useEffect(() => {
+    if (isGenerator || id === 'md' || id === 'vault') return
+    let cancelled = false
+    const requested = manual.current
+    manual.current = false
+    // A hidden Activity resumes its effects when the user returns to the tab.
+    if (!requested && converted.current?.draft === draft && converted.current.indent === indent) return
+    const controller = new AbortController()
+    task.current = controller
+    if (large) {
+      setError('')
+      setOutput('')
+    }
+    setBusy(true)
+    const timer = window.setTimeout(
+      async () => {
+        try {
+          const result = await processText(id, draft, indent, controller.signal)
+          if (cancelled) return
+          setOutput(result)
+          setError('')
+          if (requested) {
+            setComplete(true)
+            toast('已' + (isFormat ? actions![mode] : '完成处理'))
+          }
+        } catch (error) {
+          if (cancelled) return
+          setOutput('')
+          setError(
+            controller.signal.aborted
+              ? '已取消处理，原文已保留'
+              : error instanceof Error
+                ? error.message
+                : '无法处理当前内容',
+          )
+        } finally {
+          if (!cancelled) {
+            converted.current = { draft, indent }
+            setBusy(false)
+          }
+        }
+      },
+      requested || !input ? 0 : large && draft.touched ? 400 : 120,
+    )
+    return () => {
+      cancelled = true
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [id, draft, indent, runNumber])
+  useEffect(() => {
+    return () => {
+      pasteRequest.current++
+    }
+  }, [draft])
+  useEffect(() => {
+    if (!complete) return
+    const timer = window.setTimeout(() => setComplete(false), 1200)
+    return () => window.clearTimeout(timer)
+  }, [complete])
+  function run(nextMode: number) {
+    if (!input) {
+      toast('请先输入内容')
+      return
+    }
+    setTree(false)
+    manual.current = true
+    update({ mode: nextMode })
+    setRunNumber((n) => n + 1)
+  }
+  async function saveMarkdown() {
+    const name = filename || (exportName.replace(/\.md$/i, '') || '未命名') + '.md'
+    try {
+      if (window.fxxkkit) {
+        if (!(await window.fxxkkit.saveMarkdown(name, input))) return
+      } else download(input, name)
+      if (savedInput.current === input) update({ touched: false })
+    } catch {
+      toast('保存失败，请检查文件权限和可用空间')
+    }
+  }
+  useEffect(() => {
+    if (id === 'vault') return
+    function key(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.defaultPrevented ||
+        (!e.metaKey && !e.ctrlKey) ||
+        document.querySelector('dialog[open]') ||
+        isGenerator
+      )
+        return
+      if (e.key === 'Enter' && id !== 'md') {
+        e.preventDefault()
+        run(isFormat ? 0 : mode)
+      }
+      if (e.key.toLowerCase() === 's' && id === 'md') {
+        e.preventDefault()
+        saveMarkdown()
+      }
+      if (e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        openFile()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  if (id === 'vault') return <Vault title={title} notify={toast} />
+  if (isGenerator) {
+    return (
+      <>
+        <div className="tool-head">{title}</div>
+        <Generators id={id} copy={copy} />
+      </>
+    )
+  }
+  if (id === 'md')
+    return (
+      <TextPages
+        value={input}
+        name="文档"
+        onChange={(input) => update({ input, touched: true, revealEnd: false })}
+      >
+        {(part, replace) => (
+          <Markdown
+            filename={subtitle || (numbered(props.tab) ? name : undefined)}
+            focusButton={focusButton}
+            toggleFocus={props.toggleFocus}
+            revealEnd={!!draft.revealEnd}
+            value={part}
+            onChange={replace}
+            fileActions={
+              <div className="md-files">
+                <Popover
+                  label="文件"
+                  className="file-options"
+                  trigger={
+                    <>
+                      文件
+                      <ChevronDown size={14} />
+                    </>
+                  }
+                >
+                  <button onClick={openFile}>
+                    <FolderOpen size={16} />
+                    打开文件
+                    <kbd aria-hidden="true">{mod} O</kbd>
+                  </button>
+                  <button onClick={props.newInstance}>
+                    <FilePlus2 size={16} />
+                    新建文档
+                  </button>
+                  <button onClick={() => copy(input)} disabled={!input}>
+                    <Copy size={16} />
+                    复制 Markdown
+                  </button>
+                  <button onClick={sampleData}>
+                    <FileCode2 size={16} />
+                    载入示例
+                  </button>
+                </Popover>
+                <button className="primary" title={'保存 .md (' + mod + ' S)'} onClick={saveMarkdown}>
+                  <Download size={16} />
+                  保存
+                </button>
+              </div>
+            }
+          />
+        )}
+      </TextPages>
+    )
+
+  async function paste() {
+    const request = ++pasteRequest.current
+    try {
+      const value = await navigator.clipboard.readText()
+      if (request !== pasteRequest.current) return
+      if (!value) return toast('剪贴板中没有文本')
+      if (value !== input) confirmReplace(() => update({ input: value, touched: true }))
+    } catch {
+      if (request === pasteRequest.current) toast('请点击输入区域，使用 ' + mod + ' V 粘贴')
+    }
+  }
+  const changeMode = (mode: number) => update({ mode })
+  const executable = id === 'hash' ? '计算' : id === 'text' ? '处理' : isFormat ? '格式化' : '转换'
+  const actionIcon = complete ? (
+    <CheckCheck size={17} />
+  ) : isFormat ? (
+    <WandSparkles size={17} />
+  ) : (
+    <Play size={15} />
+  )
+  const choices = numberBases.map((n) => n + ' 进制')
+  function swap() {
+    if (id === 'number') {
+      update({ input: output, from: draft.to, to: draft.from, touched: true })
+    } else update({ input: output, mode: 1 - mode, touched: true })
+  }
+  const unavailable = !output || busy
+  const suggested = detect(output)
+  const destinations: ToolId[] = ['json', 'xml', 'md', 'base64', 'url', 'text', 'hash']
+  const sortedTargets = destinations
+    .filter((item) => item !== id)
+    .sort((a, b) => Number(b === suggested) - Number(a === suggested))
+  const save = () => {
+    const ext = outputLang || (id === 'csv' ? 'csv' : 'txt')
+    download(output, (filename?.replace(/\.[^.]+$/, '') || exportName || id) + '-result.' + ext)
+  }
+
+  return (
+    <>
+      <div className="tool-head">
+        {title}
+        <div className="actions">
+          {isFormat && (
+            <>
+              {id === 'json' && (
+                <button className="button compare-button" aria-label="JSON 对比" title="JSON 对比" onClick={() => setComparing(true)}>
+                  <GitCompare size={16} /><span>对比</span>
+                </button>
+              )}
+              <span className="indent-label">缩进</span>
+              <Choice
+                name="缩进方式"
+                choices={['2 空格', '4 空格', 'Tab']}
+                value={indents.indexOf(indent)}
+                onSelect={(index) => {
+                  changeIndent(indents[index])
+                  changeMode(0)
+                }}
+              />
+              <div className="divider" />
+              <button className="button" onClick={() => run(1)} disabled={!input}>
+                <Minimize2 size={16} />
+                压缩
+              </button>
+            </>
+          )}
+          {id === 'number' && (
+            <>
+              <Choice
+                name="源进制"
+                choices={choices}
+                value={numberBases.indexOf(draft.from)}
+                onSelect={(i) => update({ from: numberBases[i] })}
+              />
+              <ArrowRight size={16} />
+              <Choice
+                name="目标进制"
+                choices={choices}
+                value={numberBases.indexOf(draft.to)}
+                onSelect={(i) => update({ to: numberBases[i] })}
+              />
+            </>
+          )}
+          {!isFormat &&
+            actions &&
+            (actions.length === 2 ? (
+              <div className="segment">
+                {actions.map((name, i) => (
+                  <button key={name} aria-pressed={mode === i} onClick={() => changeMode(i)}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Choice name="处理方式" choices={actions} value={mode} onSelect={changeMode} />
+            ))}
+          <button
+            className="primary"
+            disabled={!input}
+            onClick={() => run(isFormat ? 0 : mode)}
+            title={mod + ' Enter'}
+          >
+            {actionIcon}
+            {executable}
+            <kbd>{mod} ↵</kbd>
+          </button>
+        </div>
+      </div>
+      <Panes
+        left={
+          <div className="pane input-pane">
+            <div className="bar">
+              <strong>输入</strong>
+              <button className="sample" onClick={sampleData}>
+                示例
+              </button>
+              <div className="spacer" />
+              <IconButton label={'打开文件 (' + mod + ' O)'} icon={FolderOpen} run={openFile} />
+              <IconButton label="粘贴" icon={ClipboardPaste} run={paste} />
+              <IconButton
+                label="清空输入"
+                icon={Trash2}
+                run={() => confirmReplace(clear)}
+                disabled={!input}
+              />
+            </div>
+            <TextPages value={input} name="输入" onChange={(input) => update({ input, touched: true })}>
+              {(part, replace) => (
+                <Editor
+                  value={part}
+                  language={isFormat ? id : id === 'csv' && mode === 1 ? 'json' : undefined}
+                  indent={indent}
+                  wrap={wrap}
+                  onChange={replace}
+                  onCursor={(line, col) => setCursor([line, col])}
+                />
+              )}
+            </TextPages>
+            <div className="pane-footer">
+              <span>
+                {large && '段内'}行 {cursor[0]}，列 {cursor[1]}
+              </span>
+              <div className="spacer" />
+              <span>{inputSize}</span>
+              <div className="divider" />
+              <button
+                className="foot-toggle"
+                aria-pressed={wrap}
+                onClick={toggleWrap}
+                title="切换自动换行"
+              >
+                <WrapText size={15} />
+                自动换行
+              </button>
+            </div>
+          </div>
+        }
+        right={
+          <div className="pane output-pane">
+            <div className="bar">
+              <strong>输出</strong>
+              {isFormat && (
+                <div className="segment">
+                  <button aria-pressed={!tree || treeLimited} onClick={() => setTree(false)}>
+                    <Code2 size={15} />
+                    代码
+                  </button>
+                  <button
+                    aria-pressed={tree && !treeLimited}
+                    disabled={treeLimited}
+                    title={treeLimited ? '大文件仅支持分段代码视图' : undefined}
+                    onClick={() => setTree(true)}
+                  >
+                    <ListTree size={15} />
+                    树形
+                  </button>
+                </div>
+              )}
+              <div className="spacer" />
+              {hasFlip && (
+                <IconButton
+                  label="交换输入与输出"
+                  icon={ArrowLeftRight}
+                  run={swap}
+                  disabled={unavailable}
+                />
+              )}
+              <IconButton label="复制结果" icon={Copy} run={() => copy(output)} disabled={unavailable} />
+              <IconButton label="保存结果" icon={Download} run={save} disabled={unavailable} />
+              <div className="divider" />
+              <Popover
+                label="发送到"
+                disabled={unavailable}
+                className="transfer"
+                trigger={
+                  <>
+                    <ArrowRightFromLine size={15} />
+                    <span>发送到</span>
+                    <ChevronDown size={13} />
+                  </>
+                }
+              >
+                {sortedTargets.map((target) =>
+                  target === 'md' && props.documents.length ? (
+                    props.documents.map((doc) => (
+                      <button
+                        key={doc.key}
+                        onClick={() => send('md', output, outputLang || '', doc.key)}
+                      >
+                        <ToolIcon id="md" size={16} />
+                        <span title={doc.name}>
+                          插入 {doc.name === tools.md.name ? 'Markdown' : doc.name}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <button key={target} onClick={() => send(target, output, outputLang || '')}>
+                      <ToolIcon id={target} size={16} />
+                      {target === 'md' ? '插入 Markdown' : tools[target].name}
+                    </button>
+                  ),
+                )}
+              </Popover>
+            </div>
+            {error ? (
+              <div className="error">
+                <AlertCircle size={18} />
+                {error}
+              </div>
+            ) : tree && !treeLimited && output ? (
+              <Tree source={output} language={id} copy={copy} />
+            ) : (
+              <TextPages value={output} name="输出">
+                {(part) => (
+                  <Editor readOnly value={part} language={outputLang} indent={indent} wrap={wrap} />
+                )}
+              </TextPages>
+            )}
+            <div className="pane-footer">
+              {busy && large ? (
+                <span className="worker-status" role="status">
+                  <LoaderCircle size={14} /> 后台处理中
+                  <button onClick={() => task.current?.abort()}>取消</button>
+                </span>
+              ) : error ? (
+                <span className="failed">请检查输入</span>
+              ) : (
+                output && (
+                  <span className="valid">
+                    <CircleCheck size={14} />
+                    {isFormat ? '有效的 ' + id.toUpperCase() : '处理成功'}
+                  </span>
+                )
+              )}
+              <div className="spacer" />
+              <span>{outputLines} 行</span>
+              <div className="divider" />
+              <span>{outputSize}</span>
+            </div>
+          </div>
+        }
+      />
+      {comparing && <JsonCompare input={input} close={() => setComparing(false)} copy={copy} />}
+    </>
+  )
+}

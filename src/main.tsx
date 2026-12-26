@@ -1,0 +1,970 @@
+import { Activity, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { createRoot } from 'react-dom/client'
+import brand from './brand.png?inline'
+import {
+  Check,
+  GripVertical,
+  Layers,
+  LayoutGrid,
+  RectangleEllipsis,
+  Plus,
+  FolderOpen,
+  Keyboard,
+  Moon,
+  PanelLeft,
+  PanelLeftOpen,
+  Search,
+  X,
+  Settings2,
+  Sparkles,
+  Sun,
+} from 'lucide-react'
+import '@fontsource/jetbrains-mono/latin-400.css'
+import './style.css'
+import './overlays.css'
+import { groups, mac, match, mod, sample, titleOf, tools, type Draft, type ToolId } from './catalog'
+import { Choice, IconButton, Modal, ToolIcon } from './ui'
+import { readOrder, useToolSort } from './useToolSort'
+import { numbered, useTabs, type TabKey, type ToolTab } from './useTabs'
+import { useDrafts } from './useDrafts'
+import Workspace from './Workspace'
+import Charm, { CharmPicker, readCharm, type CharmId } from './Charm'
+import QuickWindows from './QuickWindows'
+import { useQuickWindows } from './useQuickWindows'
+import { readTextFile } from './readTextFile'
+import TabMenu from './TabMenu'
+
+const settingsKey = 'workkit.preferences'
+const favicon = document.createElement('link')
+favicon.rel = 'icon'
+favicon.href = brand
+document.head.append(favicon)
+const moveKeys = mac ? '⌥ ↑ / ↓' : 'Alt + ↑ / ↓'
+const defaults = {
+  dark: false,
+  startMinimal: true,
+  autoDetectPaste: true,
+  autoSaveDrafts: true,
+  charm: 'hat' as CharmId,
+  toolOrder: groups.map((group) => group.ids),
+  collapsed: false,
+  wrap: true,
+  indent: '  ',
+  fontSize: 14,
+}
+function readPreferences(): typeof defaults {
+  try {
+    const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}')
+    delete saved.favorites
+    delete saved.minimal
+    if (typeof saved.startMinimal !== 'boolean') delete saved.startMinimal
+    saved.charm = readCharm(saved.charm, saved.festive)
+    delete saved.festive
+    return { ...defaults, ...saved, toolOrder: readOrder(saved.toolOrder) }
+  } catch {
+    return defaults
+  }
+}
+type WindowName = 'settings' | 'shortcuts' | 'confirm' | 'charm'
+type Prompt = { title: string; description: string; action: string; run: () => void }
+
+function Logo({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="brand">
+      <img src={brand} width="33" height="33" alt="" />
+      {children}
+      fxxkkit
+    </div>
+  )
+}
+
+function App() {
+  const [prefs, setPrefs] = useState(readPreferences)
+  const { toolOrder, dark, collapsed, charm } = prefs
+  const [minimal, setMinimal] = useState(prefs.startMinimal)
+  const quick = useQuickWindows()
+  const changeCharm = (charm: CharmId) => {
+    preferences({ charm })
+    if (charm === 'none') toast('已关闭挂饰，可从设置旁的星光图标重新开启')
+    else if (prefs.charm === 'none') setNotice('')
+  }
+  const charmShortcut = charm === 'none' && (
+    <IconButton label="开启挂饰" icon={Sparkles} size={17} run={() => setDialog('charm')} />
+  )
+  const session = useTabs(prefs)
+  const { tabs, current, active } = session
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const page = active?.id ?? (current === 'opened' ? 'opened' : 'all')
+  const [renaming, setRenaming] = useState<TabKey>()
+  const [context, setContext] = useState<{ key: TabKey; x: number; y: number }>()
+  const contextTab = context && tabs.find((tab) => tab.key === context.key)
+  const [dialog, setDialog] = useState<WindowName>()
+  const [prompt, setPrompt] = useState<Prompt>()
+  const [notice, setNotice] = useState('')
+  const [focused, setFocused] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [query, setQuery] = useState('')
+  const [selection, setSelection] = useState(0)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const matches = toolOrder.flat().filter((id) => !query.trim() || match(id, query))
+  const directorySort = useToolSort(toolOrder, (toolOrder) => preferences({ toolOrder }))
+  const tabSort = useToolSort([tabs.map((tab) => tab.key)], session.reorder)
+  const [hint, setHint] = useState<{ text: string; y: number }>()
+  const [drag, setDrag] = useState(false)
+  const upload = useRef<HTMLInputElement>(null)
+  const timer = useRef<number>(0)
+  const sidebar = useRef<HTMLElement>(null)
+  const snapshot = useMemo(() => ({
+    tabs, current, minimal, quick: quick.items, quickCurrent: quick.current,
+  }), [tabs, current, minimal, quick.items, quick.current])
+  const drafts = useDrafts(
+    prefs.autoSaveDrafts,
+    snapshot,
+    (saved) => {
+      session.restore(saved.tabs, saved.current)
+      quick.restore(saved.quick, saved.quickCurrent)
+      switchMode(saved.quick.length > 0 && (saved.minimal || !saved.tabs.length))
+      toast('已恢复草稿')
+    },
+    toast,
+  )
+  const dirtyCount = drafts.dirtyCount
+  const tool = active?.id
+  function search() {
+    setHint(undefined)
+    setSearching(true)
+    searchInput.current?.select()
+  }
+  function endSearch() {
+    setQuery('')
+    setSelection(0)
+    setSearching(false)
+  }
+  useEffect(() => {
+    if (searching)
+      sidebar.current?.querySelector('.nav-item.selected')?.scrollIntoView({ block: 'nearest' })
+  }, [searching, selection, query])
+  function toast(text: string) {
+    window.clearTimeout(timer.current)
+    setNotice(text)
+    timer.current = window.setTimeout(() => setNotice(''), 2000)
+  }
+  function preferences(next: Partial<typeof prefs>) {
+    const merged = { ...prefs, ...next }
+    setPrefs(merged)
+    try {
+      localStorage.setItem(settingsKey, JSON.stringify(merged))
+    } catch {
+      toast('设置仅在本次使用期间生效')
+    }
+  }
+  useEffect(() => {
+    function syncDraftPreference(event: StorageEvent) {
+      if (event.key !== settingsKey) return
+      const { autoSaveDrafts, startMinimal } = readPreferences()
+      setPrefs((old) => ({ ...old, autoSaveDrafts, startMinimal }))
+    }
+    window.addEventListener('storage', syncDraftPreference)
+    return () => window.removeEventListener('storage', syncDraftPreference)
+  }, [])
+  function toggleSidebar() {
+    endSearch()
+    setHint(undefined)
+    preferences({ collapsed: !collapsed })
+  }
+  function toggleFocus() {
+    setHint(undefined)
+    setFocused(!focused)
+    if (!focused) toast('已进入专注模式，按 Esc 退出')
+    else setNotice('')
+  }
+  function finishNavigation() {
+    setContext(undefined)
+    setHint(undefined)
+    setDialog(undefined)
+    setRenaming(undefined)
+    endSearch()
+  }
+  function switchMode(minimal: boolean) {
+    finishNavigation()
+    setDrag(false)
+    setFocused(false)
+    setMinimal(minimal)
+  }
+  function showMenu(event: MouseEvent, tab: ToolTab) {
+    const target = event.target as Element
+    if (dialog || renaming || target.closest('input,textarea,[contenteditable=true],a,dialog,.menu'))
+      return
+    if (target.closest('.editor,.md-render,.tree') && !window.getSelection()?.isCollapsed) return
+    event.preventDefault()
+    setHint(undefined)
+    setContext({ key: tab.key, x: event.clientX, y: event.clientY })
+  }
+  function select(key: TabKey | 'all' | 'opened') {
+    finishNavigation()
+    if (key === 'all' || key === 'opened') setFocused(false)
+    session.select(key)
+  }
+  function open(id: ToolId, initial?: Partial<Draft>) {
+    finishNavigation()
+    if (minimal) switchMode(false)
+    session.create(id, initial)
+  }
+  function ask(options: Prompt) {
+    setPrompt(options)
+    setDialog('confirm')
+  }
+  function closeTab(tab: ToolTab) {
+    const close = () => {
+      session.close(tab.key)
+      if (tabs.length === 1) setFocused(false)
+    }
+    if (tab.draft.touched) {
+      ask({
+        title: '关闭「' + tab.name + '」？',
+        description: '当前输入会被清除，请确认已保存需要的内容。',
+        action: '关闭工具',
+        run: close,
+      })
+    } else close()
+  }
+  function rename(tab: ToolTab, value: string) {
+    setRenaming(undefined)
+    const name = value.trim()
+    if (!name || name === tab.name) return
+    if (tabs.some((item) => item.name === name)) return toast('名称已被使用，请换一个名称')
+    session.update(tab.key, { name })
+  }
+  function confirmReplace(tab: ToolTab, task: () => void) {
+    if (tab.draft.touched && tab.draft.input)
+      ask({
+        title: '替换当前内容？',
+        description: '「' + tab.name + '」里有编辑过的内容，继续将覆盖这份输入。',
+        action: '继续',
+        run: task,
+      })
+    else task()
+  }
+  function send(target: ToolId, text: string, lang: string, destination?: TabKey) {
+    if (target === 'md') {
+      const doc = tabs.find((tab) => tab.key === destination && tab.id === 'md')
+      const existing = doc?.draft.input.trimEnd() || ''
+      let width = 3
+      for (const match of text.matchAll(/\x60+/g)) width = Math.max(width, match[0].length + 1)
+      const fence = '\x60'.repeat(width)
+      const block = fence + lang + '\n' + text + '\n' + fence + '\n'
+      const draft = {
+        input: (existing ? existing + '\n\n' : '') + block,
+        touched: true,
+        revealEnd: true,
+      }
+      if (doc) {
+        session.update(doc.key, { draft })
+        select(doc.key)
+      } else open('md', draft)
+      toast('已插入文档末尾')
+      return
+    }
+    open(target, { input: text, mode: 0, touched: true })
+    toast('已发送到 ' + tools[target].name)
+  }
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast('已复制到剪贴板')
+      return true
+    } catch {
+      const el = document.createElement('textarea')
+      el.value = text
+      const container = document.querySelector('dialog[open]') || document.body
+      container.appendChild(el)
+      el.select()
+      const success = document.execCommand('copy')
+      el.remove()
+      toast(success ? '已复制到剪贴板' : '请选中文本后使用 ' + mod + ' C')
+      return success
+    }
+  }
+  async function load(file?: File) {
+    if (!file) return
+    const ext = file.name.split('.').pop()!.toLowerCase()
+    const types: Record<string, ToolId> = {
+      xml: 'xml',
+      md: 'md',
+      markdown: 'md',
+      json: 'json',
+      csv: 'csv',
+    }
+    const fallback = tool && !['password', 'time', 'uuid', 'vault'].includes(tool) ? tool : 'text'
+    const id = Object.hasOwn(types, ext) ? types[ext] : fallback
+    try {
+      const text = await readTextFile(file)
+      const draft = {
+        input: text,
+        filename: file.name,
+        touched: false,
+        revealEnd: false,
+        mode: ['xml', 'json', 'csv'].includes(id)
+          ? 0
+          : active?.id === id
+            ? active.draft.mode
+            : sample(id).mode,
+      }
+      if (
+        active?.id === id &&
+        activeRef.current === active &&
+        !active.draft.touched &&
+        !active.draft.filename &&
+        (!active.draft.input || active.draft.input === sample(id).input)
+      ) {
+        session.update(active.key, { draft })
+        select(active.key)
+      } else open(id, draft)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '文件读取失败')
+    }
+  }
+
+  useEffect(() => {
+    document.title = (minimal ? '极简模式' : active?.name || titleOf(page)) + ' · fxxkkit'
+    if (!minimal && !searching)
+      sidebar.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
+  }, [page, current, active?.name, searching, collapsed, focused, minimal])
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.defaultPrevented ||
+        dialog ||
+        renaming ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      const modKey = e.metaKey || e.ctrlKey
+      if (modKey && e.shiftKey && e.code === 'Space') {
+        e.preventDefault()
+        if (!e.repeat) switchMode(!minimal)
+        return
+      }
+      if (minimal) {
+        if (e.key === 'Escape' && focused) {
+          toggleFocus()
+        } else if (modKey && e.altKey && e.code === 'KeyN') {
+          e.preventDefault()
+          if (!e.repeat) quick.create()
+        } else if (modKey && e.key === ',') {
+          e.preventDefault()
+          setDialog('settings')
+        }
+        return
+      }
+      if (modKey && e.altKey && e.code === 'KeyN') {
+        const tab = contextTab ?? active
+        if (!tab || tab.id === 'vault') return
+        e.preventDefault()
+        if (!e.repeat) open(tab.id)
+        return
+      }
+      if (e.key === 'Escape') {
+        setHint(undefined)
+        if (searching) endSearch()
+        else if (focused && !document.querySelector('.menu,.cm-panels')) toggleFocus()
+        return
+      }
+      if (!e.metaKey && !e.ctrlKey) return
+      const name = e.key.toLowerCase()
+      if (!['k', 'b', ',', '/'].includes(name)) return
+      e.preventDefault()
+      if (name === 'b') {
+        if (focused) toggleFocus()
+        else toggleSidebar()
+      } else if (name === 'k') search()
+      else {
+        endSearch()
+        setDialog(name === '/' ? 'shortcuts' : 'settings')
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  useEffect(() => {
+    function closing(e: BeforeUnloadEvent) {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    if (dirtyCount) window.addEventListener('beforeunload', closing)
+    return () => window.removeEventListener('beforeunload', closing)
+  }, [dirtyCount])
+  function showHint(target: EventTarget) {
+    if (!(target instanceof Element)) return
+    const control = target.closest('button')
+    if (!control || !sidebar.current) return
+    const text = control.getAttribute('aria-label')
+    if (text && sidebar.current.offsetWidth < 125) {
+      const bounds = control.getBoundingClientRect()
+      setHint({ text, y: bounds.top + bounds.height / 2 })
+    }
+  }
+  function openedRow(tab: ToolTab) {
+    const { key, name, id, draft } = tab
+    const editing = renaming === key
+    const showNumber = numbered(tab)
+    return (
+      <div
+        key={key}
+        className="opened-row"
+        onContextMenu={(event) => showMenu(event, tab)}
+        {...(editing ? {} : tabSort.item(key, 0))}
+      >
+        {editing ? (
+          <div className="nav-item rename-row">
+            <ToolIcon id={id} />
+            <input
+              autoFocus
+              aria-label="重命名"
+              maxLength={64}
+              defaultValue={name}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => rename(tab, e.currentTarget.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Enter') e.currentTarget.blur()
+                if (e.key === 'Escape') setRenaming(undefined)
+              }}
+            />
+          </div>
+        ) : (
+          <>
+            <button
+              className={'nav-item tool-row' + (key === current ? ' active' : '')}
+              aria-label={name}
+              aria-current={key === current ? 'page' : undefined}
+              title={name + ' · 双击重命名'}
+              onClick={() => select(key)}
+              onDoubleClick={() => setRenaming(key)}
+              onKeyDown={(e) => {
+                if (e.key === 'F2') {
+                  e.preventDefault()
+                  setRenaming(key)
+                }
+              }}
+            >
+              <ToolIcon id={id} />
+              <span>{showNumber ? tools[id].name : name}</span>
+              {showNumber && <span className="tab-number"> {tab.number}</span>}
+              {draft.touched && <i className="draft-dot" aria-label="已修改" />}
+            </button>
+            <IconButton
+              className="close-tool"
+              label={'关闭 ' + name}
+              icon={X}
+              run={() => closeTab(tab)}
+              size={14}
+            />
+          </>
+        )}
+      </div>
+    )
+  }
+  function toolCard(id: ToolId, column: number, tab?: ToolTab) {
+    const item = tools[id]
+    const sortProps = tab ? tabSort.item(tab.key, 0) : directorySort.item(id, column)
+    const name = tab?.name || item.name
+    return (
+      <div
+        className="card"
+        key={tab?.key ?? id}
+        {...sortProps}
+        onContextMenu={tab ? (event) => showMenu(event, tab) : undefined}
+      >
+        <button className="open-card" onClick={() => (tab ? select(tab.key) : open(id))}>
+          <span style={{ background: item.color + '14' }}>
+            <ToolIcon id={id} size={22} />
+          </span>
+          <b title={name}>
+            {name}
+            {tab?.draft.touched && <i className="draft-dot" aria-label="已修改" />}
+          </b>
+          <small>{tab?.draft.filename || (tab && name !== item.name ? item.name : item.info)}</small>
+        </button>
+        {tab ? (
+          <IconButton
+            className="close-tool"
+            label={'关闭 ' + name}
+            icon={X}
+            run={() => closeTab(tab)}
+            size={16}
+          />
+        ) : (
+          <span className="drag-handle" title={'拖动排序，或按 ' + moveKeys + ' 上下移动'}>
+            <GripVertical size={17} />
+          </span>
+        )}
+      </div>
+    )
+  }
+  const closeDialog = () => {
+    setDialog(undefined)
+    setPrompt(undefined)
+  }
+  // Activity preserves independent tool state. Always unmount the vault when leaving it.
+  const visibleTools = tabs.filter((tab) => tab.id !== 'vault' || (tab.key === current && !minimal))
+  const documents = tabs.filter((tab) => tab.id === 'md')
+  return (
+    <div
+      className={
+        'app' +
+        (dark ? ' dark' : '') +
+        (minimal ? ' minimal' : '') +
+        (searching
+          ? ' searching'
+          : renaming
+            ? ' renaming'
+            : focused
+              ? ' focused'
+              : collapsed
+                ? ' collapsed'
+                : '')
+      }
+      style={{ '--code-size': prefs.fontSize + 'px' } as React.CSSProperties}
+      onDragOver={(e) => {
+        if (!minimal && e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          setDrag(true)
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false)
+      }}
+      onDropCapture={(e) => {
+        // CodeMirror would otherwise insert the file into the current draft as well.
+        if (minimal || !e.dataTransfer.files.length) return
+        e.preventDefault()
+        e.stopPropagation()
+        setDrag(false)
+        if (!dialog && !document.querySelector('dialog[open]')) load(e.dataTransfer.files[0])
+      }}
+    >
+      <aside
+        ref={sidebar}
+        onPointerOver={(e) => showHint(e.target)}
+        onFocus={(e) => showHint(e.target)}
+        onBlur={() => setHint(undefined)}
+        onPointerOut={() => setHint(undefined)}
+        onScrollCapture={() => setHint(undefined)}
+        onClick={() => setHint(undefined)}
+      >
+        <div className="brandline">
+          <Logo>{!minimal && <Charm value={charm} onChange={changeCharm} />}</Logo>
+          <IconButton
+            label={(collapsed ? '展开' : '收起') + '侧边栏 (' + mod + ' B)'}
+            icon={collapsed ? PanelLeftOpen : PanelLeft}
+            run={toggleSidebar}
+            size={17}
+          />
+        </div>
+        {searching ? (
+          <div className="search editing">
+            <Search size={16} />
+            <input
+              ref={searchInput}
+              autoFocus
+              aria-label="搜索工具"
+              placeholder="搜索工具"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setSelection(0)
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || !matches.length) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  open(matches[selection])
+                }
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  const direction = e.key === 'ArrowDown' ? 1 : -1
+                  setSelection((selection + direction + matches.length) % matches.length)
+                }
+              }}
+            />
+            <IconButton label="退出搜索" icon={X} size={14} run={endSearch} />
+          </div>
+        ) : (
+          <button className="search" aria-label="搜索工具" onClick={search}>
+            <Search size={16} />
+            <span>搜索工具</span>
+            <kbd>{mod} K</kbd>
+          </button>
+        )}
+        <nav aria-label="工具导航">
+          {searching ? (
+            <div className="matches">
+              {matches.map((id, index) => (
+                <button
+                  key={id}
+                  className={'nav-item tool-row' + (index === selection ? ' selected' : '')}
+                  aria-label={titleOf(id)}
+                  onClick={() => open(id)}
+                >
+                  <ToolIcon id={id} />
+                  <span>{titleOf(id)}</span>
+                </button>
+              ))}
+              {!matches.length && <p role="status">没有找到相关工具</p>}
+            </div>
+          ) : (
+            <>
+              <div className="main-links">
+                <button
+                  className={'nav-item' + (page === 'all' ? ' active' : '')}
+                  aria-label="全部工具"
+                  aria-current={page === 'all' ? 'page' : undefined}
+                  onClick={() => select('all')}
+                >
+                  <LayoutGrid size={18} />
+                  <span>全部工具</span>
+                </button>
+              </div>
+              <div className="opened-heading">
+                <button
+                  className="opened-title"
+                  aria-label="已打开"
+                  aria-current={page === 'opened' ? 'page' : undefined}
+                  onClick={() => select('opened')}
+                >
+                  <Layers size={18} />
+                  <span>已打开</span>
+                </button>
+                <IconButton label="打开工具" icon={Plus} run={search} size={16} />
+              </div>
+              <div className="opened-list" {...tabSort.list(0)}>
+                {tabs.map(openedRow)}
+              </div>
+            </>
+          )}
+        </nav>
+        <div className="side-bottom" onClick={endSearch}>
+          <button aria-label="设置" title="设置" onClick={() => setDialog('settings')}>
+            <Settings2 size={17} />
+            <span>设置</span>
+          </button>
+          <div className="spacer" />
+          {charmShortcut}
+          {tool && (
+            <IconButton
+              label="极简模式"
+              icon={RectangleEllipsis}
+              run={() => switchMode(true)}
+              size={18}
+            />
+          )}
+          <IconButton label="键盘快捷键" icon={Keyboard} run={() => setDialog('shortcuts')} size={18} />
+          <IconButton
+            label={dark ? '切换到浅色' : '切换到深色'}
+            icon={dark ? Sun : Moon}
+            run={() => preferences({ dark: !dark })}
+            size={17}
+          />
+        </div>
+      </aside>
+      {hint && !dialog && (
+        <div role="tooltip" className="rail-hint" style={{ top: hint.y }}>
+          {hint.text}
+        </div>
+      )}
+      <main className="workspace-shell" onClick={searching ? endSearch : undefined}>
+        <section
+          className={tool === 'md' ? 'workspace writing' : 'workspace'}
+          onContextMenu={active && tool !== 'vault' ? (event) => showMenu(event, active) : undefined}
+        >
+          {visibleTools.map((tab) => (
+            <Activity key={tab.key} mode={!minimal && tab.key === current ? 'visible' : 'hidden'}>
+              <Workspace
+                tab={tab}
+                update={(draft) => session.update(tab.key, { draft })}
+                copy={copy}
+                toast={toast}
+                send={send}
+                documents={documents}
+                newInstance={() => open(tab.id)}
+                changeIndent={(indent) => {
+                  session.update(tab.key, { indent })
+                  preferences({ indent })
+                }}
+                toggleWrap={() => {
+                  session.update(tab.key, { wrap: !tab.wrap })
+                  preferences({ wrap: !tab.wrap })
+                }}
+                openFile={() => upload.current?.click()}
+                confirmReplace={(task) => confirmReplace(tab, task)}
+                focused={focused}
+                toggleFocus={toggleFocus}
+              />
+            </Activity>
+          ))}
+          {!tool && (
+            <div className="directory">
+              <div className="tool-head">
+                <h1>{titleOf(page)}</h1>
+                <div className="spacer" />
+                <button className="subtle" onClick={() => switchMode(true)}>
+                  <RectangleEllipsis size={16} />
+                  极简模式
+                </button>
+                <button className="button" onClick={() => upload.current?.click()}>
+                  <FolderOpen size={16} />
+                  打开文件
+                </button>
+              </div>
+              {page === 'all' && (
+                <div className="directory-groups">
+                  {groups.map((group, column) => (
+                    <section key={group.name} {...directorySort.list(column)}>
+                      <h2>{group.name}</h2>
+                      <div className="cards">{toolOrder[column].map((id) => toolCard(id, column))}</div>
+                    </section>
+                  ))}
+                </div>
+              )}
+              {page === 'opened' &&
+                (tabs.length ? (
+                  <div className="directory-list" {...tabSort.list(0)}>
+                    {tabs.map((tab) => toolCard(tab.id, 0, tab))}
+                  </div>
+                ) : (
+                  <div className="empty">
+                    还没有打开工具
+                    <button className="button" onClick={() => select('all')}>
+                      浏览全部工具
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
+      </main>
+      <input
+        ref={upload}
+        type="file"
+        hidden
+        aria-label="在工作区打开文件"
+        onChange={(e) => {
+          load(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+      <Activity mode={minimal ? 'visible' : 'hidden'}>
+        <QuickWindows
+          key={drafts.restored}
+          windows={quick}
+          focused={focused}
+          toggleFocus={toggleFocus}
+          visible={minimal}
+          ask={ask}
+          notify={toast}
+          logo={<Logo />}
+          charmShortcut={charmShortcut}
+          charm={minimal && <Charm value={charm} onChange={changeCharm} />}
+          autoDetectPaste={prefs.autoDetectPaste}
+          indent={prefs.indent}
+          copy={copy}
+          onExit={() => switchMode(false)}
+          onSettings={() => setDialog('settings')}
+          onOpen={open}
+          confirmReplace={(task) =>
+            ask({
+              title: '替换当前输入？',
+              description: '打开文件后，输入框中的内容将被替换。',
+              action: '打开文件',
+              run: task,
+            })
+          }
+        />
+      </Activity>
+      {context && contextTab && (
+        <TabMenu
+          x={context.x}
+          y={context.y}
+          tab={contextTab}
+          dismiss={() => setContext(undefined)}
+          create={() => open(contextTab.id)}
+          rename={() => {
+            endSearch()
+            setFocused(false)
+            setRenaming(contextTab.key)
+          }}
+          close={() => closeTab(contextTab)}
+        />
+      )}
+      {drag && (
+        <div className="drop">
+          <FolderOpen size={36} />
+          松开以打开文件
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="toast">
+          {notice.startsWith('已') && <Check size={16} />}
+          {notice}
+        </div>
+      )}
+      {drafts.prompt}
+      {dialog === 'confirm' && prompt && (
+        <Modal title={prompt.title} close={closeDialog}>
+          <p>{prompt.description}</p>
+          <footer>
+            <button className="button" onClick={closeDialog}>
+              取消
+            </button>
+            <button
+              className="primary"
+              onClick={() => {
+                closeDialog()
+                prompt.run()
+              }}
+            >
+              {prompt.action}
+            </button>
+          </footer>
+        </Modal>
+      )}
+      {dialog === 'charm' && (
+        <Modal title="开启挂饰" close={closeDialog} className="charm-dialog">
+          <CharmPicker value={charm} onChange={(id) => {
+            if (id !== 'none') changeCharm(id)
+            closeDialog()
+          }} />
+        </Modal>
+      )}
+      {dialog === 'settings' && (
+        <Modal title="设置" close={closeDialog}>
+          <div className="setting">
+            启动时打开
+            <Choice
+              name="启动模式"
+              choices={['极简模式', '工作区']}
+              value={prefs.startMinimal ? 0 : 1}
+              onSelect={(index) => preferences({ startMinimal: index === 0 })}
+            />
+          </div>
+          <div className="setting">
+            外观
+            <Choice
+              name="主题"
+              choices={['浅色', '深色']}
+              value={dark ? 1 : 0}
+              onSelect={(i) => preferences({ dark: !!i })}
+            />
+          </div>
+          <div className="setting">
+            挂饰
+            <CharmPicker value={charm} onChange={changeCharm} />
+          </div>
+          <div className="setting">
+            代码字号
+            <Choice
+              name="代码字号"
+              choices={['12 px', '13 px', '14 px', '15 px', '16 px']}
+              value={prefs.fontSize - 12}
+              onSelect={(i) => preferences({ fontSize: 12 + i })}
+            />
+          </div>
+          <div className="setting">
+            自动换行
+            <button
+              aria-label="自动换行"
+              className="switch"
+              role="switch"
+              aria-checked={prefs.wrap}
+              onClick={() => {
+                session.wrapAll(!prefs.wrap)
+                preferences({ wrap: !prefs.wrap })
+              }}
+            />
+          </div>
+          <div className="setting">
+            <div>
+              粘贴时自动识别
+              <small id="auto-detect-hint">极简模式下，根据粘贴内容自动选择操作</small>
+            </div>
+            <button
+              aria-label="粘贴时自动识别"
+              aria-describedby="auto-detect-hint"
+              className="switch"
+              role="switch"
+              aria-checked={prefs.autoDetectPaste}
+              onClick={() => preferences({ autoDetectPaste: !prefs.autoDetectPaste })}
+            />
+          </div>
+          <div className="setting">
+            <div>
+              自动保存草稿
+              <small id="draft-hint">
+                {drafts.failed
+                  ? '本地存储不可用，请手动保存'
+                  : '草稿仅存本机，未加密。不保存密码库和生成结果。'}
+              </small>
+            </div>
+            <button
+              aria-label="自动保存草稿"
+              aria-describedby="draft-hint"
+              className="switch"
+              role="switch"
+              aria-checked={prefs.autoSaveDrafts}
+              onClick={() => {
+                if (!prefs.autoSaveDrafts) return preferences({ autoSaveDrafts: true })
+                ask({
+                  title: '关闭自动保存草稿？',
+                  description: '本机所有窗口的草稿副本将被清除。当前编辑内容和密码库不受影响。',
+                  action: '关闭并清除',
+                  run: () => preferences({ autoSaveDrafts: false }),
+                })
+              }}
+            />
+          </div>
+        </Modal>
+      )}
+      {dialog === 'shortcuts' && (
+        <Modal title="键盘快捷键" close={closeDialog}>
+          {Object.entries({
+            搜索工具: 'K',
+            切换侧边栏: 'B',
+            打开文件: 'O',
+            格式化或转换: 'Enter',
+            保存文档: 'S',
+            设置: ',',
+            快捷键: '/',
+          }).map(([label, key]) => (
+            <div key={label} className="setting">
+              {label}
+              <kbd>
+                {mod} {key}
+              </kbd>
+            </div>
+          ))}
+          <div className="setting">
+            上下移动选中的工具
+            <kbd>{moveKeys}</kbd>
+          </div>
+          <div className="setting">
+            重命名侧栏选中的工具
+            <kbd>F2</kbd>
+          </div>
+          <div className="setting">
+            新建同类工具 / 极简窗口
+            <kbd>{mac ? '⌥ ⌘ N' : 'Ctrl Alt N'}</kbd>
+          </div>
+          <div className="setting">
+            切换极简模式
+            <kbd>{mod} Shift 空格</kbd>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

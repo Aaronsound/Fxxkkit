@@ -1,0 +1,260 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Bold, CodeXml, Heading2, Italic, Link2, List, ListOrdered, Quote } from 'lucide-react'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
+import { mac, mod } from './catalog'
+import './markdown.css'
+
+const tools = [
+  { name: 'heading', label: '二级标题', icon: Heading2 },
+  { name: 'bold', label: '加粗', icon: Bold },
+  { name: 'italic', label: '斜体', icon: Italic },
+  { name: 'bullet', label: '无序列表', icon: List },
+  { name: 'ordered', label: '有序列表', icon: ListOrdered },
+  { name: 'quote', label: '引用', icon: Quote },
+  { name: 'link', label: '插入链接', icon: Link2 },
+  { name: 'code', label: '代码块', icon: CodeXml },
+] as const
+
+const modes = [
+  { name: 'edit', label: '编辑' },
+  { name: 'split', label: '分栏' },
+  { name: 'preview', label: '预览' },
+] as const
+
+type Tool = (typeof tools)[number]['name']
+type Mode = (typeof modes)[number]['name']
+const shortcuts: Partial<Record<Tool, string>> = { bold: 'B', italic: 'I' }
+
+export function renderMarkdown(value: string) {
+  const html = marked.parse(value, { async: false, gfm: true })
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [
+      'p',
+      'br',
+      'em',
+      'strong',
+      'del',
+      'pre',
+      'code',
+      'a',
+      'hr',
+      'blockquote',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'ul',
+      'ol',
+      'li',
+      'table',
+      'thead',
+      'tbody',
+      'tr',
+      'th',
+      'td',
+    ],
+    ALLOWED_ATTR: ['href', 'title', 'start', 'align'],
+    ALLOWED_URI_REGEXP: /^https?:\/\//i,
+  })
+}
+
+export default function Markdown({
+  value,
+  onChange,
+  revealEnd,
+  filename,
+  fileActions,
+  focusButton,
+  toggleFocus,
+}: {
+  filename?: string
+  fileActions: ReactNode
+  focusButton: ReactNode
+  toggleFocus: () => void
+  value: string
+  onChange: (s: string) => void
+  revealEnd: boolean
+}) {
+  const [mode, setMode] = useState<Mode>('split')
+  const [hint, setHint] = useState<Tool>()
+  const editor = useRef<HTMLTextAreaElement>(null)
+  const preview = useRef<HTMLElement>(null)
+  const html = useMemo(() => (mode === 'edit' ? '' : renderMarkdown(value)), [value, mode])
+  const count = useMemo(() => Array.from(value.replace(/\s/g, '')).length, [value])
+
+  useEffect(() => {
+    if (!hint) return
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === 'Escape') setHint(undefined)
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [hint])
+
+  useLayoutEffect(() => {
+    if (!revealEnd || !editor.current || !preview.current) return
+    editor.current.setSelectionRange(value.length, value.length)
+    editor.current.scrollTop = editor.current.scrollHeight
+    preview.current.scrollTop = preview.current.scrollHeight
+  }, [revealEnd])
+
+  function format(tool: Tool) {
+    const input = editor.current
+    if (!input) return
+    // Selection offsets refer to the textarea's LF-normalized text, including for CRLF files.
+    const source = input.value
+    let start = input.selectionStart
+    let end = input.selectionEnd
+    let text = source.slice(start, end)
+    let prefix = ''
+    let suffix = ''
+
+    if (tool === 'bold' || tool === 'italic') {
+      prefix = suffix = tool === 'bold' ? '**' : '*'
+      text ||= tool === 'bold' ? '粗体文字' : '斜体文字'
+    } else if (tool === 'link') {
+      prefix = '[' + (text || '链接文字') + ']('
+      text = 'https://'
+      suffix = ')'
+    } else if (tool === 'code') {
+      prefix = (start > 0 && source[start - 1] !== '\n' ? '\n' : '') + '```\n'
+      text ||= '代码'
+      suffix = '\n```' + (source[end] === '\n' ? '' : '\n')
+    } else {
+      start = source.slice(0, start).lastIndexOf('\n') + 1
+      const nextLine = source.indexOf('\n', end)
+      if (!text.endsWith('\n')) end = nextLine < 0 ? source.length : nextLine
+      else end -= 1
+      const marker = { heading: '## ', bullet: '- ', ordered: '1. ', quote: '> ' }[tool]
+      const lines = source.slice(start, end).split('\n')
+      prefix = marker
+      text = lines
+        .map((line, index) => {
+          if (index === 0) return line
+          return (tool === 'ordered' ? `${index + 1}. ` : marker) + line
+        })
+        .join('\n')
+    }
+
+    onChange(source.slice(0, start) + prefix + text + suffix + source.slice(end))
+    requestAnimationFrame(() => {
+      input.focus()
+      input.setSelectionRange(start + prefix.length, start + prefix.length + text.length)
+    })
+  }
+
+  return (
+    <div className="md-work">
+      <div
+        className="md-actions"
+        onDoubleClick={(event) => {
+          if (event.target === event.currentTarget) toggleFocus()
+        }}
+      >
+        <div className="md-format" role="group" aria-label="Markdown 格式">
+          {tools.map(({ name, label, icon: Icon }) => {
+            const shortcut = shortcuts[name]
+            const previewOnly = mode === 'preview'
+            return (
+              <div
+                key={name}
+                className="md-tool"
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== 'touch') setHint(name)
+                }}
+                onPointerLeave={() => setHint(undefined)}
+              >
+                <button
+                  type="button"
+                  aria-label={label}
+                  aria-keyshortcuts={shortcut && (mac ? 'Meta+' : 'Control+') + shortcut}
+                  disabled={previewOnly}
+                  onFocus={() => setHint(name)}
+                  onBlur={() => setHint(undefined)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setHint(undefined)
+                    format(name)
+                  }}
+                >
+                  <Icon size={17} />
+                </button>
+                {hint === name && (
+                  <div className="md-hint" role="tooltip">
+                    {label}
+                    {previewOnly ? (
+                      <small>切换到编辑或分栏后使用</small>
+                    ) : (
+                      shortcut && (
+                        <kbd>
+                          {mod} {shortcut}
+                        </kbd>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <div className="md-modes" role="group" aria-label="视图">
+          {modes.map(({ name, label }) => (
+            <button type="button" key={name} aria-pressed={mode === name} onClick={() => setMode(name)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {fileActions}
+      </div>
+
+      <div className="md-panes">
+        {mode !== 'preview' && (
+          <div className="md-pane">
+            <textarea
+              ref={editor}
+              aria-label="Markdown 源码"
+              spellCheck={false}
+              placeholder="输入 Markdown 内容…"
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+                const key = event.key.toLowerCase()
+                if (key !== 'b' && key !== 'i') return
+                event.preventDefault()
+                format(key === 'b' ? 'bold' : 'italic')
+              }}
+            />
+          </div>
+        )}
+        {mode !== 'edit' && (
+          <div className="md-pane">
+            <article
+              ref={preview}
+              className="md-render"
+              aria-label="Markdown 预览"
+              onClick={(event) => {
+                const anchor = (event.target as Element).closest('a')
+                if (!anchor) return
+                event.preventDefault()
+                if (anchor.href) window.open(anchor.href, '_blank', 'noopener,noreferrer')
+              }}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          </div>
+        )}
+      </div>
+      <div className="md-status">
+        <span title="双击切换专注模式" onDoubleClick={toggleFocus}>
+          {filename || 'Markdown'}
+        </span>
+        {focusButton}
+        <div className="spacer" />
+        <span>{count.toLocaleString()} 字符</span>
+      </div>
+    </div>
+  )
+}

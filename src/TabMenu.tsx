@@ -1,0 +1,105 @@
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { Pencil, Plus, X } from 'lucide-react'
+import { mac, tools } from './catalog'
+import type { ToolTab } from './useTabs'
+import './tab-menu.css'
+
+type Props = {
+  x: number
+  y: number
+  tab: ToolTab
+  dismiss: () => void
+  create: () => void
+  rename?: () => void
+  close: () => void
+}
+
+export default function TabMenu({ x, y, tab, dismiss, create, rename, close }: Props) {
+  const menu = useRef<HTMLDivElement>(null)
+  const previous = useRef<HTMLElement | null>(null)
+
+  useLayoutEffect(() => {
+    const el = menu.current!
+    const { width, height } = el.getBoundingClientRect()
+    el.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + 'px'
+    el.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + 'px'
+    if (document.activeElement instanceof HTMLElement && !el.contains(document.activeElement)) {
+      previous.current = document.activeElement
+    }
+    el.querySelector('button')?.focus({ preventScroll: true })
+  }, [x, y, tab.key, rename !== undefined])
+
+  useEffect(() => {
+    function outside(event: Event) {
+      if (!menu.current?.contains(event.target as Node)) dismiss()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('scroll', outside, true)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('blur', dismiss)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('scroll', outside, true)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('blur', dismiss)
+    }
+  }, [dismiss])
+
+  function run(action: () => void) {
+    dismiss()
+    action()
+  }
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    const { key } = event
+    if (key === 'Escape' || key === 'Tab') {
+      if (key === 'Escape') event.preventDefault()
+      event.stopPropagation()
+      dismiss()
+      previous.current?.focus({ preventScroll: true })
+    } else if (key === 'F2' && rename) {
+      event.preventDefault()
+      run(rename)
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+      event.preventDefault()
+      const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+      const at = buttons.indexOf(event.target as HTMLButtonElement)
+      const next = key === 'ArrowDown' ? at + 1 : at - 1
+      const index = key === 'Home' ? 0 : key === 'End' ? -1 : next
+      buttons[(index + buttons.length) % buttons.length].focus()
+    }
+  }
+
+  return (
+    <div
+      ref={menu}
+      className="tab-menu"
+      role="menu"
+      aria-label={tab.name}
+      onKeyDown={navigate}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+    >
+      {tab.id !== 'vault' && (
+        <button role="menuitem" tabIndex={-1} onClick={() => run(create)}>
+          <Plus size={16} />
+          新建 {tools[tab.id].name}
+          <kbd aria-hidden="true">{mac ? '⌥ ⌘ N' : 'Ctrl Alt N'}</kbd>
+        </button>
+      )}
+      {rename && (
+        <button role="menuitem" tabIndex={-1} onClick={() => run(rename)}>
+          <Pencil size={15} />
+          重命名
+          <kbd aria-hidden="true">F2</kbd>
+        </button>
+      )}
+      <button role="menuitem" tabIndex={-1} onClick={() => run(close)}>
+        <X size={16} />
+        关闭
+      </button>
+    </div>
+  )
+}

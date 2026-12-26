@@ -1,0 +1,225 @@
+import { SaxesParser } from 'saxes'
+
+const maxLength = 48 * 1024 * 1024
+const maxDepth = 1024
+
+// Join small runs as we go instead of retaining millions of tokens until the end.
+class Output {
+  private size = 0
+  private pieces: string[] = []
+  private chunks: string[] = []
+  private breaks: string[] = []
+
+  append(value: string) {
+    this.size += value.length
+    if (this.size > maxLength) throw new Error('输出内容过大，请减少缩进或分段处理')
+    this.pieces.push(value)
+    if (this.pieces.length === 4096) {
+      this.chunks.push(this.pieces.join(''))
+      this.pieces.length = 0
+    }
+  }
+
+  newline(indent: string, depth: number) {
+    if (indent) this.append((this.breaks[depth] ??= '\n' + indent.repeat(depth)))
+  }
+
+  finish() {
+    this.chunks.push(this.pieces.join(''))
+    return this.chunks.join('')
+  }
+}
+
+function checkDepth(depth: number) {
+  if (depth > maxDepth) throw new Error('嵌套超过 ' + maxDepth + ' 层，请分段处理')
+}
+
+function space(char: string) {
+  return char === ' ' || char === '\n' || char === '\r' || char === '\t'
+}
+
+// A stack of closing delimiters is enough to validate the grammar. Building a JS object
+// tree here would also lose duplicate keys and the exact spelling of large numbers.
+export function largeJson(text: string, indent: string): string {
+  const source = text.replace(/^\s*\uFEFF/, '')
+  const out = new Output()
+  const stack: string[] = []
+  const literal = /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+  let expect: 'key' | 'value' | 'separator' = 'value'
+  let i = 0
+
+  function fail(): never {
+    let line = 1
+    let start = 0
+    for (let j = 0; j < i; j++) {
+      if (source[j] === '\r' || source[j] === '\n') {
+        if (source[j] === '\r' && source[j + 1] === '\n') j++
+        line++
+        start = j + 1
+      }
+    }
+    throw new Error('JSON 格式错误，第 ' + line + ' 行，第 ' + (i - start + 1) + ' 列')
+  }
+
+  function skipSpace() {
+    while (space(source[i])) i++
+  }
+
+  function quoted() {
+    if (source[i] !== '"') fail()
+    const start = i++
+    for (; i < source.length; i++) {
+      const code = source.charCodeAt(i)
+      if (code === 34) return out.append(source.slice(start, ++i))
+      if (code < 32) fail()
+      if (code !== 92) continue
+      if (source[++i] === 'u') {
+        for (let digit = 0; digit < 4; digit++) {
+          if (++i >= source.length || !/[\da-f]/i.test(source[i])) fail()
+        }
+      } else if (!'"\\/bfnrt'.includes(source[i])) fail()
+    }
+    fail()
+  }
+
+  while (true) {
+    skipSpace()
+    if (expect === 'separator') {
+      if (!stack.length) {
+        if (i !== source.length) fail()
+        return out.finish()
+      }
+      const end = stack[stack.length - 1]
+      if (source[i] === end) {
+        stack.pop()
+        out.newline(indent, stack.length)
+        out.append(end)
+        i++
+        continue
+      }
+      if (source[i] !== ',') fail()
+      i++
+      out.append(',')
+      out.newline(indent, stack.length)
+      expect = end === '}' ? 'key' : 'value'
+      continue
+    }
+    if (expect === 'key') {
+      quoted()
+      skipSpace()
+      if (source[i] !== ':') fail()
+      i++
+      out.append(indent ? ': ' : ':')
+      skipSpace()
+    }
+
+    const char = source[i]
+    expect = 'separator'
+    if (char === '{' || char === '[') {
+      checkDepth(stack.length + 1)
+      out.append(char)
+      i++
+      skipSpace()
+      const end = char === '{' ? '}' : ']'
+      if (source[i] === end) {
+        out.append(end)
+        i++
+      } else {
+        stack.push(end)
+        out.newline(indent, stack.length)
+        expect = char === '{' ? 'key' : 'value'
+      }
+    } else if (char === '"') quoted()
+    else {
+      literal.lastIndex = i
+      if (!literal.test(source)) fail()
+      out.append(source.slice(i, literal.lastIndex))
+      i = literal.lastIndex
+    }
+  }
+}
+
+// One byte per source position, not one DOM node per element. The second pass is
+// necessary because text *after* a child can make its entire parent mixed content.
+const single = 1
+const open = 2
+const preserve = 3
+const close = 4
+
+function xmlBoundaries(source: string) {
+  const marks = new Uint8Array(source.length)
+  const stack: number[] = []
+  const parser = new SaxesParser({ xmlns: true })
+  let previousEnd = 0
+  let previousStart = -1
+
+  function mark(kind: number, end = parser.position, cdata = false) {
+    const start = source.indexOf('<', previousEnd)
+    const parent = stack[stack.length - 1]
+    if (
+      parent !== undefined &&
+      (cdata ||
+        (kind === close && parent === previousStart) ||
+        (start > previousEnd && /[^\t\r\n ]/.test(source.slice(previousEnd, start))))
+    ) {
+      marks[parent] = preserve
+    }
+    marks[start] = kind
+    previousStart = start
+    previousEnd = end
+    return start
+  }
+
+  parser.on('error', (error) => {
+    const at = '第 ' + parser.line + ' 行，第 ' + Math.max(1, parser.column) + ' 列'
+    if (error.message.includes('undefined entity')) {
+      throw new Error('XML 格式错误，' + at + '。大文件模式仅支持预定义实体和数字字符引用')
+    }
+    throw new Error('XML 格式错误，' + at)
+  })
+  parser.on('xmldecl', () => mark(single))
+  parser.on('processinginstruction', () => mark(single))
+  parser.on('doctype', () => mark(single))
+  // saxes emits a comment after "--", immediately before reading the final ">".
+  parser.on('comment', () => mark(single, parser.position + 1))
+  parser.on('cdata', () => mark(single, parser.position, true))
+  parser.on('opentag', (tag) => {
+    checkDepth(stack.length + 1)
+    if (tag.isSelfClosing) mark(single)
+    else stack.push(mark(tag.attributes['xml:space']?.value === 'preserve' ? preserve : open))
+  })
+  parser.on('closetag', (tag) => {
+    if (tag.isSelfClosing) return
+    mark(close)
+    stack.pop()
+  })
+  parser.write(source).close()
+  return marks
+}
+
+export function largeXml(text: string, indent: string): string {
+  const source = text.replace(/^\s*\uFEFF/, '').replace(/^\s+(?=<\?xml\s)/, '')
+  const marks = xmlBoundaries(source)
+  const out = new Output()
+  let depth = 0
+  let keepAt = -1
+  let start = 0
+  for (let i = 0; i < marks.length; i++) {
+    const kind = marks[i]
+    if (!kind) continue
+    if (kind === close) depth--
+    if (keepAt < 0) {
+      let end = i
+      while (end > start && space(source[end - 1])) end--
+      if (end > start) {
+        out.append(source.slice(start, end))
+        out.newline(indent, depth)
+      }
+      start = i
+      if (kind === preserve) keepAt = depth
+    } else if (kind === close && depth === keepAt) keepAt = -1
+    if (kind === open || kind === preserve) depth++
+  }
+  out.append(source.slice(start).trimEnd())
+  return out.finish()
+}

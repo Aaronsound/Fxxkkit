@@ -1,0 +1,78 @@
+import type { Draft, ToolId } from './catalog'
+import { base64, csv, formatJson, formatXml, unicode } from './transforms'
+
+export const hashes = ['SHA-256', 'SHA-384', 'SHA-512']
+
+function changeBase(text: string, from: number, to: number) {
+  const prefix = new Map([
+    [2, '0b'],
+    [8, '0o'],
+    [10, ''],
+    [16, '0x'],
+  ]).get(from)!
+  const input = text.trim().toLowerCase()
+  const sign = input.startsWith('-') ? '-' : ''
+  let digits = input.replace(/^[-+]/, '')
+  if (digits.startsWith(prefix)) digits = digits.slice(prefix.length)
+  if (!digits || [...digits].some((c) => !'0123456789abcdef'.slice(0, from).includes(c))) {
+    throw new Error('请输入有效的 ' + from + ' 进制整数')
+  }
+  const number = BigInt(prefix + digits)
+  return (number ? sign : '') + number.toString(to).toUpperCase()
+}
+
+export async function convert(id: ToolId, draft: Draft, indent: string): Promise<string> {
+  const { input, mode } = draft
+  if (!input) return ''
+  const decode = mode === 1
+  switch (id) {
+    case 'json':
+      return formatJson(input, mode ? '' : indent)
+    case 'xml':
+      return formatXml(input, mode ? '' : indent)
+    case 'base64':
+      return base64(input, decode)
+    case 'unicode':
+      return unicode(input, decode)
+    case 'url':
+      try {
+        return decode ? decodeURIComponent(input) : encodeURIComponent(input)
+      } catch {
+        throw new Error('URL 编码无效，请检查百分号后的字符')
+      }
+    case 'csv':
+      return csv(input, !decode)
+    case 'text':
+      switch (mode) {
+        case 0:
+          return Array.from(new Set(input.split(/\r?\n/))).join('\n')
+        case 1:
+          return input
+            .split(/\r?\n/)
+            .sort((a, b) => a.localeCompare(b, 'zh'))
+            .join('\n')
+        case 2:
+          return input.toUpperCase()
+        case 3:
+          return input.toLowerCase()
+        case 4:
+          return input
+            .split(/\r?\n/)
+            .filter((line) => line.trim())
+            .join('\n')
+        default:
+          return input
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .join('\n')
+      }
+    case 'hash': {
+      const bytes = await crypto.subtle.digest(hashes[mode], new TextEncoder().encode(input))
+      return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('')
+    }
+    case 'number':
+      return changeBase(input, draft.from, draft.to)
+    default:
+      return input
+  }
+}

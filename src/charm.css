@@ -1,0 +1,274 @@
+.brand {
+  position: relative;
+}
+.charm {
+  position: absolute;
+  width: 58px;
+  top: -28px;
+  left: -26px;
+  z-index: 5;
+  --shine: #f6b426;
+  --motion: charm-ring;
+  --trail: charm-glitter;
+  --origin: 50% 15%;
+}
+.charm-hat {
+  width: 65px;
+  top: -30px;
+  left: -28px;
+  --motion: charm-hop;
+  --trail: charm-snow;
+  --shine: #78b9ff;
+  --origin: 58% 84%;
+}
+.charm-lantern {
+  --motion: charm-swing;
+  --shine: #ff9332;
+}
+.brand .charm {
+  width: 30px;
+  left: -10px;
+  top: -12px;
+}
+.brand .charm-hat {
+  width: 35px;
+}
+.charm-trigger,
+.charm-art {
+  display: block;
+  width: 100%;
+  border-radius: 50%;
+}
+.charm-trigger {
+  touch-action: manipulation;
+  transition: transform 0.22s;
+}
+.charm-trigger:hover {
+  transform: rotate(-7deg) scale(1.09);
+}
+.charm-trigger:active {
+  transform: scale(0.93);
+}
+.charm-art {
+  position: relative;
+}
+.charm .charm-art > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: none;
+  transform-origin: var(--origin);
+}
+.charm-art.playing {
+  animation: charm-time 1.65s;
+}
+.charm-art.playing > svg {
+  animation: var(--motion) 1.1s ease-out;
+}
+.charm-burst,
+.charm-art svg {
+  pointer-events: none;
+}
+.charm-burst {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.charm-burst svg {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  left: 50%;
+  top: 55%;
+  color: var(--shine);
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--shine) 46%, transparent));
+  animation: var(--trail) 1.35s var(--delay) ease-out both;
+}
+.charm:not(.charm-hat) .charm-burst svg {
+  fill: #ffe5a0;
+}
+@keyframes charm-time {
+  from {
+    opacity: 0.99;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes charm-hop {
+  0%,
+  85%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: translateY(-22%) rotate(15deg) scale(1.1);
+  }
+  28% {
+    transform: rotate(-12deg) scale(0.98);
+  }
+  46% {
+    transform: translateY(-8%) rotate(7deg);
+  }
+  62% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes charm-swing {
+  0%,
+  100% {
+    transform: none;
+  }
+  15% {
+    transform: rotate(24deg);
+    filter: drop-shadow(0 1px 8px #ff9b15);
+  }
+  38% {
+    transform: rotate(-17deg);
+    filter: drop-shadow(0 2px 13px #ffbc2d);
+  }
+  60% {
+    transform: rotate(10deg);
+  }
+  82% {
+    transform: rotate(-5deg);
+  }
+}
+@keyframes charm-ring {
+  0%,
+  90%,
+  100% {
+    transform: none;
+  }
+  8%,
+  24% {
+    transform: rotate(28deg);
+  }
+  16%,
+  32% {
+    transform: rotate(-24deg);
+  }
+  42% {
+    transform: rotate(16deg);
+  }
+  52% {
+    transform: rotate(-11deg);
+  }
+  62% {
+    transform: rotate(8deg);
+  }
+  76% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes charm-snow {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.25);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(calc(var(--dx) * 0.72), calc(var(--dy) * 0.35 - 16px)) rotate(55deg);
+  }
+  65% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(115px + var(--dy) * 0.75)) rotate(200deg) scale(0.55);
+  }
+}
+@keyframes charm-glitter {
+  0% {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  24% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 0.93;
+    transform: translate(calc(var(--dx) * 0.72), calc(var(--dy) * 0.72)) rotate(60deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(160deg) scale(0.3);
+  }
+}
+.charm-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow:
+    0 8px 25px #2025391c,
+    0 1px 4px #2025390a;
+}
+.modal.charm-dialog {
+  min-width: min(315px, 95vw);
+}
+.charm-dialog .charm-options {
+  justify-content: center;
+}
+.setting:has(.charm-options) {
+  padding-block: 8px;
+}
+.charm-options {
+  display: flex;
+  gap: 5px;
+}
+.charm-options button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 58px;
+  height: 64px;
+  border-radius: 8px;
+  color: var(--icon);
+  font-size: 12px;
+  font-weight: 500;
+}
+.charm-options button:hover {
+  background: var(--surface);
+}
+.charm-options button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.charm-options button svg {
+  width: 30px;
+  height: 30px;
+  filter: none;
+}
+.charm-options button .lucide {
+  padding: 5px;
+}
+@media (max-width: 560px) {
+  .quick-board .charm {
+    width: 46px;
+    left: -18px;
+    top: -21px;
+  }
+  .charm-options button {
+    width: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .charm-trigger {
+    transition: none;
+  }
+  .charm-trigger:hover,
+  .charm-trigger:active {
+    transform: none;
+  }
+  .charm-art.playing > svg {
+    animation: none;
+    filter: drop-shadow(0 0 8px var(--shine));
+  }
+  .charm-burst {
+    display: none;
+  }
+}

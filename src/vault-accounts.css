@@ -1,0 +1,269 @@
+.va {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 250px;
+  container-type: inline-size;
+}
+.va-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 17px;
+  color: var(--muted);
+  padding-bottom: 6vh;
+}
+.va-empty span,
+.va-site > span {
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.va-empty span {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+}
+.va-empty strong {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+.va-actions,
+.va-cell,
+.va-site,
+.va-site a,
+.va-tools,
+.va-search,
+.va-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.va-actions {
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.va-groups {
+  max-width: 32%;
+  height: 35px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-right: auto;
+}
+.va-group {
+  display: inline-block;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 4px;
+  padding: 0 5px;
+  margin-right: 6px;
+}
+.va-modal input[type=file] {
+  padding: 6px;
+}
+@media (max-width: 820px) {
+  .vault-controls { flex-wrap: wrap; justify-content: flex-end; }
+}
+.va-search,
+.va-input,
+.va-modal label input {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 11px;
+  height: 38px;
+}
+.va-search {
+  width: min(355px, 66%);
+  height: 35px;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.va-search > svg {
+  flex: none;
+}
+.va-search input,
+.va-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  padding: 0;
+  height: 100%;
+  outline: none;
+}
+.va-search .icon-button,
+.va-input .icon-button {
+  margin-right: -7px;
+}
+.va-search:focus-within,
+.va-input:focus-within,
+.va-modal label input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.va-list {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.va-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(160px, 1fr) 66px;
+  align-items: center;
+  gap: 3.5%;
+  padding: 15px 18px;
+  color: var(--text);
+}
+.va-row:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.va-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding-block: 12px;
+  color: var(--icon);
+  font-weight: 500;
+  font-size: 13px;
+  background: var(--soft);
+}
+.va-head span:last-child {
+  text-align: center;
+}
+.va-site {
+  gap: 12px;
+}
+.va-site > div {
+  min-width: 0;
+}
+.va-site a {
+  color: var(--ink);
+  text-decoration: none;
+  gap: 6px;
+}
+.va-site a svg {
+  color: var(--muted);
+  flex: none;
+}
+.va-site a:hover,
+.va-site a:hover svg {
+  color: var(--accent);
+}
+.va-site strong {
+  font-weight: 550;
+}
+.va-site small,
+.va-site strong,
+.va-cell > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.va-site small {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.va-cell > span {
+  user-select: text;
+  flex: 1;
+  padding-right: 4px;
+}
+.va-secret > span {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  font: 14px/1.5 var(--mono);
+}
+.va-tools {
+  justify-content: space-between;
+}
+.va-tools button:last-child:hover {
+  color: var(--danger);
+}
+.modal.va-modal {
+  width: 435px;
+  max-height: 95dvh;
+  overflow-y: auto;
+}
+.va-modal fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.va-modal label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.va-modal label input {
+  display: block;
+  width: 100%;
+  margin: 6px 0 14px;
+  color: var(--ink);
+  font-weight: 400;
+  font-size: 14px;
+}
+.va-modal p {
+  overflow-wrap: anywhere;
+}
+.va-modal .va-error {
+  color: var(--danger);
+  margin-top: 12px;
+  font-size: 13px;
+}
+.va-modal .va-delete {
+  color: var(--danger);
+  border-color: currentColor;
+}
+@container (max-width: 675px) {
+  .va-head {
+    display: none;
+  }
+  .va-row:not(.va-head) {
+    grid-template-columns: minmax(0, 1fr) 66px;
+    padding: 13px;
+    gap: 6px 10px;
+  }
+  .va-cell {
+    grid-column: 1 / -1;
+    font-size: 13px;
+  }
+  .va-cell::before {
+    content: '用户名';
+    color: var(--muted);
+    width: 48px;
+  }
+  .va-secret::before {
+    content: '密码';
+  }
+  .va-tools {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}

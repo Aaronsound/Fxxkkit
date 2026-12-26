@@ -1,0 +1,71 @@
+.text-pages,
+.worker-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--icon);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.text-pages {
+  flex: none;
+  padding: 5px 9px 5px 16px;
+  min-height: 36px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+}
+.text-pages select {
+  font: inherit;
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 2px;
+}
+.text-pages select option {
+  background: var(--panel);
+}
+.text-pages .icon-button {
+  width: 24px;
+  height: 24px;
+}
+.composer .text-pages {
+  padding: 4px 6px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border: 0;
+}
+.worker-status {
+  color: var(--accent);
+  gap: 8px;
+}
+.worker-status button {
+  color: var(--icon);
+  font-size: inherit;
+}
+.worker-status button:hover {
+  color: var(--accent);
+}
+.worker-status svg {
+  animation: working 1s linear infinite;
+}
+@keyframes working {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .worker-status svg {
+    animation: none;
+  }
+}
+@container (max-width: 320px) {
+  .text-pages {
+    padding-inline: 6px;
+  }
+  .text-pages span {
+    max-width: 4em;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}

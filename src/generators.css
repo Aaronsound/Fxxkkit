@@ -1,0 +1,313 @@
+.gen-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  color: var(--ink);
+  font-size: 14px;
+  --gen-tint: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.gen-layout {
+  display: grid;
+  grid-template-columns: clamp(240px, 30%, 320px) minmax(0, 1fr);
+  grid-template-rows: minmax(390px, 1fr);
+  gap: 14px;
+}
+.gen-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  background: var(--panel);
+}
+.gen-head,
+.gen-row,
+.gen-actions,
+.gen-check,
+.gen-id,
+.gen-now,
+.gen-now > div,
+.gen-input,
+.gen-utc {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.gen-head {
+  flex: none;
+  padding: 0 16px;
+  min-height: 52px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.gen-head > button,
+.gen-check span {
+  margin-left: auto;
+}
+.gen-head > svg,
+.gen-check span,
+.gen-utc,
+.gen-now time {
+  color: var(--muted);
+}
+.gen-options {
+  padding: 20px;
+}
+.gen-check {
+  min-height: 42px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.gen-check span {
+  font: 12px var(--mono);
+}
+.gen-check input,
+.gen-amount input {
+  cursor: pointer;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.gen-check input {
+  width: 16px;
+  height: 16px;
+}
+.gen-check input:disabled {
+  cursor: default;
+}
+.gen-divide {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.gen-root .gen-row {
+  justify-content: space-between;
+}
+.gen-amount {
+  margin-bottom: 14px;
+}
+.gen-amount input[type='range'] {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  height: 16px;
+}
+.gen-amount input[type='number'] {
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  width: 65px;
+  font: 14px var(--mono);
+  padding: 5px 6px;
+  text-align: center;
+  cursor: text;
+}
+.gen-icon,
+.gen-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  border: 0;
+  border-radius: 7px;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  flex: none;
+}
+.gen-button {
+  padding: 0 13px;
+  width: auto;
+  height: 34px;
+  font-weight: 500;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.gen-icon:hover,
+.gen-button:hover {
+  color: var(--accent);
+  background: var(--gen-tint);
+}
+.gen-primary,
+.gen-primary:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+.gen-primary:hover {
+  filter: brightness(0.92);
+}
+.gen-icon:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.gen-roll {
+  margin-top: 20px;
+  width: 100%;
+}
+.gen-password {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 24px;
+  gap: 32px;
+  overflow: auto;
+  container-type: inline-size;
+}
+.gen-password output {
+  font: 500 clamp(19px, 5.2cqw, 32px) / 1.55 var(--mono);
+  text-align: center;
+  user-select: all;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.gen-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.gen-actions button {
+  height: 38px;
+  padding: 0 17px;
+}
+.gen-symbol {
+  color: var(--accent);
+}
+.gen-num {
+  color: #159d90;
+}
+.gen-results {
+  overflow: auto;
+  padding: 6px 0;
+}
+.gen-id {
+  padding: 4px 12px;
+  min-height: 42px;
+}
+.gen-id:hover {
+  background: var(--soft);
+}
+.gen-id span {
+  font: 12px var(--mono);
+  color: var(--muted);
+  text-align: right;
+  width: 25px;
+  margin-right: 6px;
+}
+.gen-id code {
+  user-select: all;
+  overflow-wrap: anywhere;
+  font: 13px/1.6 var(--mono);
+  flex: 1;
+}
+.gen-time {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gen-time .gen-panel {
+  flex: none;
+}
+.gen-now {
+  gap: 20px;
+  padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--panel));
+  border-radius: 12px;
+  background: var(--gen-tint);
+  flex-wrap: wrap;
+}
+.gen-now svg,
+.gen-arrows {
+  color: var(--accent);
+}
+.gen-now strong {
+  font: 500 23px var(--mono);
+  letter-spacing: 0.02em;
+}
+.gen-now time {
+  margin-left: auto;
+  font: 13px var(--mono);
+}
+.gen-fields {
+  padding: 24px;
+}
+.gen-fields label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.gen-input {
+  padding: 6px 9px 6px 14px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.gen-input:focus-within {
+  border-color: var(--accent);
+}
+.gen-input input,
+.gen-input select {
+  border: none;
+  background: var(--panel);
+  color: var(--ink);
+  font: 15px var(--mono);
+  padding: 0;
+}
+.gen-input input {
+  flex: 1;
+  min-width: 0;
+  outline: 0;
+  user-select: text;
+}
+.gen-input select {
+  padding: 3px 7px;
+  font: inherit;
+  cursor: pointer;
+}
+.gen-arrows {
+  display: block;
+  margin: 16px auto 3px;
+}
+.gen-utc,
+.gen-fields [role='alert'] {
+  margin-top: 15px;
+  font-size: 13px;
+}
+.gen-utc code {
+  font: 13px var(--mono);
+}
+.gen-fields [role='alert'] {
+  color: #d45149;
+}
+@media (max-width: 720px) {
+  .gen-layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .gen-layout .gen-panel {
+    flex: none;
+  }
+  .gen-now {
+    padding: 14px;
+    gap: 8px;
+  }
+  .gen-now time {
+    margin: 0;
+  }
+  .gen-utc code {
+    overflow-wrap: anywhere;
+  }
+  .gen-fields {
+    padding: 14px;
+  }
+}
