@@ -11,7 +11,7 @@
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/Aaronsound/fxxkkit/releases/latest) 下载对应平台的安装包。macOS 用户可在“关于本机”中查看芯片类型。
+在 [GitHub Releases](https://github.com/Aaronsound/Fxxkkit/releases/latest) 下载对应平台的安装包。macOS 用户可在“关于本机”中查看芯片类型。
 
 | 平台 | 文件 | 安装方式 |
 | --- | --- | --- |
