@@ -18,53 +18,83 @@ export function resultFilename(action: Action, filename?: string, output?: strin
   return base.replace(/[\\/:*?"<>|]/g, '-') + '.' + ext
 }
 
-// A save destination belongs to this editor only. It never goes into a draft or a duplicate tab.
-export function useMarkdownSave(notify: (message: string) => void) {
-  const target = useRef<Destination | null>(null)
-  const saving = useRef(false)
-  const version = useRef(0)
+type SaveJob = {
+  name: string
+  content: string
+  saveAs: boolean
+  finish: (savedName?: string) => void
+}
+type DocumentQueue = { target?: Destination; jobs: SaveJob[] }
+
+async function writeMarkdown(job: SaveJob, target?: Destination): Promise<Destination | null | undefined> {
+  const handle = job.saveAs ? undefined : target?.handle
+  const suggestedName = target?.name || job.name
+  if (window.fxxkkit) {
+    return window.fxxkkit.saveDocument(
+      suggestedName, job.content, typeof handle === 'string' ? handle : undefined,
+    )
+  }
+  const picker = (window as Window & { showSaveFilePicker?: FilePicker }).showSaveFilePicker
+  if (typeof handle === 'object' || (job.saveAs && picker)) {
+    const file = typeof handle === 'object' ? handle : await picker!.call(window, { suggestedName })
+    const writer = await file.createWritable()
+    await writer.write(job.content)
+    await writer.close()
+    return { handle: file, name: file.name }
+  }
+  // A browser download can still be cancelled. Never mark it as a confirmed write.
+  download(job.content, suggestedName)
+}
+
+// Only this editor can reuse its confirmed destination. Switching files starts a separate queue.
+export function useMarkdownSave(notify: (message: string) => void, currentText: string) {
+  const queue = useRef<DocumentQueue>({ jobs: [] })
+  const latest = useRef(currentText)
+  latest.current = currentText
 
   function reset() {
-    version.current++
-    target.current = null
+    queue.current = { jobs: [] }
   }
 
-  async function save(name: string, content: string, saveAs = false) {
-    if (saving.current) return
-    const request = version.current
-    const previous = target.current
-    const handle = saveAs ? undefined : previous?.handle
-    const suggestedName = previous?.name || name
-    const picker = (window as Window & { showSaveFilePicker?: FilePicker }).showSaveFilePicker
-    saving.current = true
+  async function drain(doc: DocumentQueue) {
+    const { jobs } = doc
     try {
-      let saved: Destination | null
-      if (window.fxxkkit) {
-        saved = await window.fxxkkit.saveDocument(
-          suggestedName, content, typeof handle === 'string' ? handle : undefined,
-        )
-      } else if (typeof handle === 'object' || (saveAs && picker)) {
-        const file = typeof handle === 'object' ? handle : await picker!.call(window, { suggestedName })
-        const writer = await file.createWritable()
-        await writer.write(content)
-        await writer.close()
-        saved = { handle: file, name: file.name }
-      } else {
-        // A browser download can still be cancelled. Keep the editable draft until confirmed.
-        download(content, suggestedName)
-        notify('已请求下载，草稿状态保持不变')
-        return
+      while (jobs.length) {
+        const job = jobs[0]
+        const saved = await writeMarkdown(job, doc.target)
+        const current = queue.current === doc
+        if (!saved) {
+          if (saved === undefined) notify('已请求下载，草稿状态保持不变')
+          else if (jobs.length > 1) notify('已取消保存，后续修改尚未保存')
+          break
+        }
+        doc.target = saved
+        jobs.shift()
+        // Finish explicitly requested saves on the original document even if the
+        // editor has opened a new one. Never rename the new document on completion.
+        job.finish(current ? saved.name : undefined)
+        if (current && !jobs.length) {
+          notify(latest.current === job.content ? '已保存 ' + saved.name : '已保存上一版，最新修改尚未保存')
+        }
       }
-      if (!saved || version.current !== request) return
-      target.current = saved
-      notify('已保存 ' + saved.name)
-      return saved.name
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError'))
         notify('保存失败，请检查权限或使用另存为')
-    } finally {
-      saving.current = false
     }
+    // After a failed or cancelled picker, later requests must not fall back to the old path.
+    for (const job of jobs.splice(0)) job.finish()
   }
+
+  function save(name: string, content: string, saveAs = false) {
+    const doc = queue.current
+    return new Promise<string | undefined>((finish) => {
+      // Keep the in-flight write and every Save As boundary. Consecutive unsent
+      // saves to the same destination only need the latest explicit snapshot.
+      if (!saveAs && doc.jobs.length > 1 && !doc.jobs.at(-1)!.saveAs) doc.jobs.pop()!.finish()
+      doc.jobs.push({ name, content, saveAs, finish })
+      if (doc.jobs.length === 1) void drain(doc)
+    })
+  }
+
   return { save, reset }
 }

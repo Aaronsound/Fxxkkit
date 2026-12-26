@@ -3,6 +3,7 @@ import { Bold, CodeXml, Heading2, Italic, Link2, List, ListOrdered, Quote } from
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { mac, mod } from './catalog'
+import { TextMirror, useScrollPair, type Match } from './TextTools'
 import './markdown.css'
 
 const tools = [
@@ -63,6 +64,8 @@ export function renderMarkdown(value: string) {
 
 export default function Markdown({
   value,
+  start,
+  match,
   onChange,
   revealEnd,
   filename,
@@ -75,6 +78,8 @@ export default function Markdown({
   focusButton: ReactNode
   toggleFocus: () => void
   value: string
+  match?: Match
+  start: number
   onChange: (s: string) => void
   revealEnd: boolean
 }) {
@@ -82,6 +87,10 @@ export default function Markdown({
   const [hint, setHint] = useState<Tool>()
   const editor = useRef<HTMLTextAreaElement>(null)
   const preview = useRef<HTMLElement>(null)
+  const syncScroll = useScrollPair()
+  useEffect(() => {
+    if (match && mode === 'preview') setMode('split')
+  }, [match])
   const html = useMemo(() => (mode === 'edit' ? '' : renderMarkdown(value)), [value, mode])
   const count = useMemo(() => Array.from(value.replace(/\s/g, '')).length, [value])
 
@@ -218,7 +227,8 @@ export default function Markdown({
               aria-label="Markdown 源码"
               spellCheck={false}
               placeholder="输入 Markdown 内容…"
-              value={value}
+              value={value.replace(/\r\n?/g, '\n')}
+              onScroll={(event) => syncScroll(event.currentTarget, preview.current)}
               onChange={(event) => onChange(event.target.value)}
               onKeyDown={(event) => {
                 if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
@@ -228,12 +238,14 @@ export default function Markdown({
                 format(key === 'b' ? 'bold' : 'italic')
               }}
             />
+            <TextMirror area={editor} value={value} start={start} match={match} />
           </div>
         )}
         {mode !== 'edit' && (
           <div className="md-pane">
             <article
               ref={preview}
+              onScroll={(event) => syncScroll(event.currentTarget, editor.current)}
               className="md-render"
               aria-label="Markdown 预览"
               onClick={(event) => {

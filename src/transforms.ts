@@ -224,11 +224,19 @@ function jsonCsvRows(text: string): Record<string, string>[] {
   // JSON.parse validates the shape, but its numbers can already be rounded. Read each
   // cell from the original tokens, consuming nested objects and arrays as one value.
   const tokens = jsonTokens(text)
+  const fields = new Set<string>()
   let row = -1
   for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === '{') row++
+    if (tokens[i] === '{') {
+      row++
+      fields.clear()
+    }
     if (tokens[i] !== ':') continue
     const key = JSON.parse(tokens[i - 1])
+    // Compare decoded keys before writing the cell. JSON.parse has already collapsed duplicates.
+    if (fields.has(key))
+      throw new Error('JSON 第 ' + (row + 1) + ' 条记录中字段 ' + JSON.stringify(key) + ' 重复，请先修改字段名')
+    fields.add(key)
     const value = tokens[++i]
     if (value === '{' || value === '[') {
       const start = i
@@ -259,8 +267,10 @@ export function csv(text: string, toJson: boolean): string {
   const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row))))
   if (!keys.length) throw new Error('数组中没有可转换的字段')
   if (rows.length * keys.length > 48 * 1024 * 1024) throw new Error('转换结果过大，请缩小表格范围')
-  const lines = rows.map((row) =>
-    keys.map((key) => csvCell(Object.hasOwn(row, key) ? row[key] : '')).join(','),
-  )
+  const lines = rows.map((row) => {
+    const line = keys.map((key) => csvCell(Object.hasOwn(row, key) ? row[key] : '')).join(',')
+    // A single empty cell at EOF would otherwise look like a trailing line break.
+    return line || '""'
+  })
   return [keys.map(csvCell).join(','), ...lines].join('\n')
 }

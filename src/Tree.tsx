@@ -1,36 +1,28 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Braces, ChevronRight, ChevronsDownUp, ChevronsUpDown, CodeXml, Copy, Search, X } from 'lucide-react'
-import { jsonTree, xmlTree, type Branch } from './documentTree'
+import {
+  Braces, ChevronDown, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, CodeXml,
+  Copy, FileJson, Pencil, Search, SquareArrowOutUpRight, X,
+} from 'lucide-react'
+import { jsonEdit, jsonTree, xmlTree, type Branch } from './documentTree'
+import { matches } from './treeSearch'
+import { Modal } from './ui'
 import { mod } from './catalog'
 import './tree.css'
 
-type Props = { source: string; language: string; copy: (value: string) => void }
+type Props = {
+  source: string
+  language: string
+  copy: (value: string) => void
+  onOpenJson?: (json: string) => void
+  originalJson?: string
+  onEditJson?: (newInput: string) => void
+}
 type Expansion = 'initial' | 'all' | 'none'
-type Folds = { mode: Expansion; toggles: Map<Branch, boolean> }
-type Row = { item: Branch; depth: number; open: boolean }
-type Selection = { item: Branch; target: HTMLElement }
+type Folds = { mode: Expansion; toggles: Map<string, boolean> }
+type Row = { item: Branch; depth: number; open: boolean; id: string }
+type Selection = { item: Branch; target: HTMLElement; point?: { x: number; y: number } }
 const initial: Folds = { mode: 'initial', toggles: new Map() }
 const expanded: Folds = { mode: 'all', toggles: new Map() }
-
-function matches(root: Branch, query: string) {
-  if (!query) return
-  const included = new Set<Branch>()
-  let count = 0
-  function find(item: Branch, parentMatched = false) {
-    const hit = item.type !== 'Range' && (item.name.toLowerCase().includes(query) ||
-      (!item.children && item.value.toLowerCase().includes(query)))
-    if (hit) count++
-    // A matching object key should still expose the corresponding value.
-    let keep = hit || parentMatched
-    for (const child of item.children ?? []) {
-      if (find(child, hit || parentMatched)) keep = true
-    }
-    if (keep) included.add(item)
-    return keep
-  }
-  find(root)
-  return { included, count }
-}
 
 // Keep the matching ancestors and the tree's original order even when the
 // matching field is in a closed group or an encoded document.
@@ -40,14 +32,16 @@ function rowsOf(
   { mode, toggles }: Folds,
 ) {
   const rows: Row[] = []
-  function visit(item: Branch, depth: number, index: number) {
+  function visit(item: Branch, depth: number, index: number, prefix: string) {
     if (included && !included.has(item)) return
+    // Keep the folder route stable when a value is edited, including duplicate keys.
+    const id = item.children ? prefix + index + '/' : ''
     const show = depth <= 3 && !item.embedded && (item.type !== 'Range' || index === 0)
-    const open = toggles.get(item) ?? (mode === 'all' || (mode === 'initial' && show))
-    rows.push({ item, depth, open })
-    if (open) item.children?.forEach((child, i) => visit(child, depth + 1, i))
+    const open = toggles.get(id) ?? (mode === 'all' || (mode === 'initial' && show))
+    rows.push({ item, depth, open, id })
+    if (open) item.children?.forEach((child, i) => visit(child, depth + 1, i, id))
   }
-  visit(root, 0, 0)
+  visit(root, 0, 0, '')
   return rows
 }
 
@@ -62,23 +56,27 @@ function highlight(text: string, query: string) {
     {text.slice(at + query.length, end)}{suffix}</>
 }
 
-function NodeMenu({ selection, copy, close }: {
+function NodeMenu({ selection, copy, close, onOpenJson, edit }: {
+  onOpenJson?: Props['onOpenJson']
+  edit?: () => void
   selection: Selection
   copy: Props['copy']
   close: () => void
 }) {
-  const { item, target } = selection
+  const { item, target, point } = selection
   const menu = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const popup = menu.current!
     const rect = target.getBoundingClientRect()
     popup.showPopover()
-    popup.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8)) + 'px'
-    popup.style.top = (rect.bottom + popup.offsetHeight + 8 > window.innerHeight
-      ? rect.top - popup.offsetHeight - 4 : rect.bottom + 4) + 'px'
+    popup.style.left = Math.max(8, Math.min(point?.x ?? rect.left, window.innerWidth - popup.offsetWidth - 8)) + 'px'
+    const below = point?.y ?? rect.bottom
+    const above = point?.y ?? rect.top
+    popup.style.top = Math.max(8, below + popup.offsetHeight + 8 > window.innerHeight
+      ? above - popup.offsetHeight - 4 : below + 4) + 'px'
     popup.querySelector('button')?.focus({ preventScroll: true })
     return () => popup.hidePopover()
-  }, [target])
+  }, [target, point])
   function pick(value: string) {
     close()
     copy(value)
@@ -94,6 +92,20 @@ function NodeMenu({ selection, copy, close }: {
       <button onClick={() => pick(item.xml?.textContent ?? item.raw ?? '')}>
         <Copy size={15} />{item.xml ? '复制节点值' : '复制字段值'}
       </button>
+      {!item.xml && <>
+        <button onClick={() => pick(item.rawKey ? '{' + item.rawKey + ': ' + item.raw + '}' : item.raw!)}>
+          <FileJson size={15} />复制为 JSON
+        </button>
+        {onOpenJson && <button onClick={() => {
+          close()
+          onOpenJson(item.embedded ? JSON.parse(item.raw!).trim() : item.raw!)
+        }}>
+          <SquareArrowOutUpRight size={15} />在新窗口打开
+        </button>}
+        {edit && <button onClick={() => { close(); edit() }}>
+          <Pencil size={15} />编辑节点值
+        </button>}
+      </>}
       {item.xml instanceof Element && (
         <button onClick={() => pick(new XMLSerializer().serializeToString(item.xml!))}>
           <CodeXml size={15} />复制节点 XML
@@ -103,9 +115,66 @@ function NodeMenu({ selection, copy, close }: {
   )
 }
 
-export const Tree = memo(function Tree({ source, language, copy }: Props) {
+function EditNode({ original, root, item, save, close }: {
+  original: string
+  root: Branch
+  item: Branch
+  save: (text: string) => void
+  close: () => void
+}) {
+  const [edit] = useState(() => {
+    try {
+      return jsonEdit(original, root, item)
+    } catch {
+      return null
+    }
+  })
+  const [value, setValue] = useState(edit?.value ?? '')
+  const [invalid, setInvalid] = useState(false)
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { field.current?.select() }, [])
+  function apply() {
+    if (!edit) return
+    let text: string
+    try {
+      text = edit.replace(value.trim())
+    } catch {
+      setInvalid(true)
+      field.current?.focus()
+      return
+    }
+    close()
+    save(text)
+  }
+  return (
+    <Modal title="编辑节点值" close={close} className="node-edit">
+      <code>{item.inner && '内嵌 JSON · '}{item.path}</code>
+      {!edit ? <p role="alert">节点已变化，请重新选择。</p> : <>
+        <textarea ref={field} aria-label="节点值" spellCheck={false} value={value}
+          aria-invalid={invalid} onChange={(event) => { setValue(event.target.value); setInvalid(false) }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              apply()
+            }
+          }} />
+        {invalid ? <p role="alert">请输入有效的 JSON 值，字符串需要用双引号包裹。</p>
+          : <p>使用 JSON 语法，字符串请加双引号。确认后同步修改原文。</p>}
+      </>}
+      <footer>
+        <button className="button" onClick={close}>取消</button>
+        <button className="primary" disabled={!edit} title={mod + ' Enter'} onClick={apply}>应用修改</button>
+      </footer>
+    </Modal>
+  )
+}
+
+export const Tree = memo(function Tree({ source, language, copy, onOpenJson, originalJson, onEditJson }: Props) {
   const [search, setSearch] = useState('')
-  const query = useDeferredValue(search.trim().toLowerCase())
+  const query = useDeferredValue(search.trim())
+  const [cursor, setCursor] = useState(0)
+  const [editing, setEditing] = useState<{ item: Branch; original: string; root: Branch }>()
+  const pendingEdit = useRef<{ text: string; hit: number } | undefined>(undefined)
   // Searching temporarily expands matching paths. Esc restores the original view.
   const [normal, setNormal] = useState(initial)
   const [results, setResults] = useState(expanded)
@@ -123,17 +192,50 @@ export const Tree = memo(function Tree({ source, language, copy }: Props) {
     }
   }, [source, language])
   const filtered = useMemo(() => tree && matches(tree, query), [tree, query])
+  const hits = filtered?.hits
+  const current = hits?.[cursor]
+  const term = filtered?.query ?? ''
   const rows = useMemo(
     () => tree ? rowsOf(tree, filtered?.included, folds) : [],
     [tree, filtered, folds],
   )
-  useLayoutEffect(() => setNormal((old) => old.toggles.size ? { ...old, toggles: new Map() } : old), [tree])
+  useLayoutEffect(() => {
+    if (!pendingEdit.current || pendingEdit.current.text !== originalJson) {
+      setNormal((old) => old.toggles.size ? { ...old, toggles: new Map() } : old)
+    }
+  }, [tree])
   useLayoutEffect(() => {
     setSelection(undefined)
+    const pending = pendingEdit.current
+    pendingEdit.current = undefined
+    if (pending && originalJson === pending.text) {
+      setCursor(Math.max(0, Math.min(pending.hit, (hits?.length ?? 0) - 1)))
+      return
+    }
+    setCursor(0)
     setResults(expanded)
     if (scroller.current) scroller.current.scrollTop = 0
     setFirst(0)
   }, [tree, query])
+  useLayoutEffect(() => setEditing(undefined), [tree, originalJson])
+  function reveal() {
+    const el = scroller.current
+    if (!el || !current) return
+    const index = rows.findIndex(({ item }) => item === current)
+    if (index < 0) return
+    const height = parseFloat(getComputedStyle(el).lineHeight)
+    el.scrollTop = index * height - (el.clientHeight - height) / 2
+    setFirst(Math.floor(el.scrollTop / height))
+    el.scrollLeft = Math.max(0, (rows[index].depth * 1.5 + 5) * height / 1.95 - el.clientWidth / 2)
+  }
+  useLayoutEffect(reveal, [current, rows])
+  function move(by: number) {
+    if (!hits?.length) return
+    const next = (cursor + by + hits.length) % hits.length
+    if (!rows.some(({ item }) => item === hits[next])) setResults(expanded)
+    else if (next === cursor) reveal()
+    setCursor(next)
+  }
   useEffect(() => {
     function focus(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) ||
@@ -160,25 +262,36 @@ export const Tree = memo(function Tree({ source, language, copy }: Props) {
   return (
     <div className="tree tree-panel">
       <div className="tree-bar">
-        <label className="tree-search" title={'搜索键名或值 (' + mod + ' F)'}>
+        <div className="tree-search" title={(language === 'xml' ? '搜索键名或值' : '搜索键名或值，或输入 JSONPath，如 $.items[0].id') + ' (' + mod + ' F)'}>
           <Search size={14} />
-          <input ref={input} aria-label="搜索键名或值" placeholder="搜索键名或值" value={search}
+          <input ref={input} aria-label="搜索键名或值" placeholder={language === 'xml' ? '搜索键名或值' : '搜索键名、值或 JSONPath'} value={search}
             spellCheck={false} onChange={(event) => setSearch(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing && search) {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter' && search) {
+                event.preventDefault()
+                move(event.shiftKey ? -1 : 1)
+              }
+              if (event.key === 'Escape' && search) {
                 event.preventDefault()
                 setSearch('')
               }
             }} />
           {search && (
             <>
-              <span role="status">{filtered?.count}</span>
+              <span role="status">{hits?.length ? (cursor + 1) + '/' + hits.length : '0'}</span>
+              <button title="上一个匹配 (Shift Enter)" aria-label="上一个匹配" disabled={!hits?.length} onClick={() => move(-1)}>
+                <ChevronUp size={15} />
+              </button>
+              <button title="下一个匹配 (Enter)" aria-label="下一个匹配" disabled={!hits?.length} onClick={() => move(1)}>
+                <ChevronDown size={15} />
+              </button>
               <button title="清空搜索" aria-label="清空搜索" onClick={() => { setSearch(''); input.current?.focus() }}>
                 <X size={14} />
               </button>
             </>
           )}
-        </label>
+        </div>
         <button className="icon-button" title="全部展开" aria-label="全部展开" onClick={() => expand('all')}>
           <ChevronsUpDown size={16} />
         </button>
@@ -193,15 +306,23 @@ export const Tree = memo(function Tree({ source, language, copy }: Props) {
           setFirst(Math.floor(el.scrollTop / parseFloat(getComputedStyle(el).lineHeight)))
         }
       }}>
-        {!rows.length && <div className="tree-empty">没有匹配的键名或值</div>}
+        {!rows.length && <div className="tree-empty">{filtered?.empty}</div>}
         <div style={{ paddingTop: start * 1.95 + 'em', paddingBottom: (rows.length - end) * 1.95 + 'em' }}>
-          {rows.slice(start, end).map(({ item, depth, open }, index) => {
+          {rows.slice(start, end).map(({ item, depth, open, id }, index) => {
             const folder = !!item.children?.length
-            const toggle = () => setFolds((old) => ({ ...old, toggles: new Map(old.toggles).set(item, !open) }))
-            const label = <><b>{highlight(item.name || '""', query)}</b>
-              {!item.embedded && <span className={'tree-' + item.type}>{item.children ? item.value : highlight(item.value, query)}</span>}</>
+            const toggle = () => setFolds((old) => ({ ...old, toggles: new Map(old.toggles).set(id, !open) }))
+            const label = <><b>{highlight(item.name || '""', term)}</b>
+              {!item.embedded && <span className={'tree-' + item.type}>{item.children ? item.value : highlight(item.value, term)}</span>}</>
             return (
-              <div key={start + index} className={'tree-line' + (folder ? '' : ' leaf')}>
+              <div key={start + index} className={'tree-line' + (folder ? '' : ' leaf')}
+                aria-current={current === item ? 'true' : undefined}
+                onContextMenu={(event) => {
+                  if (!item.path) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const target = event.currentTarget.querySelector<HTMLButtonElement>('.node-label')!
+                  setSelection({ item, target, point: { x: event.clientX, y: event.clientY } })
+                }}>
                 <span className="tree-guides" style={{ width: depth * 1.5 + 'em' }} />
                 {folder && (
                   <button className="tree-arrow" aria-expanded={open} onClick={toggle}
@@ -210,7 +331,7 @@ export const Tree = memo(function Tree({ source, language, copy }: Props) {
                   </button>
                 )}
                 {item.path ? (
-                  <button className="node-label" title={item.xml ? '复制 XPath 或节点值' : '复制路径或字段值'}
+                  <button className="node-label" title={item.xml ? '复制 XPath 或节点值' : '点击或右键查看节点操作'}
                     onClick={(event) => setSelection({ item, target: event.currentTarget })}>{label}</button>
                 ) : <button className="tree-range" onClick={toggle}>{label}</button>}
                 {item.embedded && (folder ? (
@@ -222,7 +343,16 @@ export const Tree = memo(function Tree({ source, language, copy }: Props) {
           })}
         </div>
       </div>
-      {selection && <NodeMenu selection={selection} copy={copy} close={() => setSelection(undefined)} />}
+      {selection && <NodeMenu selection={selection} copy={copy} onOpenJson={onOpenJson}
+        edit={onEditJson && originalJson !== undefined
+          ? () => setEditing({ item: selection.item, original: originalJson, root: tree }) : undefined}
+        close={() => setSelection(undefined)} />}
+      {editing && editing.root === tree && editing.original === originalJson && onEditJson &&
+        <EditNode {...editing} close={() => setEditing(undefined)} save={(text) => {
+          if (text === originalJson) return
+          pendingEdit.current = { text, hit: hits?.indexOf(editing.item) ?? -1 }
+          onEditJson(text)
+        }} />}
     </div>
   )
 })

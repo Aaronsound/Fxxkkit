@@ -205,6 +205,7 @@
     sans-serif;
 }
 .quick-stage.split-result {
+  min-height: 340px;
   width: calc(100% - 2 * var(--pad));
   padding: 28px 0 var(--pad);
 }

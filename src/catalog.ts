@@ -219,3 +219,17 @@ export function match(id: ToolId, search: string) {
   const haystack = [id, tools[id].name, tools[id].info].join('').toLowerCase().replace(/\s/g, '')
   return haystack.includes(search.trim().toLowerCase().replace(/\s/g, ''))
 }
+
+// Blob encodes JS strings as UTF-8. Only rewrite a conflicting encoding in an
+// actual XML declaration, without touching the editor, comments or attributes.
+export function downloadResult(value: string, name: string, notify: (message: string) => void) {
+  if (/\.xml$/i.test(name)) {
+    const declaration = /^(\s*<\?xml\s+[^?]*?\bencoding\s*=\s*)(["'])([\w.-]+)\2(?=[^?]*\?>)/
+    const match = declaration.exec(value)
+    if (match && match[3].toUpperCase() !== 'UTF-8') {
+      value = match[1] + match[2] + 'UTF-8' + match[2] + value.slice(match[0].length)
+      notify('导出文件的 XML 编码声明已同步为 UTF-8')
+    }
+  }
+  download(value, name)
+}

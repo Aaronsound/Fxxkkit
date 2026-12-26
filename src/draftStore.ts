@@ -1,12 +1,21 @@
 import { ids } from './catalog'
 import type { ToolTab } from './useTabs'
 
-export type QuickDraft = {
+export type QuickStep = {
   label: string
   input: string
-  name?: string
   filename?: string
-  steps?: { input: string; label: string; tree?: boolean }[]
+  tree?: boolean
+  manual?: boolean
+  edited?: boolean
+  paused?: 'cancel' | 'choose'
+}
+export type QuickDraft = QuickStep & {
+  // Undefined means this Markdown editor has no confirmed save to compare against.
+  saved?: boolean
+  name?: string
+  steps?: QuickStep[]
+  future?: QuickStep[]
   submitted?: boolean
 }
 export type QuickWindow = {
@@ -17,7 +26,9 @@ export type QuickWindow = {
   temporary?: boolean
 }
 export function hasQuickInput(draft?: QuickDraft): draft is QuickDraft {
-  return !!draft?.input || !!draft?.steps?.length
+  if (!draft) return false
+  if (draft.steps?.length || draft.future?.length) return true
+  return draft.saved === undefined ? !!draft.input : !draft.saved
 }
 export type DraftSet = {
   tabs: ToolTab[]

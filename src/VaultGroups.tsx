@@ -1,0 +1,94 @@
+import { useState, type FormEvent } from 'react'
+import { Modal } from './ui'
+import type { Account } from './vaultStore'
+
+type Props = {
+  matches: Account[]
+  groups: string[]
+  close: () => void
+  move: (ids: Set<string>, group: string) => Promise<void>
+}
+
+export default function VaultGroups({ matches, groups, close, move }: Props) {
+  const [selected, setSelected] = useState(new Set<string>())
+  const [target, setTarget] = useState('')
+  const [name, setName] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const all = selected.size === matches.length
+  const group = target === 'new' ? name.trim() : target.slice('group:'.length)
+  const valid = target === 'new' ? !!group && group !== '未分组' : !!target
+  const changed = matches.filter((item) => selected.has(item.id) && (item.group || '') !== group)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!valid || !changed.length || saving) return
+    setSaving(true)
+    try {
+      await move(new Set(changed.map((item) => item.id)), group)
+      close()
+    } catch {
+      setError('保存失败，请重试')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal title="批量分组" className="va-modal va-batch" close={() => { if (!saving) close() }}>
+      <form autoComplete="off" onSubmit={submit}>
+        <fieldset disabled={saving}>
+          <div className="va-batch-list">
+            <label>
+              <input
+                type="checkbox" checked={all}
+                ref={(input) => { if (input) input.indeterminate = !all && selected.size > 0 }}
+                onChange={() => setSelected(new Set(all ? [] : matches.map((item) => item.id)))}
+              />
+              全选当前结果
+              <small>已选 {selected.size} / {matches.length}</small>
+            </label>
+            {matches.map((item) => (
+              <label key={item.id}>
+                <input
+                  type="checkbox" checked={selected.has(item.id)}
+                  onChange={(event) => {
+                    const next = new Set(selected)
+                    if (event.target.checked) next.add(item.id)
+                    else next.delete(item.id)
+                    setSelected(next)
+                  }}
+                />
+                <span>
+                  {item.name || new URL(item.url).host}
+                  <small>{item.username}{item.name && ' · ' + new URL(item.url).host}</small>
+                </span>
+                <small>{item.group || '未分组'}</small>
+              </label>
+            ))}
+          </div>
+          <label>
+            目标分组
+            <select value={target} onChange={(event) => setTarget(event.target.value)}>
+              <option value="" disabled>选择分组</option>
+              <option value="new">新建分组…</option>
+              <option value="group:">未分组</option>
+              {groups.filter(Boolean).map((item) => <option key={item} value={'group:' + item}>{item}</option>)}
+            </select>
+          </label>
+          {target === 'new' && (
+            <label>
+              新分组名称
+              <input autoFocus maxLength={40} spellCheck={false} value={name} onChange={(event) => setName(event.target.value)} />
+            </label>
+          )}
+        </fieldset>
+        {target === 'new' && group === '未分组' && <div className="va-error" role="alert">请直接选择“未分组”。</div>}
+        {error && <div className="va-error" role="alert">{error}</div>}
+        <footer>
+          <button type="button" className="button" disabled={saving} onClick={close}>取消</button>
+          <button type="submit" className="primary" disabled={!valid || !changed.length || saving}>确认移动</button>
+        </footer>
+      </form>
+    </Modal>
+  )
+}

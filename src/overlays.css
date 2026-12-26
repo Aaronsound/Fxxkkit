@@ -609,3 +609,58 @@ aside {
     min-height: 480px;
   }
 }
+.modal.window-picker {
+  width: min(500px, 94vw);
+}
+.window-picker label,
+.window-matches button,
+.reopen-window {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  color: var(--icon);
+  padding: 0 12px;
+  height: 42px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.window-picker label {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.window-picker label:focus-within {
+  border-color: var(--accent);
+}
+.window-picker input {
+  background: transparent;
+  border: none;
+  outline: none;
+  width: 100%;
+}
+.window-matches {
+  margin-top: 12px;
+  overflow: auto;
+  max-height: min(44vh, 340px);
+}
+.window-matches p { text-align: center; }
+.window-matches span {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+.window-matches button.highlight { background: var(--tint); }
+.window-matches .highlight span { color: var(--accent); }
+.window-matches button:hover,
+.reopen-window:hover { background: var(--surface); }
+.reopen-window { margin-top: 12px; font-size: 13px; }
+.reopen-window kbd { margin-left: auto; }
+.modal.keyboard-help > div,
+.modal.preferences > div {
+  max-height: 90dvh;
+  overflow: auto;
+}
+.keyboard-help .setting { min-height: 38px; }

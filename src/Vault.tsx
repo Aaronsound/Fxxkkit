@@ -218,17 +218,19 @@ type VaultProps = { title: ReactNode; notify: (message: string) => void }
 
 type Management = '修改主密码' | '导入备份'
 
-function ManageVault({ action, session, close, commit, busy }: {
+function ManageVault({ action, session, close, commit, busy, backup }: {
   action: Management
   session: Session
   close: () => void
   commit: (write: () => Promise<Session>, message: string) => Promise<void>
   busy: boolean
+  backup: () => Promise<boolean>
 }) {
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<ImportPlan>()
   const [selected, setSelected] = useState(new Set<string>())
   const [reading, setReading] = useState(false)
+  const [exported, setExported] = useState(false)
   const importing = action === '导入备份'
   const disabled = busy || reading
   const nothingToImport = !!preview && !preview.additions.length && !selected.size
@@ -273,6 +275,21 @@ function ManageVault({ action, session, close, commit, busy }: {
             {importing && (
               <label>加密备份文件<input name="backup" type="file" accept=".fxxkkit,.workkit" required /></label>
             )}
+            {!importing && (
+              <div className="vault-backup-tip">
+                <div role="status">
+                  {exported ? '已发起下载，请确认备份已保存。' : '建议修改主密码前先导出加密备份。'}
+                  <small>这份备份仍需用当前主密码解锁。</small>
+                </div>
+                <button type="button" onClick={async () => {
+                  setError('')
+                  if (await backup()) setExported(true)
+                  else setError('备份失败，请检查本地存储后重试。')
+                }}>
+                  <Archive size={15} />导出加密备份
+                </button>
+              </div>
+            )}
             <label>
               {importing ? '备份主密码' : '当前主密码'}
               <input name="master" type="password" autoComplete="off" required autoFocus={!importing} />
@@ -283,7 +300,6 @@ function ManageVault({ action, session, close, commit, busy }: {
               <>
                 <label>新主密码<input name="next" type="password" autoComplete="new-password" required placeholder="至少 8 个字符" /></label>
                 <label>确认新主密码<input name="confirm" type="password" autoComplete="new-password" required /></label>
-                <p>旧备份仍需使用创建备份时的主密码。</p>
               </>
             )}
           </fieldset>
@@ -329,6 +345,10 @@ export default function Vault({ title, notify }: VaultProps) {
     }
   }, [lock])
 
+  useLayoutEffect(() => {
+    if (settings.lockOnScreen) return window.fxxkkit?.onScreenLock?.(lock)
+  }, [settings.lockOnScreen, lock])
+
   useEffect(() => {
     if (!session) return
     let deadline = Date.now() + idleLimit
@@ -372,20 +392,22 @@ export default function Vault({ title, notify }: VaultProps) {
   }
 
   async function backup() {
-    if (!session || busy) return
+    if (!session || busy) return false
     const attempt = epoch.current
     setBusy(true)
     try {
       const current = await readVault()
-      if (epoch.current !== attempt || document.hidden) return
+      if (epoch.current !== attempt || document.hidden) return false
       if (current !== session.encrypted) {
         lock()
         notify(new VaultConflict().message)
-        return
+        return false
       }
       download(current, 'Fxxkkit-密码库-' + new Date().toISOString().slice(0, 10) + '.fxxkkit')
+      return true
     } catch {
       if (epoch.current === attempt) notify('备份失败，请检查本地存储后重试。')
+      return false
     } finally {
       if (epoch.current === attempt) setBusy(false)
     }
@@ -423,7 +445,7 @@ export default function Vault({ title, notify }: VaultProps) {
           {management === '安全设置' ? (
             <VaultSettings settings={settings} save={save} close={() => setManagement(undefined)} />
           ) : management && (
-            <ManageVault action={management} session={session} close={() => setManagement(undefined)} commit={commit} busy={busy} />
+            <ManageVault action={management} session={session} close={() => setManagement(undefined)} commit={commit} busy={busy} backup={backup} />
           )}
           <div className="vault-footer">
             <LockKeyhole size={13} />

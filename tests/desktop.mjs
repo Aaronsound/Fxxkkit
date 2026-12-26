@@ -45,6 +45,21 @@ try {
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined')
 
+  // Simulate the OS signal without locking the machine running this test.
+  await page.evaluate(() => {
+    window.lockCount = 0
+    window.stopLock = window.fxxkkit.onScreenLock(() => window.lockCount++)
+  })
+  await desktop.evaluate(({ powerMonitor }) => powerMonitor.emit('lock-screen'))
+  await page.waitForFunction(() => window.lockCount === 1)
+  await page.evaluate(() => {
+    window.stopLock()
+    window.fxxkkit.onScreenLock(() => { window.secondLock = true })
+  })
+  await desktop.evaluate(({ powerMonitor }) => powerMonitor.emit('lock-screen'))
+  await page.waitForFunction(() => window.secondLock)
+  assert.equal(await page.evaluate(() => window.lockCount), 1)
+
   // Intercept the chooser in the test window. Do not open real system dialogs.
   await page.evaluate(() => {
     document.addEventListener(
@@ -73,6 +88,10 @@ try {
   await button('清空输入').click()
   await button('撤销').waitFor()
   await input.press('ControlOrMeta+z')
+  assert.equal(await input.inputValue(), '{"test":123}')
+  await input.press('ControlOrMeta+w')
+  await button('关闭窗口').waitFor()
+  await button('取消').click()
   assert.equal(await input.inputValue(), '{"test":123}')
   await button('压缩').dblclick()
   await page.getByLabel('处理结果').getByText('{"test":123}', { exact: true }).waitFor()
@@ -116,9 +135,30 @@ try {
   assert.notEqual(another.handle, target.handle)
   assert.equal(await readFile(filename, 'utf8'), '第二次')
   assert.equal(await readFile(second, 'utf8'), '副本')
+
+  // Send concurrent requests to the actual main process, bypassing the editor queue.
+  const concurrent = await page.evaluate(([a, b]) => Promise.all([
+    window.fxxkkit.saveDocument(a.name, '修订一', a.handle),
+    window.fxxkkit.saveDocument(b.name, '修改副本', b.handle),
+    window.fxxkkit.saveDocument(a.name, '修订二', a.handle),
+  ]), [target, another])
+  assert.deepEqual(concurrent, [target, another, target])
+  assert.equal(await readFile(filename, 'utf8'), '修订二')
+  assert.equal(await readFile(second, 'utf8'), '修改副本')
   await writeFile(second, '外部编辑')
   assert.equal(await write('过期内容', another.handle), null)
   assert.equal(await readFile(second, 'utf8'), '外部编辑')
+
+  // A picker returning an invalid extension fails only its own job.
+  await desktop.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, path.join(profile, 'invalid.txt'))
+  const afterFailure = await page.evaluate(({ name, handle }) => Promise.allSettled([
+    window.fxxkkit.saveDocument('无效.md', '无效目标'),
+    window.fxxkkit.saveDocument(name, '独立保存', handle),
+  ]).then((results) => results.map((result) => result.status)), target)
+  assert.deepEqual(afterFailure, ['rejected', 'fulfilled'])
+  assert.equal(await readFile(filename, 'utf8'), '独立保存')
 
   // Test the main process deadline without waiting or accessing the real clipboard.
   await desktop.evaluate(({ clipboard }) => {

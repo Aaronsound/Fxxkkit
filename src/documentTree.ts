@@ -8,9 +8,10 @@ export type Branch = {
   value: string
   path?: string
   raw?: string
+  rawKey?: string
   xml?: Node
   children?: Branch[]
-  embedded?: boolean
+  embedded?: string
   inner?: boolean
 }
 
@@ -49,7 +50,7 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
         JSON.parse(decoded)
         const embedded = jsonTree(decoded, true)
         branch.children = embedded.children
-        branch.embedded = true
+        branch.embedded = embedded.type
         branch.value = 'JSON ' + embedded.value
       } catch {
         // Leave ordinary strings such as "{description}" untouched.
@@ -61,8 +62,11 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.name === 'Property') {
       const key = child.firstChild!
-      const label = JSON.parse(source.slice(key.from, key.to))
-      children.push(jsonBranch(source, child.lastChild!, label, path + propertyPath(label), inner))
+      const rawKey = source.slice(key.from, key.to)
+      const label = JSON.parse(rawKey)
+      const field = jsonBranch(source, child.lastChild!, label, path + propertyPath(label), inner)
+      field.rawKey = rawKey
+      children.push(field)
     } else if (type === 'Array' && !['[', ']', ','].includes(child.name)) {
       const index = '[' + children.length + ']'
       children.push(jsonBranch(source, child, index, path + index, inner))
@@ -74,6 +78,95 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
 
 export function jsonTree(source: string, inner = false): Branch {
   return jsonBranch(source, parser.parse(source).topNode.firstChild!, 'root', '$', inner)
+}
+
+// Range rows are presentation-only. Duplicate keys keep their relative order
+// in all three views, even when other keys move during sorting.
+function* childrenOf(parent: Branch) {
+  for (const child of parent.children ?? []) {
+    if (child.type === 'Range') yield* child.children!
+    else yield child
+  }
+}
+
+function routeTo(root: Branch, target: Branch) {
+  const route: { name: string; occurrence: number }[] = []
+  function find(parent: Branch): boolean {
+    if (parent === target) return true
+    if (!parent.children) return false
+    for (const child of childrenOf(parent)) {
+      if (!find(child)) continue
+      let occurrence = 0
+      for (const before of childrenOf(parent)) {
+        if (before === child) break
+        if (before.name === child.name) occurrence++
+      }
+      route.push({ name: child.name, occurrence })
+      return true
+    }
+    return false
+  }
+  if (!find(root)) throw new Error('节点已变化，请重新选择')
+  return route.reverse()
+}
+
+function childAt(source: string, node: SyntaxNode, name: string, occurrence: number) {
+  let index = 0
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'Property') {
+      const key = child.firstChild!
+      if (JSON.parse(source.slice(key.from, key.to)) === name && occurrence-- === 0) return child.lastChild!
+    } else if (node.name === 'Array' && !['[', ']', ','].includes(child.name)) {
+      if ('[' + index++ + ']' === name) return child
+    }
+  }
+  throw new Error('节点已变化，请重新选择')
+}
+
+// Map a UTF-16 offset in decoded JSON back into its quoted string. Re-encode
+// only the edited span so unrelated escape sequences keep their exact spelling.
+function quotedOffset(raw: string, offset: number) {
+  let i = 1
+  while (offset-- > 0) {
+    if (raw[i] === '\\') i += raw[i + 1] === 'u' ? 6 : 2
+    else i++
+  }
+  return i
+}
+
+export function jsonEdit(original: string, root: Branch, target: Branch) {
+  let source = original.replace(/^\s*\uFEFF/, '')
+  const prefix = original.length - source.length
+  const wrappers: { raw: string; start: number; padding: number }[] = []
+  let node = parser.parse(source).topNode.firstChild!
+  for (const step of routeTo(root, target)) {
+    if (node.name === 'String') {
+      const raw = source.slice(node.from, node.to)
+      const decoded: string = JSON.parse(raw)
+      source = decoded.trim()
+      wrappers.push({ raw, start: node.from, padding: decoded.length - decoded.trimStart().length })
+      node = parser.parse(source).topNode.firstChild!
+    }
+    node = childAt(source, node, step.name, step.occurrence)
+  }
+  const value = source.slice(node.from, node.to)
+  if (node.name !== target.type || (!target.children && target.raw !== value)) {
+    throw new Error('节点已变化，请重新选择')
+  }
+  let { from, to } = node
+  for (const { raw, start, padding } of wrappers.reverse()) {
+    from = start + quotedOffset(raw, padding + from)
+    to = start + quotedOffset(raw, padding + to)
+  }
+  return {
+    value,
+    replace(next: string) {
+      // Validate without round-tripping through JS numbers or object properties.
+      JSON.parse(next)
+      for (let i = 0; i < wrappers.length; i++) next = JSON.stringify(next).slice(1, -1)
+      return original.slice(0, prefix + from) + next + original.slice(prefix + to)
+    },
+  }
 }
 
 function xpathLiteral(text: string) {

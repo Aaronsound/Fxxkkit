@@ -38,7 +38,17 @@ try {
     assert.equal(saved.suggestedFilename(), name)
     assert.ok(await readFile(await saved.path(), 'utf8') === text, '保存全文与预览匹配')
   }
-  const selected = () => input.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd))
+  async function locate(line) {
+    await button('定位错误').click()
+    await page.waitForFunction(() => document.activeElement?.matches('textarea[aria-invalid=true]'))
+    const caret = await input.evaluate((el) => {
+      const { value, selectionStart: start, selectionEnd: end } = el
+      const last = value.indexOf('\n', start)
+      return { start, end, line: value.slice(value.lastIndexOf('\n', start - 1) + 1, last === -1 ? undefined : last) }
+    })
+    assert.equal(caret.start, caret.end, '定位只移动光标，不能选中原文')
+    assert.equal(caret.line, line)
+  }
   await page.goto(new URL('../dist/index.html', import.meta.url).href)
   const json = '{"order":"12345","active":true}'
   const encoded = Buffer.from(json).toString('base64')
@@ -71,16 +81,12 @@ try {
   await button('树形').click()
   await page.locator('.tree:visible').getByText(/test/).first().waitFor()
   await input.fill('<root>\n<bad>\n</root>')
-  await button('定位错误').click()
-  await page.waitForFunction(() => document.activeElement?.selectionEnd > document.activeElement?.selectionStart)
-  assert.equal(await selected(), '</root>')
+  await locate('</root>')
 
-  // The first error is beyond four 64 KiB pages. Clicking should select the actual line.
+  // The first error is beyond four 64 KiB pages. Clicking should move the caret to the actual line.
   const invalid = '[\r\n' + '  123,\r\n'.repeat(40000) + '  BAD\r\n]'
   await open('错误.json', invalid)
-  await button('定位错误').click()
-  await page.waitForFunction(() => document.activeElement?.selectionEnd > document.activeElement?.selectionStart)
-  assert.equal(await selected(), '  BAD')
+  await locate('  BAD')
   assert.ok(Number(await page.locator('.composer:visible').getByLabel('输入所在段').inputValue()) >= 4)
   await open('说明.md', '# 订单')
   await output.getByText('订单').waitFor()

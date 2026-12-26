@@ -32,9 +32,19 @@ assert.deepEqual(readCsv(result), {
 
 assert.equal(csv('[{"name":"Alice","age":42},{"name":"Bob"}]', false), 'name,age\nAlice,42\nBob,')
 assert.equal(csv('[{"a,b":"say \\"yes\\"","empty":null}]', false), '"a,b",empty\n"say ""yes""",')
-assert.equal(csv('[{"__proto__":3, "a":1, "\\u0061":2},{}]', false), '__proto__,a\n3,2\n,')
+assert.equal(csv('[{"__proto__":3, "\\u0061":2},{}]', false), '__proto__,a\n3,2\n,')
+
+const names = '[{"name":"A"},{"name":""}]'
+assert.equal(csv(names, false), 'name\nA\n""')
+assert.deepEqual(JSON.parse(csv(csv(names, false), true)), JSON.parse(names))
+assert.equal(csv('[{"x":null},{},{"x":""}]', false), 'x\n""\n""\n""')
+assert.deepEqual(readCsv(csv('[{"x":null},{},{"x":""}]', false)).rows, [[''], [''], ['']])
+assert.throws(() => csv('[{"status":"paid","status":"shipped"}]', false), /第 1 条记录.*"status".*重复/)
+assert.throws(() => csv('[{},{"a":1,"\\u0061":2}]', false), /第 2 条记录.*"a".*重复/)
+assert.throws(() => csv('[{"x":{"a":2}},{"x":[],"x":3}]', false), /第 2 条记录.*"x".*重复/)
+assert.deepEqual(readCsv(csv('[{"x":{"x":1,"x":2}},{"x":3}]', false)).rows, [['{"x":1,"x":2}'], ['3']])
 assert.throws(() => csv('[{"a":1},]', false), /JSON 格式错误/)
 assert.throws(() => csv('[{"a":1},[]]', false), /JSON 对象数组/)
 assert.throws(() => csv('[{}]', false), /没有可转换的字段/)
 assert.deepEqual(JSON.parse(csv('a,b\n001,"x,y"', true)), [{ a: '001', b: 'x,y' }])
-console.log('CSV 转换与数字精度测试通过')
+console.log('CSV 转换、空记录、重复字段与数字精度测试通过')

@@ -1,0 +1,76 @@
+.composer,
+.md-work .md-pane {
+  position: relative;
+}
+.text-mirror {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+  color: transparent;
+  overflow: hidden;
+}
+.text-mirror mark {
+  color: transparent;
+  background: #ffbb3759;
+  box-shadow: 0 0 0 1px #e8a2287a;
+  border-radius: 2px;
+}
+.text-mirror .space {
+  background: radial-gradient(circle, var(--muted) 1px, transparent 1.25px) 0 center / 1ch 1em repeat-x;
+  opacity: .75;
+}
+.text-mirror .tab::before,
+.text-mirror .newline::before {
+  position: absolute;
+  content: '→';
+  color: var(--muted);
+  opacity: .72;
+}
+.text-mirror .newline::before { content: '↵'; }
+.text-find {
+  flex: none;
+  font-size: 12px;
+  padding: 3px 0 9px;
+  color: var(--icon);
+}
+.workspace.writing > .text-find {
+  align-self: stretch;
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.text-find > div {
+  max-width: 540px;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.text-find > div + div { padding: 5px 0 0 28px; }
+.text-find input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+  padding: 6px 9px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.text-find input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.text-find small {
+  font-size: 12px;
+  white-space: nowrap;
+  margin: 0 4px;
+}
+.text-find button { font-size: 12px; padding: 4px; white-space: nowrap; }
+.text-find button:not(:disabled):hover { color: var(--accent); }
+.text-find .icon-button { width: 24px; height: 27px; }
+.opened-heading .opened-title { margin-right: auto; }
+.preferences .choice .menu { max-height: min(32dvh, 245px); overflow: auto; }
+.editor .cm-line .cm-highlightSpace { background-image: radial-gradient(circle, var(--muted) 1px, transparent 1.2px); }
+.editor .cm-highlightTab::before { color: var(--muted); }

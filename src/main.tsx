@@ -27,10 +27,13 @@ import { Choice, IconButton, Modal, ToolIcon } from './ui'
 import { readOrder, useToolSort } from './useToolSort'
 import { numbered, useTabs, type TabKey, type ToolTab } from './useTabs'
 import { useDrafts } from './useDrafts'
+import { ShowWhitespace } from './TextTools'
 import Workspace from './Workspace'
 import Charm, { CharmPicker, readCharm, type CharmId } from './Charm'
-import QuickWindows from './QuickWindows'
+import WindowPicker, { adjacent, useClosedWindows } from './WindowPicker'
+import QuickWindows, { windowInfo } from './QuickWindows'
 import { useQuickWindows } from './useQuickWindows'
+import { fileAction } from './useQuickFiles'
 import { readTextFile } from './readTextFile'
 import TabMenu from './TabMenu'
 import JsonPair from './JsonPair'
@@ -51,6 +54,7 @@ const defaults = {
   collapsed: false,
   wrap: true,
   indent: '  ',
+  showWhitespace: false,
   fontSize: 14,
 }
 function readPreferences(): typeof defaults {
@@ -66,7 +70,7 @@ function readPreferences(): typeof defaults {
     return defaults
   }
 }
-type WindowName = 'settings' | 'shortcuts' | 'confirm' | 'charm'
+type WindowName = 'windows' | 'settings' | 'shortcuts' | 'confirm' | 'charm'
 type Prompt = { title: string; description: string; action: string; run: () => void }
 
 function Logo({ children }: { children?: React.ReactNode }) {
@@ -84,6 +88,7 @@ function App() {
   const { toolOrder, dark, collapsed, charm } = prefs
   const [minimal, setMinimal] = useState(prefs.startMinimal)
   const quick = useQuickWindows()
+  const closed = useClosedWindows()
   const changeCharm = (charm: CharmId) => {
     preferences({ charm })
     if (charm === 'none') toast('已关闭挂饰，可从设置旁的星光图标重新开启')
@@ -124,6 +129,7 @@ function App() {
     prefs.autoSaveDrafts,
     snapshot,
     (saved) => {
+      closed.clear()
       session.restore(saved.tabs, saved.current)
       quick.restore(saved.quick, saved.quickCurrent)
       switchMode(saved.quick.length > 0 && (saved.minimal || !saved.tabs.length))
@@ -217,15 +223,33 @@ function App() {
     setPrompt(options)
     setDialog('confirm')
   }
+  function reopen() {
+    const entry = closed.last
+    if (!entry) return toast('没有可恢复的普通窗口')
+    closed.pop()
+    if ('tab' in entry) {
+      switchMode(false)
+      session.reopen(entry.tab)
+    } else if (entry.quick.draft) {
+      switchMode(true)
+      quick.openFiles([entry.quick.draft], false)
+    }
+  }
+  function pickWindow() {
+    finishNavigation()
+    setDialog('windows')
+  }
   function closeTab(tab: ToolTab) {
     const close = () => {
+      closed.remember([{ tab }])
       session.close(tab.key)
       if (tabs.length === 1) setFocused(false)
     }
     if (tab.draft.touched) {
       ask({
         title: '关闭「' + tab.name + '」？',
-        description: '当前输入会被清除，请确认已保存需要的内容。',
+        description: tab.temporary ? '临时窗口关闭后无法恢复，请确认已保存需要的内容。'
+          : '关闭后会清除本地草稿。本次运行期间可按 ' + mod + ' Shift T 恢复最近关闭的普通窗口。',
         action: '关闭工具',
         run: close,
       })
@@ -234,13 +258,14 @@ function App() {
   function closeOthers(tab: ToolTab) {
     const close = () => {
       finishNavigation()
+      closed.remember(tabs.filter((item) => item.key !== tab.key).map((tab) => ({ tab })))
       session.closeOthers(tab.key)
     }
     const edited = tabs.filter((item) => item !== tab && item.draft.touched && item.draft.input)
     if (!edited.length) return close()
     ask({
       title: '关闭其他窗口？',
-      description: '将保留「' + tab.name + '」，其余窗口中 ' + edited.length + ' 份未保存的内容会被清除。',
+      description: '将保留「' + tab.name + '」，其余窗口中 ' + edited.length + ' 份未保存内容将关闭。临时窗口无法恢复。',
       action: '关闭其他窗口',
       run: close,
     })
@@ -324,28 +349,19 @@ function App() {
 
   async function load(file?: File, forceNew = false) {
     if (!file) return
-    const ext = file.name.split('.').pop()!.toLowerCase()
-    const types: Record<string, ToolId> = {
-      xml: 'xml',
-      md: 'md',
-      markdown: 'md',
-      json: 'json',
-      csv: 'csv',
-    }
     const fallback = tool && !['password', 'time', 'uuid', 'vault'].includes(tool) ? tool : 'text'
-    const id = Object.hasOwn(types, ext) ? types[ext] : fallback
     try {
       const text = await readTextFile(file)
+      const detected = await fileAction(file.name, text, prefs.autoDetectPaste)
+      const action = detected?.transform ? undefined : detected
+      const id = action?.id ?? fallback
       const draft = {
         input: text,
         filename: file.name,
         touched: false,
         revealEnd: false,
-        mode: ['xml', 'json', 'csv'].includes(id)
-          ? 0
-          : active?.id === id
-            ? active.draft.mode
-            : sample(id).mode,
+        mode: action?.mode ?? (active?.id === id ? active.draft.mode : sample(id).mode),
+        ...(action?.from ? { from: action.from, to: action.to } : {}),
       }
       if (
         !forceNew &&
@@ -379,6 +395,38 @@ function App() {
       )
         return
       const modKey = e.metaKey || e.ctrlKey
+      if (modKey && !e.altKey) {
+        if (e.code === 'KeyP' && !e.shiftKey) {
+          e.preventDefault()
+          return pickWindow()
+        }
+        if (e.code === 'KeyT' && e.shiftKey) {
+          e.preventDefault()
+          if (!e.repeat) reopen()
+          return
+        }
+        if (!minimal && e.code === 'KeyW' && !e.shiftKey) {
+          e.preventDefault()
+          if (!e.repeat && active) closeTab(active)
+          return
+        }
+        if (!minimal && e.ctrlKey && e.key === 'Tab' && tabs.length) {
+          e.preventDefault()
+          return select(adjacent(tabs.map((tab) => tab.key), current, e.shiftKey))
+        }
+        if (['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)) {
+          e.preventDefault()
+          const step = e.code === 'Minus' || e.code === 'NumpadSubtract' ? -1 : 1
+          const fontSize = e.code.endsWith('0') ? defaults.fontSize : Math.max(12, Math.min(24, prefs.fontSize + step))
+          preferences({ fontSize })
+          return toast('代码字号 ' + fontSize + ' px')
+        }
+        if (e.key === '/') {
+          e.preventDefault()
+          endSearch()
+          return setDialog('shortcuts')
+        }
+      }
       if (modKey && e.shiftKey && e.code === 'Space') {
         e.preventDefault()
         if (!e.repeat) switchMode(!minimal)
@@ -411,7 +459,7 @@ function App() {
       }
       if (!e.metaKey && !e.ctrlKey) return
       const name = e.key.toLowerCase()
-      if (!['k', 'b', ',', '/'].includes(name)) return
+      if (!['k', 'b', ','].includes(name)) return
       e.preventDefault()
       if (name === 'b') {
         if (focused) toggleFocus()
@@ -419,7 +467,7 @@ function App() {
       } else if (name === 'k') search()
       else {
         endSearch()
-        setDialog(name === '/' ? 'shortcuts' : 'settings')
+        setDialog('settings')
       }
     }
     window.addEventListener('keydown', key)
@@ -550,7 +598,7 @@ function App() {
   const visibleTools = tabs.filter((tab) => tab.id !== 'vault' || (tab.key === current && !minimal))
   const documents = tabs.filter((tab) => tab.id === 'md' && !!tab.temporary === !!active?.temporary)
   return (
-    <div
+    <ShowWhitespace value={prefs.showWhitespace}><div
       className={
         'app' +
         (dark ? ' dark' : '') +
@@ -676,6 +724,7 @@ function App() {
                   <Layers size={18} />
                   <span>已打开</span>
                 </button>
+                <IconButton label={'切换窗口 (' + mod + ' P)'} icon={Search} run={pickWindow} size={15} />
                 <IconButton label="打开工具" icon={Plus} run={search} size={16} />
               </div>
               <div className="opened-list" {...tabSort.list(0)}>
@@ -728,6 +777,7 @@ function App() {
                 send={send}
                 documents={documents}
                 onSaved={(name, modified) => saved(tab, name, modified)}
+                openJson={(input) => open('json', { input, mode: 0, touched: true }, tab.temporary)}
                 newInstance={() => open(tab.id, undefined, tab.temporary)}
                 changeIndent={(indent) => {
                   session.update(tab.key, { indent })
@@ -800,6 +850,8 @@ function App() {
         <QuickWindows
           key={drafts.restored}
           windows={quick}
+          onPick={pickWindow}
+          remember={(items) => closed.remember(items.map((quick) => ({ quick })))}
           focused={focused}
           toggleFocus={toggleFocus}
           visible={minimal}
@@ -815,7 +867,12 @@ function App() {
           onSettings={() => setDialog('settings')}
           onOpen={open}
           confirmReplace={(kind, task) =>
-            ask(kind === 'result' ? {
+            ask(kind === 'branch' ? {
+              title: '从当前步骤重新处理？',
+              description: '继续会替换后续步骤中的手动修改。要找回这些修改，请取消并点“前进”。',
+              action: '重新处理',
+              run: task,
+            } : kind === 'result' ? {
               title: '将结果用作输入？',
               description: prefs.autoDetectPaste
                 ? '结果将替换当前原文，并重新识别适合的操作。'
@@ -824,7 +881,7 @@ function App() {
               run: task,
             } : {
               title: '替换当前输入？',
-              description: '打开文件后，输入框中的内容将被替换。',
+              description: '打开文件后，当前输入和处理步骤将被替换。',
               action: '打开文件',
               run: task,
             })
@@ -871,6 +928,21 @@ function App() {
         </div>
       )}
       {drafts.prompt}
+      {dialog === 'windows' && (
+        <WindowPicker close={closeDialog} reopen={closed.last ? reopen : undefined} items={[
+          ...quick.items.filter((item) => item.submitted).map((item) => {
+            const { action, name } = windowInfo(item)
+            return { key: item.key, name, id: action.id,
+              active: minimal && quick.current === item.key && quick.vault !== 'active',
+              select: () => { switchMode(true); quick.select(item.key) } }
+          }),
+          ...(quick.vault === 'closed' ? [] : [{ key: 'vault', name: '密码库', id: 'vault' as const,
+            active: minimal && quick.vault === 'active',
+            select: () => { switchMode(true); quick.setVault('active') } }]),
+          ...tabs.map((tab) => ({ key: tab.key, name: tab.name, id: tab.id,
+            active: !minimal && current === tab.key, select: () => { switchMode(false); select(tab.key) } })),
+        ]} />
+      )}
       {dialog === 'confirm' && prompt && (
         <Modal title={prompt.title} close={closeDialog}>
           <p>{prompt.description}</p>
@@ -899,7 +971,7 @@ function App() {
         </Modal>
       )}
       {dialog === 'settings' && (
-        <Modal title="设置" close={closeDialog}>
+        <Modal title="设置" close={closeDialog} className="preferences">
           <div className="setting">
             启动时打开
             <Choice
@@ -926,10 +998,16 @@ function App() {
             代码字号
             <Choice
               name="代码字号"
-              choices={['12 px', '13 px', '14 px', '15 px', '16 px']}
+              choices={Array.from({ length: 13 }, (_, i) => (12 + i) + ' px')}
               value={prefs.fontSize - 12}
               onSelect={(i) => preferences({ fontSize: 12 + i })}
             />
+          </div>
+          <div className="setting">
+            显示不可见字符
+            <button aria-label="显示不可见字符" className="switch" role="switch"
+              aria-checked={prefs.showWhitespace}
+              onClick={() => preferences({ showWhitespace: !prefs.showWhitespace })} />
           </div>
           <div className="setting">
             自动换行
@@ -947,7 +1025,7 @@ function App() {
           <div className="setting">
             <div>
               粘贴时自动识别
-              <small id="auto-detect-hint">极简模式下，根据粘贴内容自动选择操作</small>
+              <small id="auto-detect-hint">识别极简粘贴内容和两种模式下的未知类型文件</small>
             </div>
             <button
               aria-label="粘贴时自动识别"
@@ -979,7 +1057,7 @@ function App() {
                   title: '关闭自动保存草稿？',
                   description: '本机所有窗口的草稿副本将被清除。当前编辑内容和密码库不受影响。',
                   action: '关闭并清除',
-                  run: () => preferences({ autoSaveDrafts: false }),
+                  run: () => { closed.clear(); preferences({ autoSaveDrafts: false }) },
                 })
               }}
             />
@@ -987,13 +1065,19 @@ function App() {
         </Modal>
       )}
       {dialog === 'shortcuts' && (
-        <Modal title="键盘快捷键" close={closeDialog}>
+        <Modal title="键盘快捷键" close={closeDialog} className="keyboard-help">
           {Object.entries({
-            搜索工具: 'K',
+            '工作区搜索工具': 'K',
+            切换窗口: 'P',
+            关闭当前窗口: 'W',
+            恢复上次关闭的普通窗口: 'Shift T',
+            查找: 'F',
+            查找替换: mac ? 'Shift H' : 'H',
+            '放大 / 缩小 / 重置字号': '+ / − / 0',
             切换侧边栏: 'B',
             打开文件: 'O',
             格式化或转换: 'Enter',
-            '保存文档 / 极简结果': 'S',
+            '保存文档 / 处理结果': 'S',
             'Markdown 另存为': 'Shift S',
             设置: ',',
             快捷键: '/',
@@ -1005,6 +1089,10 @@ function App() {
               </kbd>
             </div>
           ))}
+          <div className="setting">
+            下一个 / 上一个窗口
+            <kbd>Ctrl Tab / Ctrl Shift Tab</kbd>
+          </div>
           <div className="setting">
             上下移动选中的工具
             <kbd>{moveKeys}</kbd>
@@ -1023,7 +1111,7 @@ function App() {
           </div>
         </Modal>
       )}
-    </div>
+    </div></ShowWhitespace>
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)

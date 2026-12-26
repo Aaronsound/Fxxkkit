@@ -1,6 +1,6 @@
 import type { Draft, ToolId } from './catalog'
 import { convert } from './convert'
-import type { Change } from './jsonCompare'
+import type { Change, CompareOptions } from './jsonCompare'
 import type { PasteKind } from './detectPaste'
 import TransformWorker from './transform.worker?worker&inline'
 
@@ -8,7 +8,7 @@ export const workerThreshold = 256 * 1024
 export const maxFileBytes = 20 * 1024 * 1024
 export const isLargeText = (value: string) => value.length >= workerThreshold
 
-type CompareJob = { kind: 'compare'; left: string; right: string }
+type CompareJob = { kind: 'compare'; left: string; right: string; options?: CompareOptions }
 export type Job =
   | CompareJob
   | { kind: 'file'; file: File }

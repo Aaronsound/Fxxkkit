@@ -121,3 +121,60 @@
 .tree .node-menu small {
   font-size: 12px;
 }
+.tree-search [role="status"] {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.tree-search button {
+  flex: none;
+}
+.tree-search button + button {
+  margin-left: -4px;
+}
+.tree-line[aria-current="true"] {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tint) 68%, transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.modal.node-edit {
+  width: min(500px, 95vw);
+  font: 14px/1.5 system-ui, sans-serif;
+  white-space: normal;
+  overflow: auto;
+}
+.node-edit code {
+  display: block;
+  max-height: 15vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font: 13px/1.6 var(--mono);
+  color: var(--accent);
+  user-select: text;
+}
+.node-edit textarea {
+  display: block;
+  width: 100%;
+  height: min(150px, 32vh);
+  margin-top: 10px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font: 14px/1.65 var(--mono);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+  outline: none;
+}
+.node-edit textarea:focus {
+  border-color: var(--accent);
+}
+.node-edit textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.node-edit p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.node-edit [role="alert"] {
+  color: var(--danger);
+}

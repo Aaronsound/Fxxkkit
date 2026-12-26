@@ -5,6 +5,7 @@ export type Account = {
   username: string
   password: string
   group?: string
+  note?: string
 }
 
 type Envelope = { version: 1; salt: string; iv: string; data: string }
@@ -151,6 +152,7 @@ function isAccount(value: unknown): value is Account {
   if (!value || typeof value !== 'object') return false
   const account = value as Record<string, unknown>
   if (account.group !== undefined && typeof account.group !== 'string') return false
+  if (account.note !== undefined && typeof account.note !== 'string') return false
   if (!['id', 'name', 'url', 'username', 'password'].every((k) => typeof account[k] === 'string'))
     return false
   const url = new URL(String(account.url))
@@ -223,14 +225,14 @@ export type ImportPlan = {
   ambiguous: number
 }
 
-function identity(item: Account) {
+export function loginIdentity(item: Pick<Account, 'url' | 'username'>) {
   return JSON.stringify([new URL(item.url).href, item.username])
 }
 
 function byLogin(accounts: Account[]) {
   const logins = new Map<string, Account[]>()
   for (const item of accounts) {
-    const key = identity(item)
+    const key = loginIdentity(item)
     const matches = logins.get(key)
     if (matches) matches.push(item)
     else logins.set(key, [item])
@@ -247,11 +249,11 @@ export function planImport(existing: Account[], incoming: Account[]): ImportPlan
   const backupLogins = byLogin(incoming)
   const plan: ImportPlan = { additions: [], changes: [], same: 0, ambiguous: 0 }
   for (const backup of incoming) {
-    const login = identity(backup)
+    const login = loginIdentity(backup)
     const localById = localIds.get(backup.id)
     const matches = localLogins.get(login) ?? []
     const local = localById || matches[0]
-    if (!localById || identity(localById) !== login) {
+    if (!localById || loginIdentity(localById) !== login) {
       if (
         backupLogins.get(login)!.length > 1 ||
         matches.length > 1 ||
@@ -271,6 +273,7 @@ export function planImport(existing: Account[], incoming: Account[]): ImportPlan
     if (new URL(local.url).href !== new URL(backup.url).href) fields.push('网址')
     if (local.name !== backup.name) fields.push('名称')
     if ((local.group || '') !== (backup.group || '')) fields.push('分组')
+    if ((local.note || '') !== (backup.note || '')) fields.push('备注')
     if (fields.length) plan.changes.push({ local, backup, fields })
     else plan.same++
   }

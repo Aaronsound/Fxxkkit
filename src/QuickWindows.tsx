@@ -1,5 +1,7 @@
 import { Activity, useEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, PanelLeft, PanelLeftOpen, Pencil, Plus, Settings2, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, Search, PanelLeft, PanelLeftOpen, Pencil, Plus, Settings2, X, XCircle } from 'lucide-react'
+import { adjacent } from './WindowPicker'
+import { mod } from './catalog'
 import QuickMode from './QuickMode'
 import Vault from './Vault'
 import { IconButton, Popover, ToolIcon } from './ui'
@@ -19,11 +21,13 @@ type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'indent'
   visible: boolean
   onExit: () => void
   onSettings: () => void
+  onPick: () => void
+  remember: (items: QuickWindow[]) => void
   notify: (message: string) => void
   ask: (prompt: { title: string; description: string; action: string; run: () => void }) => void
 }
 
-function windowInfo({ draft, generator, temporary, key }: QuickWindow) {
+export function windowInfo({ draft, generator, temporary, key }: QuickWindow) {
   const action = actions.find((item) => item.label === (generator || draft?.label)) ?? actions[0]
   const number = key.slice(6)
   // Never use temporary content or filenames in the tab, title tooltip or accessible label.
@@ -38,7 +42,7 @@ function needsConfirmation(item: QuickWindow) {
 }
 
 export default function QuickWindows({
-  windows, visible, logo, charmShortcut, onExit, onSettings, notify, ask, ...props
+  windows, visible, logo, charmShortcut, onExit, onSettings, notify, ask, remember, onPick, ...props
 }: Props) {
   const { items, current, vault, setVault, select, create, close, update, submit, rename } = windows
   const [renaming, setRenaming] = useState<string>()
@@ -93,26 +97,36 @@ export default function QuickWindows({
   function closeWindow(key: string) {
     if (key === 'vault') return setVault('closed')
     const item = items.find((item) => item.key === key)
-    if (!item || !needsConfirmation(item)) return close(key)
+    if (!item) return
+    const run = () => {
+      remember([item])
+      close(key)
+    }
+    if (!needsConfirmation(item)) return run()
     ask({
       title: item.temporary ? '关闭临时窗口？' : '关闭这个窗口？',
       description: item.temporary
         ? '临时窗口不保存草稿。关闭后，输入和结果无法恢复。'
-        : '关闭后将清除这个窗口的输入、结果和本地草稿。',
+        : item.generator
+          ? '生成结果不会保存，关闭后无法恢复。'
+          : '关闭后会清除本地草稿。本次运行期间可按 ' + mod + ' Shift T 恢复最近关闭的普通窗口。',
       action: '关闭窗口',
-      run: () => close(key),
+      run,
     })
   }
   function closeOthers(key: string) {
     const others = opened.filter((item) => item.key !== key)
-    const run = () => windows.closeOthers(key)
+    const run = () => {
+      remember(others)
+      windows.closeOthers(key)
+    }
     if (!others.some(needsConfirmation)) return run()
     const vaultNotice = key !== 'vault' && vault !== 'closed' ? '密码库也会锁定并关闭。' : ''
     const pendingNotice = items.some((item) => !item.submitted && hasQuickInput(item.draft))
       ? '未执行的输入会保留。' : ''
     ask({
       title: '关闭其他窗口？',
-      description: '将清除另外 ' + others.length + ' 个窗口的输入、结果和本地草稿。' + vaultNotice + pendingNotice,
+      description: '将关闭另外 ' + others.length + ' 个窗口并清除对应草稿。临时窗口和生成结果无法恢复。' + vaultNotice + pendingNotice,
       action: '关闭其他窗口',
       run,
     })
@@ -126,8 +140,32 @@ export default function QuickWindows({
     task()
   }
 
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!visible || renaming || event.defaultPrevented || event.isComposing || event.altKey ||
+        document.querySelector('dialog[open]')) return
+      if (event.ctrlKey && event.key === 'Tab' && keys.length) {
+        event.preventDefault()
+        setContext(undefined)
+        const next = adjacent(keys, selected, event.shiftKey)
+        navigate(() => next === 'vault' ? setVault('active') : select(next))
+      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyW') {
+        event.preventDefault()
+        if (event.repeat) return
+        setContext(undefined)
+        if (inVault || activeWindow?.submitted || temporary) closeWindow(selected)
+        else notify('当前没有已打开的窗口')
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
+
   const newMenu = (
     <Popover label="新建窗口选项" className="quick-new-options" trigger={<ChevronDown size={15} />}>
+      <button aria-label="切换窗口" onClick={onPick}>
+        <Search size={16} />切换窗口<kbd>{mod} P</kbd>
+      </button>
       <button aria-label={tempAction} onClick={openTemp}>
         <EyeOff size={16} />
         <span>
@@ -264,7 +302,8 @@ export default function QuickWindows({
               <QuickMode {...props} active={active} windowKey={key} initialDraft={draft}
                 submitted={!!submitted} onSubmit={submit} logo={logo} temporary={!!temporary}
                 notify={notify} onOpenFiles={files.choose}
-                onDraft={update} onVault={() => setVault('active')} />
+                openJson={(input) => windows.openFiles([{ input, label: 'JSON 格式化' }], !!temporary)}
+                onSaved={windows.saved} onDraft={update} onVault={() => setVault('active')} />
             </Activity>
           )
         })}

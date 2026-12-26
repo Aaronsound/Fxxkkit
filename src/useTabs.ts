@@ -64,6 +64,17 @@ export function useTabs(defaults: EditorSettings) {
     })
   }
 
+  function reopen(original: ToolTab) {
+    setSession((state) => {
+      const key: TabKey = `tab-${state.nextKey}`
+      let name = original.name
+      let suffix = 1
+      while (state.tabs.some((tab) => tab.name === name)) name = original.name + ' ' + ++suffix
+      const tab = { ...original, key, name }
+      return { tabs: [...state.tabs, tab], current: key, nextKey: state.nextKey + 1 }
+    })
+  }
+
   function closeOthers(key: TabKey) {
     setSession((state) => {
       const keep = state.tabs.find((tab) => tab.key === key)
@@ -109,5 +120,5 @@ export function useTabs(defaults: EditorSettings) {
     setSession((state) => ({ ...state, tabs: state.tabs.map((tab) => ({ ...tab, wrap })) }))
   }
 
-  return { tabs, current, active, select, create, close, closeOthers, update, reorder, wrapAll, restore }
+  return { tabs, current, active, select, create, reopen, close, closeOthers, update, reorder, wrapAll, restore }
 }

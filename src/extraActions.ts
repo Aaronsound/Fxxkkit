@@ -38,18 +38,30 @@ function jsonKeys(input: string) {
   return JSON.stringify([...keys], null, 2)
 }
 
-function queryJson(input: string) {
+// Split on the original URL delimiters. An encoded '&', '#' or '+' belongs
+// to a field and must not become a separator, fragment or space.
+export function urlQuery(input: string) {
   const [source] = input.trim().split('#', 1)
+  if (/^[^/?=]*=/.test(source)) return source
   const mark = source.indexOf('?')
-  const raw = /^[^/?&=]*=/.test(source)
-  const query = raw ? source : mark < 0 ? '' : source.slice(mark + 1)
+  return mark < 0 ? '' : source.slice(mark + 1)
+}
+
+function decodeField(text: string) {
   try {
-    decodeURIComponent(query)
+    return decodeURIComponent(text.replace(/\+/g, ' '))
   } catch {
     throw new Error('URL 参数编码无效，请检查百分号转义')
   }
+}
+
+function queryJson(input: string) {
   const params: Record<string, string | string[]> = Object.create(null)
-  for (const [key, value] of new URLSearchParams(query)) {
+  for (const pair of urlQuery(input).split('&')) {
+    if (!pair) continue
+    const equal = pair.indexOf('=')
+    const key = decodeField(equal < 0 ? pair : pair.slice(0, equal))
+    const value = equal < 0 ? '' : decodeField(pair.slice(equal + 1))
     const prior = params[key]
     if (Array.isArray(prior)) prior.push(value)
     else params[key] = prior === undefined ? value : [prior, value]

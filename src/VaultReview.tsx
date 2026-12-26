@@ -41,7 +41,7 @@ export default function VaultReview({ plan, selected, setSelected, disabled }: P
                 <div className="vault-change" key={local.id} data-replace={replace}>
                   <div>
                     <strong>{summary(local)}</strong>
-                    {fields.some((field) => field !== '密码') && <small>备份 · {summary(backup)}</small>}
+                    {fields.some((field) => field !== '密码' && field !== '备注') && <small>备份 · {summary(backup)}</small>}
                     <small>{fields.join('、')}有变更</small>
                   </div>
                   <select

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
-import type { QuickDraft } from './draftStore'
+import type { QuickDraft, QuickStep } from './draftStore'
 import {
   ArrowRight,
   ChevronLeft,
+  ChevronRight,
   FilePenLine,
   ArrowUp,
   ArrowUpRight,
@@ -20,11 +21,14 @@ import {
   PanelRightOpen,
   X,
 } from 'lucide-react'
-import { download, mod, sample, type Draft, type ToolId } from './catalog'
+import { downloadResult, mod, sample, type Draft, type ToolId } from './catalog'
 import { background, isLargeText, workerThreshold } from './background'
 import TextPages from './TextPages'
+import { keepLineEnd, TextMirror, useScrollPair, useTextSearch } from './TextTools'
+import QuickTextarea from './QuickTextarea'
 import { usePaneSplit } from './PaneDivider'
 import { detectPaste } from './detectPaste'
+import { fileAction } from './useQuickFiles'
 import { readTextFile } from './readTextFile'
 import { IconButton } from './ui'
 import { renderMarkdown } from './Markdown'
@@ -34,9 +38,9 @@ import { JsonTools, JsonViewSwitch } from './QuickJsonTools'
 import { useQuickResult } from './useQuickResult'
 import { resolveDetectedAction } from './quickDetection'
 import QuickUndo from './QuickUndo'
-import { useNextAction } from './nextAction'
+import { nextActionInput, urlQueryStep, useNextAction } from './nextAction'
 import { resultFilename, useMarkdownSave } from './documents'
-import { errorOffset, localOffset, highlightLine, type Jump } from './errorLocation'
+import { errorOffset, type Jump } from './errorLocation'
 import './quick.css'
 import './flow.css'
 
@@ -47,7 +51,9 @@ type Detection = 'paste' | 'result'
 type Cleared = {
   input: string
   filename?: string
-  steps: NonNullable<QuickDraft['steps']>
+  steps: QuickStep[]
+  future: QuickStep[]
+  edited: boolean
   expiresAt: number
   detection?: Detection
   paused?: 'cancel' | 'choose'
@@ -67,12 +73,14 @@ type Props = {
   onVault: () => void
   copy: (text: string) => Promise<boolean>
   initialDraft?: QuickDraft
+  onSaved: (key: string, filename: string, content: string) => void
   onDraft: (key: string, draft: QuickDraft, generator?: string) => void
   temporary: boolean
   notify: (message: string) => void
+  openJson: (input: string) => void
   onOpenFiles: (files: File[]) => void
   onOpen: (id: ToolId, draft: Partial<Draft>, temporary?: boolean) => void
-  confirmReplace: (kind: 'file' | 'result', task: () => void) => void
+  confirmReplace: (kind: 'file' | 'result' | 'branch', task: () => void) => void
 }
 
 export default function QuickMode({
@@ -90,10 +98,12 @@ export default function QuickMode({
   copy,
   initialDraft,
   onDraft,
+  onSaved,
   onOpen,
   temporary,
   notify,
   onOpenFiles,
+  openJson,
   confirmReplace,
 }: Props) {
   const [action, setAction] = useState(
@@ -101,10 +111,18 @@ export default function QuickMode({
   )
   const [sourceText, setSourceText] = useState(initialDraft?.input ?? '')
   const [filename, setFilename] = useState(initialDraft?.filename)
-  const [steps, setSteps] = useState<NonNullable<QuickDraft['steps']>>(initialDraft?.steps ?? [])
+  const [steps, setSteps] = useState<QuickStep[]>(initialDraft?.steps ?? [])
+  const [future, setFuture] = useState<QuickStep[]>(initialDraft?.future ?? [])
+  const [edited, setEdited] = useState(initialDraft?.edited ?? false)
   const [jump, setJump] = useState<Jump>()
-  const visiblePage = useRef({ part: '', start: 0 })
-  const mdSave = useMarkdownSave(notify)
+  const [mdPage, setMdPage] = useState<Jump>()
+  const [savedText, setSavedText] = useState(initialDraft?.saved ? initialDraft.input : undefined)
+  const mdSave = useMarkdownSave(notify, sourceText)
+  function resetDocument() {
+    mdSave.reset()
+    setMdPage(undefined)
+    setSavedText(undefined)
+  }
   const [options, setOptions] = useState({ uuid: '', password: '' })
   const [reveal, setReveal] = useState(false)
   const [tree, setTree] = useState(false)
@@ -114,6 +132,8 @@ export default function QuickMode({
   const [loading, setLoading] = useState(false)
   const [drag, setDrag] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
+  const preview = useRef<HTMLElement>(null)
+  const syncScroll = useScrollPair()
   const file = useRef<HTMLInputElement>(null)
   const fileTask = useRef<AbortController | null>(null)
   const [detecting, setDetecting] = useState<Detection>()
@@ -134,13 +154,24 @@ export default function QuickMode({
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'uuid' || id === 'password'
   const input = generator ? options[id] : sourceText
+  function changeInput(text: string) {
+    if (!generator) setEdited(true)
+    edit(text)
+  }
+  const find = useTextSearch(!generator && active, input, changeInput, notify)
+  useEffect(() => {
+    if (find.visible && window.innerWidth <= 760) setFolded(true)
+  }, [find.visible])
+  const linked = markdown && isLargeText(input)
+  const navigatePage = linked ? (offset: number) => setMdPage({ offset }) : undefined
+  const targetPage = find.match ?? (linked ? mdPage : jump)
   const conversion = useQuickResult(input, action, generator ? '' : indent, submitted && !detecting)
   const { result, paused } = conversion
   const error = fileError || conversion.error
   const busy = conversion.busy || loading || !!detecting
   const errorAt = useMemo(() => errorOffset(input, conversion.error), [input, conversion.error])
   const json = id === 'json' || (id === 'csv' && mode === 1)
-  const nextAction = useNextAction(action, !busy && !json && autoDetectPaste ? result : undefined)
+  const nextAction = useNextAction(action, !busy && !json && autoDetectPaste ? result : undefined, input)
   const limited = !!result && result.length > 2 * 1024 * 1024
   const treeAvailable = useMemo(() => {
     if (!result || limited || (id !== 'json' && id !== 'xml')) return false
@@ -153,6 +184,7 @@ export default function QuickMode({
     }
   }, [action, result, limited, id])
   const showTree = tree && treeAvailable
+  const editableTree = !busy && id === 'json' && (!action.transform || action.label === 'JSON 键名排序')
   const draft = { ...sample(id), filename, input, mode, from, to, touched: true }
 
   async function save(saveAs = false) {
@@ -163,9 +195,13 @@ export default function QuickMode({
       return
     }
     const suggested = resultFilename(action, filename, result)
-    if (!markdown) return download(result!, suggested)
+    if (!markdown) return downloadResult(result!, suggested, notify)
     const name = await mdSave.save(suggested, input, saveAs)
-    if (name) setFilename(name)
+    if (name) {
+      setFilename(name)
+      setSavedText(input)
+      onSaved(windowKey, name, input)
+    }
   }
 
   useEffect(() => {
@@ -178,16 +214,6 @@ export default function QuickMode({
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   })
-
-  useEffect(() => {
-    if (!jump) return
-    const frame = requestAnimationFrame(() => {
-      const { part, start } = visiblePage.current
-      const pos = localOffset(part, start, jump.offset)
-      if (area.current && pos !== undefined) highlightLine(area.current, pos)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [jump])
 
   const errorMessage = error && (
     <div className="quick-error" role="alert">
@@ -211,10 +237,12 @@ export default function QuickMode({
 
   useLayoutEffect(() => {
     // Generator settings and generated results never enter draft storage.
-    onDraft(windowKey, { input: sourceText, label: action.label, steps, filename }, generator ? action.label : undefined)
-  }, [sourceText, action, generator, onDraft, windowKey, steps, filename])
+    const saved = markdown && savedText !== undefined ? savedText === sourceText : undefined
+    const draft = { input: sourceText, label: action.label, steps, future, edited, filename, saved }
+    onDraft(windowKey, draft, generator ? action.label : undefined)
+  }, [sourceText, action, generator, onDraft, windowKey, steps, future, edited, filename, markdown, savedText])
   useEffect(() => {
-    if (!showing) area.current?.focus()
+    if (!showing && !find.bar) area.current?.focus()
     return () => {
       setDrag(false)
       setReveal(false)
@@ -230,7 +258,8 @@ export default function QuickMode({
   function edit(value?: string, next = action) {
     stopFile()
     setJump(undefined)
-    if (next !== action) mdSave.reset()
+    if (value === '') setMdPage(undefined)
+    if (next !== action) resetDocument()
     setFileError('')
     setCleared(undefined)
     setDetecting(undefined)
@@ -290,6 +319,7 @@ export default function QuickMode({
     const text = event.clipboardData.getData('text/plain')
     if (isLargeText(text)) {
       event.preventDefault()
+      setEdited(true)
       edit(value.slice(0, selectionStart) + text + value.slice(selectionEnd))
       setDetecting('paste')
       return
@@ -298,27 +328,45 @@ export default function QuickMode({
     if (next !== action) edit(undefined, next)
   }
 
-  function remember() {
-    mdSave.reset()
-    setSteps((old) => [...old, { input, label: action.label, tree }])
+  function currentStep(): QuickStep {
+    return { input, label: action.label, tree, edited, filename, manual: manualChoice.current, paused }
   }
 
-  function back(index: number) {
-    const step = steps[index]
-    const previous = actions.find((item) => item.label === step.label)
-    if (!previous) return
-    mdSave.reset()
-    edit(step.input, previous)
+  function visit(index: number) {
+    // Moving the cursor snapshots edits in either direction, even on a jump to the original.
+    const history = [...steps, currentStep(), ...future]
+    const step = history[index]
+    const target = actions.find((item) => item.label === step.label)
+    if (!target || generator) return
+    resetDocument()
+    edit(step.input, target)
+    setFilename('filename' in step ? step.filename : filename)
     setTree(!!step.tree)
-    setSteps(steps.slice(0, index))
+    setEdited(!!step.edited)
+    manualChoice.current = !!step.manual
+    if (step.paused) conversion.pause(step.paused)
+    setSteps(history.slice(0, index))
+    setFuture(history.slice(index + 1))
     requestAnimationFrame(() => area.current?.focus())
   }
 
+  function continueWith(value: string, next?: Action) {
+    const apply = () => reuse(value, next)
+    if (future.some((step) => step.edited)) confirmReplace('branch', apply)
+    else if (next) apply()
+    else confirmReplace('result', apply)
+  }
+
   function reuse(value: string, next?: Action) {
-    remember()
+    const current = currentStep()
+    resetDocument()
+    setSteps((old) => [...old, current])
+    setFuture([])
+    setEdited(false)
     setTree(false)
+    if (!next && autoDetectPaste) next = urlQueryStep(action, input, value)
     if (next) {
-      edit(value, next)
+      edit(nextActionInput(action, input, value, next), next)
       return
     }
     if (!autoDetectPaste) {
@@ -341,11 +389,13 @@ export default function QuickMode({
   function clearInput() {
     edit('')
     const expiresAt = Date.now() + 5000
-    setCleared({ input, filename, steps, expiresAt, detection: detecting, paused })
+    setCleared({ input, filename, steps, future, edited, expiresAt, detection: detecting, paused })
     if (!generator) {
       setSteps([])
+      setFuture([])
+      setEdited(false)
       setFilename(undefined)
-      mdSave.reset()
+      resetDocument()
     }
     // Keep the deadline running even while Activity has suspended this window.
     window.setTimeout(() => {
@@ -360,6 +410,8 @@ export default function QuickMode({
     if (!cleared || input || Date.now() >= cleared.expiresAt) return
     edit(cleared.input)
     setSteps(cleared.steps)
+    setFuture(cleared.future)
+    setEdited(cleared.edited)
     setFilename(cleared.filename)
     setDetecting(cleared.detection)
     if (cleared.paused) conversion.pause(cleared.paused)
@@ -397,20 +449,20 @@ export default function QuickMode({
     try {
       const text = await readTextFile(source, controller.signal)
       if (controller.signal.aborted) return
-      const suffix = source.name.split('.').pop()?.toLowerCase()
-      const next = actions.find(
-        (a) =>
-          a.id === (suffix === 'markdown' ? 'md' : suffix) &&
-          !['password', 'uuid', 'vault', 'time'].includes(a.id),
-      )
+      const next = await fileAction(source.name, text, autoDetectPaste, controller.signal,
+        manualChoice.current ? action : undefined)
+      if (controller.signal.aborted) return
       const replace = () => {
-        mdSave.reset()
+        resetDocument()
         setSteps([])
+        setFuture([])
+        setEdited(false)
         setFilename(source.name)
-        edit(text, next || action)
+        const fallback = autoDetectPaste && !manualChoice.current ? actions.find((item) => item.label === '文本统计') : action
+        edit(text, next ?? fallback ?? action)
         area.current?.focus()
       }
-      if (input) confirmReplace('file', replace)
+      if (steps.length || future.length || (input && (!markdown || input !== savedText))) confirmReplace('file', replace)
       else replace()
     } catch (error) {
       if (!controller.signal.aborted) setFileError(error instanceof Error ? error.message : '文件读取失败')
@@ -464,45 +516,59 @@ export default function QuickMode({
                 {folded && focusButton}
               </div>
             )}
-            {steps.length > 0 && !generator && (
+            {(steps.length > 0 || future.length > 0) && !generator && (
               <div className="quick-path">
-                <button aria-label="上一步" title={'返回' + steps.at(-1)!.label} onClick={() => back(steps.length - 1)}>
-                  <ChevronLeft size={14} />上一步
-                </button>
-                <span>{steps.at(-1)!.label}</span>
-                {steps.length > 1 && <button onClick={() => back(0)}>回到原文</button>}
+                {steps.length > 0 && (
+                  <button aria-label="上一步" title={'返回' + steps.at(-1)!.label} onClick={() => visit(steps.length - 1)}>
+                    <ChevronLeft size={14} />上一步
+                  </button>
+                )}
+                {future.length > 0 && (
+                  <button aria-label="前进" title={'前进到' + future[0].label} onClick={() => visit(steps.length + 1)}>
+                    前进<ChevronRight size={14} />
+                  </button>
+                )}
+                <span>
+                  {future[0]?.label ?? steps.at(-1)?.label}
+                  {future[0]?.edited && ' · 已修改'}
+                </span>
+                {steps.length > 1 && <button onClick={() => visit(0)}>回到原文</button>}
               </div>
             )}
-            <TextPages name="输入" value={input} onChange={edit} jump={jump}>
+            {find.bar}
+            <TextPages name="输入" value={input} onChange={changeInput} jump={targetPage} onNavigate={navigatePage}>
               {(part, replace, start) => (
-                <textarea
-                  key={generator ? id : 'text'}
-                  aria-label={active ? '输入内容' : undefined}
-                  aria-invalid={errorAt !== undefined}
-                  ref={(el) => {
-                    area.current = el
-                    if (el) visiblePage.current = { part, start }
-                  }}
-                  value={part}
-                  spellCheck={false}
-                  inputMode={generator ? 'numeric' : 'text'}
-                  placeholder={action.placeholder || '粘贴内容，或将文件拖到这里…'}
-                  onPaste={handlePaste}
-                  onChange={(e) => replace(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing) return
-                    if (cleared && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ') {
-                      e.preventDefault()
-                      undoClear()
-                      return
-                    }
-                    if (e.key !== 'Enter') return
-                    if (e.metaKey || e.ctrlKey || (!submitted && !e.shiftKey && !e.altKey)) {
-                      e.preventDefault()
-                      run()
-                    }
-                  }}
-                />
+                <>
+                  <QuickTextarea
+                    key={generator ? id : 'text'}
+                    aria-label={active ? '输入内容' : undefined}
+                    area={area}
+                    start={start}
+                    errorAt={errorAt}
+                    jump={jump}
+                    value={part}
+                    spellCheck={false}
+                    inputMode={generator ? 'numeric' : 'text'}
+                    placeholder={action.placeholder || '粘贴内容，或将文件拖到这里…'}
+                    onPaste={handlePaste}
+                    onChange={(e) => replace(keepLineEnd(input, e.target.value))}
+                    onScroll={(e) => { if (markdown) syncScroll(e.currentTarget, preview.current) }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return
+                      if (cleared && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyZ') {
+                        e.preventDefault()
+                        undoClear()
+                        return
+                      }
+                      if (e.key !== 'Enter') return
+                      if (e.metaKey || e.ctrlKey || (!submitted && !e.shiftKey && !e.altKey)) {
+                        e.preventDefault()
+                        run()
+                      }
+                    }}
+                  />
+                  {!generator && <TextMirror area={area} value={part} start={start} match={find.match} />}
+                </>
               )}
             </TextPages>
             {cleared && !input && (
@@ -576,7 +642,7 @@ export default function QuickMode({
                 <span className="spacer" />
                 {nextAction && result !== undefined && !json && (
                   <button className="quick-next" aria-label={'下一步：' + nextAction.label}
-                    title={'用当前结果继续' + nextAction.label} onClick={() => reuse(result, nextAction)}>
+                    title={'用当前结果继续' + nextAction.label} onClick={() => continueWith(result, nextAction)}>
                     <ArrowRight size={14} />{nextAction.label}
                   </button>
                 )}
@@ -599,11 +665,19 @@ export default function QuickMode({
               ) : (
                 <>
                   <div className="quick-preview" inert={busy} aria-busy={busy}>
-                    {showTree ? <Tree source={result} language={id === 'xml' ? 'xml' : 'json'} copy={copy} /> : (
-                      <TextPages name={markdown ? '文档' : '输出'} value={result}>
+                    {showTree ? (
+                      <Tree source={result} language={id === 'xml' ? 'xml' : 'json'} copy={copy}
+                        onOpenJson={busy ? undefined : openJson}
+                        originalJson={editableTree ? input : undefined}
+                        onEditJson={editableTree ? (text) => { setEdited(true); edit(text) } : undefined} />
+                    ) : (
+                      <TextPages name={markdown ? '文档' : '输出'} value={result}
+                        jump={linked && !busy ? targetPage : undefined} onNavigate={navigatePage}>
                         {(part) =>
                           markdown ? (
                             <article
+                              ref={preview}
+                              onScroll={(e) => syncScroll(e.currentTarget, area.current)}
                               className="quick-output md-render"
                               aria-label="Markdown 预览"
                               onClick={(e) => {
@@ -646,7 +720,7 @@ export default function QuickMode({
                         label="将结果用作输入"
                         icon={CornerDownLeft}
                         disabled={busy}
-                        run={() => confirmReplace('result', () => reuse(result))}
+                        run={() => continueWith(result)}
                       />
                     )}
                     <button className="primary" aria-label="复制结果" title="复制结果" disabled={busy} onClick={() => copy(result)}>

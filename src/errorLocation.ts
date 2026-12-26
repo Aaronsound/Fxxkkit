@@ -19,23 +19,38 @@ export function localOffset(part: string, start: number, offset?: number) {
   return part.slice(0, offset - start).replace(/\r\n/g, '\n').length
 }
 
-export function highlightLine(el: HTMLTextAreaElement, offset: number) {
-  const text = el.value
-  const start = offset ? text.lastIndexOf('\n', offset - 1) + 1 : 0
-  const end = text.indexOf('\n', offset)
-  el.focus()
-  el.setSelectionRange(start, end < 0 ? text.length : end)
-  // A hidden mirror locates wrapped lines, including a very long minified document.
-  const mirror = document.createElement('div')
+// Measure the actual wrapped row in a copy of the textarea's text layout.
+// A background scrolls with the textarea without intercepting clicks or
+// selecting the entire line when the user just wants to insert a character.
+export function measureRow(el: HTMLTextAreaElement, offset: number, error = true) {
   const css = getComputedStyle(el)
+  const paddingLeft = parseFloat(css.paddingLeft)
+  const lineHeight = parseFloat(css.lineHeight)
+  const mirror = document.createElement('div')
   Object.assign(mirror.style, {
-    position: 'fixed', visibility: 'hidden', top: '0', left: '0',
-    font: css.font, letterSpacing: css.letterSpacing, whiteSpace: 'pre-wrap',
-    overflowWrap: 'break-word', tabSize: css.tabSize,
-    width: el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) + 'px',
+    position: 'fixed', visibility: 'hidden', top: '0', left: '0', pointerEvents: 'none',
+    font: css.font, lineHeight: css.lineHeight, letterSpacing: css.letterSpacing,
+    wordSpacing: css.wordSpacing, whiteSpace: css.whiteSpace, tabSize: css.tabSize,
+    overflowWrap: css.overflowWrap, wordBreak: css.wordBreak,
+    width: el.clientWidth - paddingLeft - parseFloat(css.paddingRight) + 'px',
   })
-  mirror.textContent = text.slice(0, offset) + '\u200b'
-  document.body.appendChild(mirror)
-  el.scrollTop = Math.max(0, mirror.offsetHeight - el.clientHeight / 2)
-  mirror.remove()
+  const node = document.createTextNode(el.value + '\u200b')
+  mirror.append(node)
+  document.body.append(mirror)
+  try {
+    const range = document.createRange()
+    const pos = Math.min(offset, el.value.length)
+    range.setStart(node, pos)
+    range.setEnd(node, pos + 1)
+    const box = range.getBoundingClientRect()
+    const bounds = mirror.getBoundingClientRect()
+    const y = box.top - bounds.top + (box.height - lineHeight) / 2 + parseFloat(css.paddingTop)
+    if (!error) return y
+    el.style.setProperty('--error-top', y + 'px')
+    el.style.setProperty('--error-left', box.left - bounds.left + paddingLeft + 'px')
+    el.style.setProperty('--error-width', Math.max(7, box.width) + 'px')
+    return y
+  } finally {
+    mirror.remove()
+  }
 }

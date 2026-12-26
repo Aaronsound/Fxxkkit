@@ -2,6 +2,11 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 if (process.isMainFrame) {
   contextBridge.exposeInMainWorld('fxxkkit', {
+    onScreenLock(listener) {
+      const handle = () => listener()
+      ipcRenderer.on('fxxkkit:screen-lock', handle)
+      return () => ipcRenderer.removeListener('fxxkkit:screen-lock', handle)
+    },
     copyPassword(text, seconds) {
       return ipcRenderer.invoke('fxxkkit:copy-password', text, seconds)
     },

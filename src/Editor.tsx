@@ -1,9 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef } from 'react'
 import { Annotation, EditorState, Compartment, Transaction } from '@codemirror/state'
 import {
   EditorView,
   drawSelection,
   keymap,
+  highlightWhitespace,
+  highlightSpecialChars,
   lineNumbers,
   placeholder,
   ViewPlugin,
@@ -26,7 +28,8 @@ import {
   indentWithTab,
   isolateHistory,
 } from '@codemirror/commands'
-import { searchKeymap } from '@codemirror/search'
+import { ShowWhitespace } from './TextTools'
+import { openSearchPanel, searchKeymap } from '@codemirror/search'
 import { json } from '@codemirror/lang-json'
 import { xml } from '@codemirror/lang-xml'
 import { tags } from '@lezer/highlight'
@@ -90,6 +93,8 @@ export function Editor(props: EditorProps) {
   const ref = useRef<EditorView>(null)
   const latest = useRef(props)
   latest.current = props
+  const whitespace = useContext(ShowWhitespace)
+  const markers = useMemo(() => new Compartment(), [])
   const wrap = useMemo(() => new Compartment(), [])
   const marker = useMemo(() => new Compartment(), [])
   const spacing = useMemo(() => new Compartment(), [])
@@ -100,6 +105,13 @@ export function Editor(props: EditorProps) {
   const extensions = useMemo(
     () => [
       lineNumbers(),
+      markers.of([]),
+      EditorState.phrases.of({
+        Find: '查找内容', Replace: '替换为', next: '下一处', previous: '上一处', all: '全选',
+        'match case': '区分大小写', regexp: '正则', 'by word': '全词', close: '关闭查找',
+        replace: '替换', 'replace all': '全部替换',
+      }),
+      keymap.of([{ key: 'Mod-Shift-h', run: openSearchPanel }, { key: 'Ctrl-h', run: openSearchPanel }]),
       marker.of([]),
       drawSelection(),
       history(),
@@ -145,7 +157,7 @@ export function Editor(props: EditorProps) {
         }
       }),
     ],
-    [language, readOnly, spacing, wrap, marker],
+    [language, readOnly, spacing, wrap, marker, markers],
   )
   // Activity suspends layout effects. Keep the immutable state while releasing the DOM view.
   const snapshot = useRef<{
@@ -201,11 +213,12 @@ export function Editor(props: EditorProps) {
   useLayoutEffect(() => {
     ref.current!.dispatch({
       effects: [
+        markers.reconfigure(whitespace ? [highlightWhitespace(), highlightSpecialChars()] : []),
         wrap.reconfigure(props.wrap ? EditorView.lineWrapping : []),
         spacing.reconfigure(indentUnit.of(indent)),
       ],
     })
-  }, [props.wrap, indent, spacing, wrap])
+  }, [props.wrap, indent, spacing, wrap, markers, whitespace])
   useLayoutEffect(() => {
     const view = ref.current!
     const pos = props.errorAt

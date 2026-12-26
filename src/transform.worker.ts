@@ -8,7 +8,7 @@ import { sortJson } from './sortJson'
 import { compareJson } from './jsonCompare'
 
 async function perform(job: Job) {
-  if (job.kind === 'compare') return compareJson(job.left, job.right)
+  if (job.kind === 'compare') return compareJson(job.left, job.right, job.options)
   if (job.kind === 'file') return decodeText(job.file)
   if (job.kind === 'detect') {
     if (job.text.trimStart().startsWith('<')) {

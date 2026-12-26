@@ -13,7 +13,7 @@
   align-items: center;
   margin: 0 4px 9px;
 }
-.quick-path span { flex: 1; }
+.quick-path span { flex: 1; min-width: 0; }
 .quick-next,
 .quick-path button,
 .locate-error {
@@ -32,15 +32,26 @@
   background: var(--tint);
   margin-right: 6px;
 }
+.quick-path button { padding-inline: 3px; }
 .quick-path button:first-child { padding-left: 0; }
+.quick-path:has(button:nth-of-type(3)) { gap: 4px; }
+.quick-path:has(button:nth-of-type(3)) button { padding-inline: 2px; }
 .quick-path button:hover,
 .locate-error:hover { text-decoration: underline; }
 .quick-next:hover { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
 .quick-result .quick-error { gap: 10px; }
 .locate-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .error:has(.locate-error) { flex-wrap: wrap; }
-.cm-invalid-line,
-.composer textarea[aria-invalid=true]::selection {
+.composer textarea[aria-invalid=true] {
+  background-image:
+    linear-gradient(var(--danger), var(--danger)),
+    linear-gradient(color-mix(in srgb, var(--danger) 11%, transparent) 0 100%);
+  background-size: var(--error-width) 2px, 100% 1lh;
+  background-position: var(--error-left) calc(var(--error-top) + 1lh - 2px), 0 var(--error-top);
+  background-repeat: no-repeat;
+  background-attachment: local;
+}
+.cm-invalid-line {
   background: color-mix(in srgb, var(--danger) 17%, transparent);
 }
 @container (max-width: 355px) {

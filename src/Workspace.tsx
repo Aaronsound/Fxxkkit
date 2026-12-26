@@ -30,7 +30,7 @@ import {
   WrapText,
 } from 'lucide-react'
 import {
-  download,
+  downloadResult,
   mod,
   numberBases,
   operations,
@@ -45,6 +45,7 @@ import { errorOffset, localOffset, type Jump } from './errorLocation'
 import { Editor, Tree } from './Editor'
 import { usePaneSplit } from './PaneDivider'
 import { isLargeText, processText } from './background'
+import { keepLineEnd, useTextSearch } from './TextTools'
 import TextPages from './TextPages'
 import Markdown from './Markdown'
 import Generators from './Generators'
@@ -59,6 +60,7 @@ type Props = {
   toast: (message: string) => void
   send: (id: ToolId, text: string, lang: string, destination?: TabKey) => void
   documents: Pick<ToolTab, 'key' | 'name'>[]
+  openJson: (input: string) => void
   newInstance: () => void
   onSaved: (filename: string, modified: boolean) => void
   changeIndent: (value: string) => void
@@ -100,9 +102,11 @@ export default function Workspace(props: Props) {
   const { id, name, draft, indent, wrap } = props.tab
   const { update, copy, toast, send, changeIndent, toggleWrap, openFile, confirmReplace } = props
   const { input, mode, filename } = draft
+  const changeMarkdown = (input: string) => update({ input, touched: true, revealEnd: false })
+  const find = useTextSearch(id === 'md', input, changeMarkdown, toast)
   const [tree, setTree] = useState(false)
   const [comparing, setComparing] = useState(false)
-  const mdSave = useMarkdownSave(toast)
+  const mdSave = useMarkdownSave(toast, input)
   const [jump, setJump] = useState<Jump>()
   const [cursor, setCursor] = useState([1, 1])
   const [output, setOutput] = useState('')
@@ -263,9 +267,11 @@ export default function Workspace(props: Props) {
         e.preventDefault()
         run(isFormat ? 0 : mode)
       }
-      if (e.key.toLowerCase() === 's' && id === 'md') {
+      if (e.key.toLowerCase() === 's' && !e.altKey) {
         e.preventDefault()
-        saveMarkdown(e.shiftKey)
+        if (id === 'md') void saveMarkdown(e.shiftKey)
+        else if (unavailable) toast(busy ? '处理中，请稍后再保存' : '请先执行并检查结果')
+        else save()
       }
       if (e.key.toLowerCase() === 'o') {
         e.preventDefault()
@@ -286,62 +292,63 @@ export default function Workspace(props: Props) {
   }
   if (id === 'md')
     return (
-      <TextPages
-        value={input}
-        name="文档"
-        onChange={(input) => update({ input, touched: true, revealEnd: false })}
-      >
-        {(part, replace) => (
-          <Markdown
-            filename={props.tab.temporary ? '临时 · Markdown' : filename || subtitle || (numbered(props.tab) ? name : undefined)}
-            focusButton={focusButton}
-            toggleFocus={props.toggleFocus}
-            revealEnd={!!draft.revealEnd}
-            value={part}
-            onChange={replace}
-            fileActions={
-              <div className="md-files">
-                <Popover
-                  label="文件"
-                  className="file-options"
-                  trigger={
-                    <>
-                      文件
-                      <ChevronDown size={14} />
-                    </>
-                  }
-                >
-                  <button onClick={openFile}>
-                    <FolderOpen size={16} />
-                    打开文件
-                    <kbd aria-hidden="true">{mod} O</kbd>
+      <>
+        {find.bar}
+        <TextPages value={input} name="文档" jump={find.match} onChange={changeMarkdown}>
+          {(part, replace, start) => (
+            <Markdown
+              match={find.match}
+              start={start}
+              filename={props.tab.temporary ? '临时 · Markdown' : filename || subtitle || (numbered(props.tab) ? name : undefined)}
+              focusButton={focusButton}
+              toggleFocus={props.toggleFocus}
+              revealEnd={!!draft.revealEnd}
+              value={part}
+              onChange={(text) => replace(keepLineEnd(input, text))}
+              fileActions={
+                <div className="md-files">
+                  <Popover
+                    label="文件"
+                    className="file-options"
+                    trigger={
+                      <>
+                        文件
+                        <ChevronDown size={14} />
+                      </>
+                    }
+                  >
+                    <button onClick={openFile}>
+                      <FolderOpen size={16} />
+                      打开文件
+                      <kbd aria-hidden="true">{mod} O</kbd>
+                    </button>
+                    <button onClick={props.newInstance}>
+                      <FilePlus2 size={16} />
+                      新建文档
+                    </button>
+                    <button onClick={() => saveMarkdown(true)}>
+                      <Save size={16} />另存为
+                      <kbd aria-hidden="true">{mod} Shift S</kbd>
+                    </button>
+                    <button onClick={() => copy(input)} disabled={!input}>
+                      <Copy size={16} />
+                      复制 Markdown
+                    </button>
+                    <button onClick={sampleData}>
+                      <FileCode2 size={16} />
+                      载入示例
+                    </button>
+                  </Popover>
+                  <button className="primary" title={'保存 .md (' + mod + ' S)'} onClick={() => saveMarkdown()}>
+                    <Download size={16} />
+                    保存
                   </button>
-                  <button onClick={props.newInstance}>
-                    <FilePlus2 size={16} />
-                    新建文档
-                  </button>
-                  <button onClick={() => saveMarkdown(true)}>
-                    <Save size={16} />另存为
-                    <kbd aria-hidden="true">{mod} Shift S</kbd>
-                  </button>
-                  <button onClick={() => copy(input)} disabled={!input}>
-                    <Copy size={16} />
-                    复制 Markdown
-                  </button>
-                  <button onClick={sampleData}>
-                    <FileCode2 size={16} />
-                    载入示例
-                  </button>
-                </Popover>
-                <button className="primary" title={'保存 .md (' + mod + ' S)'} onClick={() => saveMarkdown()}>
-                  <Download size={16} />
-                  保存
-                </button>
-              </div>
-            }
-          />
-        )}
-      </TextPages>
+                </div>
+              }
+            />
+          )}
+        </TextPages>
+      </>
     )
 
   async function paste() {
@@ -370,7 +377,7 @@ export default function Workspace(props: Props) {
       update({ input: output, from: draft.to, to: draft.from, touched: true })
     } else update({ input: output, mode: 1 - mode, touched: true })
   }
-  const unavailable = !output || busy
+  const unavailable = !output || busy || converted.current?.draft !== draft || converted.current.indent !== indent
   const suggested = detect(output)
   const destinations: ToolId[] = ['json', 'xml', 'md', 'base64', 'url', 'text', 'hash']
   const sortedTargets = destinations
@@ -378,7 +385,7 @@ export default function Workspace(props: Props) {
     .sort((a, b) => Number(b === suggested) - Number(a === suggested))
   const save = () => {
     const ext = outputLang || (id === 'csv' ? 'csv' : 'txt')
-    download(output, (filename?.replace(/\.[^.]+$/, '') || exportName || id) + '-result.' + ext)
+    downloadResult(output, (filename?.replace(/\.[^.]+$/, '') || exportName || id) + '-result.' + ext, toast)
   }
 
   return (
@@ -585,7 +592,10 @@ export default function Workspace(props: Props) {
                 )}
               </div>
             ) : tree && !treeLimited && output ? (
-              <Tree source={output} language={id} copy={copy} />
+              <Tree source={output} language={id} copy={copy}
+                onOpenJson={unavailable ? undefined : props.openJson}
+                originalJson={unavailable || id !== 'json' ? undefined : input}
+                onEditJson={unavailable || id !== 'json' ? undefined : (input) => update({ input, touched: true })} />
             ) : (
               <TextPages value={output} name="输出">
                 {(part) => (

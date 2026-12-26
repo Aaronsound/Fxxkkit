@@ -57,8 +57,70 @@
 }
 .diff-actions span {
   flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.diff-error, .diff-empty {
+.diff-actions button[aria-expanded=true] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: transparent;
+}
+.diff-actions button[aria-expanded=true] svg:last-child {
+  transform: rotate(180deg);
+}
+.diff-settings {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13px;
+}
+.diff-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.diff-settings .diff-ignore {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.diff-settings .diff-key {
+  width: 112px;
+}
+.diff-settings input:not([type=checkbox]), .diff-settings select {
+  height: 32px;
+  font: inherit;
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  padding: 0 9px;
+  outline-color: var(--accent);
+}
+.diff-settings .diff-only {
+  flex-direction: row;
+  height: 32px;
+  align-items: center;
+  cursor: pointer;
+}
+.diff-only input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.diff-settings > div {
+  flex-basis: 100%;
+  color: var(--icon);
+  font-size: 12px;
+}
+.diff-error {
   margin-top: 18px;
   text-align: center;
   color: var(--danger);
@@ -71,6 +133,7 @@
   margin: 18px 0 10px;
   font-size: 13px;
   color: var(--icon);
+  flex-wrap: wrap;
 }
 .diff-filters button {
   padding: 5px 10px;
@@ -140,6 +203,7 @@
 .diff-path [data-kind="新增"] { --kind: var(--success); }
 .diff-path [data-kind="删除"] { --kind: var(--danger); }
 .diff-path [data-kind="修改"] { --kind: var(--syntax-num); }
+.diff-path [data-kind="相同"] { --kind: var(--icon); }
 .tree .node-label {
   font: inherit;
   padding: 0 4px;
@@ -163,5 +227,6 @@
   .diff-inputs { grid-template-columns: 1fr; }
   .diff-row { gap: 6px; padding-inline: 7px; }
   .diff-path { flex-direction: column; }
-  .diff-filters { flex-wrap: wrap; }
+  .diff-actions { gap: 4px; }
+  .diff-actions span { visibility: hidden; }
 }

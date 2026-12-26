@@ -60,7 +60,7 @@ export function useQuickWindows() {
       let name = base
       let suffix = 1
       while (old.items.some((item) => item.draft?.name === name)) name = base + ' ' + ++suffix
-      const draft = { ...source, name, submitted: true }
+      const draft = { ...source, name, submitted: true, saved: undefined }
       const items = [...old.items]
       items.splice(at + 1, 0, { ...original, key: current, draft })
       return { items, current, next: old.next + 1 }
@@ -111,7 +111,8 @@ export function useQuickWindows() {
       const item = old.items.find((item) => item.key === key)
       if (!item) return old
       const unchanged = item.draft?.input === draft.input && item.draft?.label === draft.label &&
-        item.draft?.filename === draft.filename && item.draft?.steps === draft.steps
+        item.draft?.filename === draft.filename && item.draft?.steps === draft.steps &&
+        item.draft?.saved === draft.saved && item.draft?.future === draft.future && item.draft?.edited === draft.edited
       if (item.generator === generator && (generator || unchanged)) return old
       const next = {
         ...item,
@@ -120,6 +121,20 @@ export function useQuickWindows() {
       }
       return { ...old, items: old.items.map((item) => item.key === key ? next : item) }
     })
+  }, [])
+
+  // A native write can finish after Activity has paused this editor's effects.
+  // Apply only its metadata, checking the currently stored source for later edits.
+  const saved = useCallback((key: string, filename: string, content: string) => {
+    setState((old) => ({
+      ...old,
+      items: old.items.map((item) => {
+        const draft = item.draft
+        if (item.key !== key || !draft || draft.label !== 'Markdown 预览') return item
+        const saved = draft.input === content
+        return { ...item, draft: { ...draft, filename, saved } }
+      }),
+    }))
   }, [])
 
   const submit = useCallback((key: string) => {
@@ -153,7 +168,7 @@ export function useQuickWindows() {
   }
 
   return {
-    ...state, vault, setVault, select, create, close, update, submit, rename, restore,
+    ...state, vault, setVault, select, create, close, update, saved, submit, rename, restore,
     openFiles, duplicate, reorder, closeOthers,
   }
 }

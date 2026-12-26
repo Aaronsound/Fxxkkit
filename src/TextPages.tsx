@@ -25,20 +25,21 @@ type Props = {
   name: string
   onChange?: (value: string) => void
   jump?: { offset: number }
+  onNavigate?: (offset: number) => void
   children: (part: string, replace: (next: string) => void, start: number) => ReactNode
 }
 
 // Only the visible slice enters the editor. Actions and recovery always use the full string.
-export default function TextPages({ value, name, onChange, children, jump }: Props) {
+export default function TextPages({ value, name, onChange, children, jump, onNavigate }: Props) {
   if (!isLargeText(value)) return children(value, (text) => onChange?.(text), 0)
   return (
-    <Paged jump={jump} value={value} name={name} onChange={onChange}>
+    <Paged jump={jump} onNavigate={onNavigate} value={value} name={name} onChange={onChange}>
       {children}
     </Paged>
   )
 }
 
-function Paged({ value, name, onChange, children, jump }: Props) {
+function Paged({ value, name, onChange, children, jump, onNavigate }: Props) {
   const [local, setLocal] = useState<ReturnType<typeof split> | null>(null)
   const state = useMemo(() => (local?.value === value ? local : split(value)), [value, local])
   if (local && local.value !== value) setLocal(null)
@@ -50,11 +51,13 @@ function Paged({ value, name, onChange, children, jump }: Props) {
   useLayoutEffect(() => {
     if (!jump) return
     const page = starts.findIndex((pos) => pos > jump.offset) - 1
-    move(page < 0 ? count - 1 : page)
+    move(page < 0 ? count - 1 : page, false)
   }, [jump])
 
-  function move(index: number) {
-    if (index >= 0 && index < count) setLocal({ ...state, index })
+  function move(index: number, user = true) {
+    if (index < 0 || index >= count) return
+    setLocal({ ...state, index })
+    if (user) onNavigate?.(starts[index])
   }
   function replace(part: string) {
     if (!onChange) return

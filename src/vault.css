@@ -132,6 +132,31 @@
 .vault-settings .setting small {
   line-height: 1.6;
 }
+.vault-backup-tip {
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  border-radius: 9px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 12px;
+}
+.vault-backup-tip small {
+  display: block;
+  color: var(--icon);
+  margin-top: 3px;
+  font-size: 12px;
+}
+.vault-backup-tip button {
+  color: var(--accent);
+  gap: 5px;
+}
+.vault-backup-tip button:hover {
+  text-decoration: underline;
+}
 .vault-settings p,
 .vault-review p {
   font-size: 13px;

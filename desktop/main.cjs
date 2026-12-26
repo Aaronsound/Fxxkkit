@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, clipboard, ipcMain, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, clipboard, ipcMain, powerMonitor, session, shell } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { rename, unlink, writeFile, stat } = require('node:fs/promises')
@@ -16,7 +16,7 @@ if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
 }
 const entry = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href
 let mainWindow
-let saving = false
+let saveQueue = Promise.resolve()
 
 function isAppWindow(contents) {
   return !!mainWindow && contents === mainWindow.webContents && contents.getURL() === entry
@@ -44,17 +44,17 @@ function copyPassword(event, text, seconds) {
   }
 }
 
-async function saveDocument(event, filename, content, handle) {
-  if (
-    !isAppWindow(event.sender) ||
-    event.senderFrame !== event.sender.mainFrame ||
-    typeof filename !== 'string' ||
-    typeof content !== 'string'
-  )
-    throw new Error('保存请求无效')
-  if (saving) return null
-  saving = true
-  try {
+function saveDocument(event, filename, content, handle) {
+  // Keep native pickers and writes in request order, including saves from different tabs.
+  // Recheck the sender and the destination when each job reaches the front.
+  const job = saveQueue.then(async () => {
+    if (
+      !isAppWindow(event.sender) ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof filename !== 'string' ||
+      typeof content !== 'string'
+    )
+      throw new Error('保存请求无效')
     // Renderer code can reuse only the destination approved by this window's OS picker.
     // If another app (or another tab) has changed it, ask where to save again.
     const existing = savedDocuments.get(handle)
@@ -92,9 +92,10 @@ async function saveDocument(event, filename, content, handle) {
     if (savedDocuments.size >= 256) savedDocuments.delete(savedDocuments.keys().next().value)
     savedDocuments.set(key, { path: filePath, modified: info.mtimeMs, size: info.size, ino: info.ino })
     return { name: path.basename(filePath), handle: key }
-  } finally {
-    saving = false
-  }
+  })
+  // The caller receives the failure. Other documents can still save after it.
+  saveQueue = job.catch(() => {})
+  return job
 }
 
 function configureSession() {
@@ -211,7 +212,7 @@ function installMenu() {
       submenu: [
         { id: 'open-file', label: '打开文件…', accelerator: 'CmdOrCtrl+O', click: openFile },
         { type: 'separator' },
-        { label: '关闭窗口', role: 'close' },
+        { label: '关闭应用窗口', role: 'close', accelerator: mac ? 'Cmd+Shift+W' : 'Alt+F4' },
       ],
     },
     {
@@ -264,6 +265,11 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.whenReady().then(() => {
     configureSession()
+    powerMonitor.on('lock-screen', () => {
+      const contents = mainWindow?.webContents
+      if (contents && !contents.isDestroyed() && isAppWindow(contents))
+        contents.send('fxxkkit:screen-lock')
+    })
     ipcMain.handle('fxxkkit:save-markdown', async (event, name, content) =>
       !!(await saveDocument(event, name, content)))
     ipcMain.handle('fxxkkit:save-document', saveDocument)
