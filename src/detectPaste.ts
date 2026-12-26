@@ -1,5 +1,5 @@
-import { convertTime } from './time'
-import { unescapeHtml } from './extraActions'
+import { convertTime, hasMicros, timestampUnit } from './time'
+import { unescapeHtml, unescapeJson } from './extraActions'
 import { base64, detectStructuredFormat, readCsv } from './transforms'
 
 // Match the UTF-8 decoder, including URL-safe and line-wrapped Base64. Checking the
@@ -18,22 +18,36 @@ function isBase64Text(source: string) {
   return encoded === canonical || encoded === canonical.replace(/=+$/, '')
 }
 
+// A cheap prefilter for known JSON files and the workspace JSON editor.
+// Smart selection still requires a successful parse below.
+export function looksLikeEscapedJson(text: string) {
+  return /^\s*"/.test(text) || (/^\s*[{\[]/.test(text) && text.includes('\\"'))
+}
+
 export function detectPaste(text: string) {
   const source = text.trim()
   if (!source) return
   // Prefer the outer document over any encoded values in its contents.
-  if (/^[{\[<]/.test(source)) return detectStructuredFormat(text)
+  if (/^[{\[<"]/.test(source)) {
+    const outer = detectStructuredFormat(text)
+    if (outer) return outer
+    // Decode one layer only. A valid outer document always wins, including
+    // documents containing embedded JSON strings and escaped field values.
+    if (looksLikeEscapedJson(source)) {
+      try {
+        const decoded = unescapeJson(source)
+        if (/^\s*[{\[]/.test(decoded) && detectStructuredFormat(decoded) === 'json') return 'escapedJson'
+      } catch { /* Incomplete pasted text is not enough to pick an operation. */ }
+    }
+    if (!source.startsWith('"')) return
+  }
   if (/^#{1,6}[ \t]+\S/.test(source) || /^(```|~~~)[^\r\n]*\r?\n[\s\S]*\n\1$/.test(source)) {
     return 'markdown'
   }
-  if (/^\d+$/.test(source)) {
-    if (/^[1-9]\d{9}$/.test(source)) return 'timestamp'
-    if (/^[1-9]\d{12}$/.test(source)) return 'timestampMs'
-    return
-  }
+  if (/^\d+$/.test(source)) return timestampUnit(source)?.stamp
   if (/^\d{4}-\d\d-\d\d[T ]/.test(source)) {
-    const ms = source.includes('.')
-    if (!convertTime(source, true, ms).error) return ms ? 'dateMs' : 'date'
+    const data = convertTime(source, true, 'ms')
+    if (!data.error) return hasMicros(data.utc) ? 'dateUs' : source.includes('.') ? 'dateMs' : 'date'
     return
   }
   if (/^[+-]?0x[\da-f]+$/i.test(source)) return 'hex'

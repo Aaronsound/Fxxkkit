@@ -162,10 +162,11 @@ export function Modal({
   )
 }
 
-export function DiscardChanges({ message, cancel, discard }: {
+export function DiscardChanges({ message, cancel, discard, continueLabel = '继续编辑' }: {
   message: string
   cancel: () => void
   discard: () => void
+  continueLabel?: string
 }) {
   const keep = useRef<HTMLButtonElement>(null)
   useEffect(() => { keep.current?.focus() }, [])
@@ -174,8 +175,32 @@ export function DiscardChanges({ message, cancel, discard }: {
       <p>{message}</p>
       <footer>
         <button className="button discard-action" onClick={discard}>放弃修改</button>
-        <button className="primary" ref={keep} onClick={cancel}>继续编辑</button>
+        <button className="primary" ref={keep} onClick={cancel}>{continueLabel}</button>
       </footer>
     </Modal>
   )
+}
+
+// Only user-initiated dismissal goes through this guard. Locking the vault
+// must always dispose of the open operation and its in-memory choices.
+export function usePendingOperation(close: () => void, busy: boolean, message: string) {
+  const [confirming, setConfirming] = useState(false)
+  const previous = useRef<HTMLElement | null>(null)
+  function requestClose() {
+    if (busy) return
+    if (!message) return close()
+    previous.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setConfirming(true)
+  }
+  function resume() {
+    setConfirming(false)
+    const target = previous.current
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus({ preventScroll: true })
+    })
+  }
+  const confirmation = confirming && (
+    <DiscardChanges message={message} continueLabel="继续操作" cancel={resume} discard={close} />
+  )
+  return { requestClose, confirmation }
 }

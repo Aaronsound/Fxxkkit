@@ -1,9 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import {
+  useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type ComponentProps, type KeyboardEvent as ReactKeyEvent, type ReactNode, type RefObject,
+} from 'react'
 import { Bold, CodeXml, Heading2, Italic, Link2, List, ListOrdered, Quote } from 'lucide-react'
 import DOMPurify from 'dompurify'
 import { markdownContext, markdownHtml } from './markdownPage'
 import { mac, mod } from './catalog'
-import { TextMirror, useScrollPair, type Match } from './TextTools'
+import { formatMarkdown } from './markdownFormat'
+import { firstLineEnd } from './textLines'
+import { keepLineEnd, TextMirror, useScrollPair, type Match } from './TextTools'
 import type { Jump } from './errorLocation'
 import './markdown.css'
 
@@ -28,10 +33,41 @@ type Tool = (typeof tools)[number]['name']
 export type MarkdownMode = (typeof modes)[number]['name']
 const shortcuts: Partial<Record<Tool, string>> = { bold: 'B', italic: 'I' }
 
+// Both textareas operate on one visible page. Return each command as a
+// single change to that page, so the document's undo stack stays intact.
+export function useMarkdownFormat(editor: RefObject<HTMLTextAreaElement | null>, source: string) {
+  const selection = useRef<{ start: number; end: number }>(null)
+  useLayoutEffect(() => {
+    const next = selection.current
+    if (!next) return
+    selection.current = null
+    editor.current?.focus()
+    editor.current?.setSelectionRange(next.start, next.end)
+  }, [editor, source])
+
+  return (command: Tool | ReactKeyEvent<HTMLTextAreaElement>, value: string, onChange: (text: string) => void) => {
+    const input = editor.current
+    if (!input) return
+    if (typeof command !== 'string') {
+      if (command.defaultPrevented || command.nativeEvent.isComposing || command.shiftKey || command.altKey ||
+          !(command.ctrlKey || command.metaKey)) return
+      const key = command.key.toLowerCase()
+      if (key !== 'b' && key !== 'i') return
+      command.preventDefault()
+      command = key === 'b' ? 'bold' : 'italic'
+    }
+    const change = formatMarkdown(command, value, input.selectionStart, input.selectionEnd, firstLineEnd(source))
+    if (change.value === value) return
+    selection.current = { start: change.start, end: change.end }
+    onChange(change.value)
+  }
+}
+
 function sanitize(html: string) {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       'p',
+      'span',
       'br',
       'em',
       'strong',
@@ -57,10 +93,10 @@ function sanitize(html: string) {
       'th',
       'td',
     ],
-    ALLOWED_ATTR: ['href', 'title', 'start', 'align'],
+    ALLOWED_ATTR: ['href', 'title', 'start', 'align', 'role'],
     // start / align aren't URLs. Keep list numbering and table alignment while
     // restricting actual link targets to http(s).
-    ADD_URI_SAFE_ATTR: ['start', 'align'],
+    ADD_URI_SAFE_ATTR: ['start', 'align', 'role'],
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
   })
 }
@@ -125,6 +161,7 @@ export default function Markdown({
 }) {
   const [hint, setHint] = useState<Tool>()
   const editor = useRef<HTMLTextAreaElement>(null)
+  const format = useMarkdownFormat(editor, source)
   const preview = useRef<HTMLElement>(null)
   const syncScroll = useScrollPair()
   const count = useMemo(() => Array.from(value.replace(/\s/g, '')).length, [value])
@@ -148,49 +185,8 @@ export default function Markdown({
     if (preview.current) preview.current.scrollTop = preview.current.scrollHeight
   }, [revealEnd, value])
 
-  function format(tool: Tool) {
-    const input = editor.current
-    if (!input) return
-    // Selection offsets refer to the textarea's LF-normalized text, including for CRLF files.
-    const source = input.value
-    let start = input.selectionStart
-    let end = input.selectionEnd
-    let text = source.slice(start, end)
-    let prefix = ''
-    let suffix = ''
-
-    if (tool === 'bold' || tool === 'italic') {
-      prefix = suffix = tool === 'bold' ? '**' : '*'
-      text ||= tool === 'bold' ? '粗体文字' : '斜体文字'
-    } else if (tool === 'link') {
-      prefix = '[' + (text || '链接文字') + ']('
-      text = 'https://'
-      suffix = ')'
-    } else if (tool === 'code') {
-      prefix = (start > 0 && source[start - 1] !== '\n' ? '\n' : '') + '```\n'
-      text ||= '代码'
-      suffix = '\n```' + (source[end] === '\n' ? '' : '\n')
-    } else {
-      start = source.slice(0, start).lastIndexOf('\n') + 1
-      const nextLine = source.indexOf('\n', end)
-      if (!text.endsWith('\n')) end = nextLine < 0 ? source.length : nextLine
-      else end -= 1
-      const marker = { heading: '## ', bullet: '- ', ordered: '1. ', quote: '> ' }[tool]
-      const lines = source.slice(start, end).split('\n')
-      prefix = marker
-      text = lines
-        .map((line, index) => {
-          if (index === 0) return line
-          return (tool === 'ordered' ? `${index + 1}. ` : marker) + line
-        })
-        .join('\n')
-    }
-
-    onChange(source.slice(0, start) + prefix + text + suffix + source.slice(end))
-    requestAnimationFrame(() => {
-      input.focus()
-      input.setSelectionRange(start + prefix.length, start + prefix.length + text.length)
-    })
+  function edit(text: string, typing = false) {
+    onChange(keepLineEnd(source, text), typing)
   }
 
   return (
@@ -224,7 +220,7 @@ export default function Markdown({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     setHint(undefined)
-                    format(name)
+                    format(name, value, onChange)
                   }}
                 >
                   <Icon size={17} />
@@ -267,14 +263,17 @@ export default function Markdown({
               placeholder="输入 Markdown 内容…"
               value={value.replace(/\r\n?/g, '\n')}
               onScroll={(event) => syncScroll(event.currentTarget, preview.current)}
-              onChange={(event) => onChange(event.target.value, (event.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
-              onKeyDown={(event) => {
-                if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
-                const key = event.key.toLowerCase()
-                if (key !== 'b' && key !== 'i') return
+              onPaste={(event) => {
+                const input = event.currentTarget
+                if (source !== value || input.selectionStart || input.selectionEnd !== input.value.length) return
+                const text = event.clipboardData.getData('text/plain')
+                if (!text || (!text.includes('\r') && !source.includes('\r'))) return
                 event.preventDefault()
-                format(key === 'b' ? 'bold' : 'italic')
+                onChange(text)
+                requestAnimationFrame(() => input.setSelectionRange(input.value.length, input.value.length))
               }}
+              onChange={(event) => edit(event.target.value, (event.nativeEvent as InputEvent).inputType !== 'insertFromPaste')}
+              onKeyDown={(event) => format(event, value, onChange)}
             />
             <TextMirror area={editor} value={value} start={start} match={match} caret={caret} />
           </div>

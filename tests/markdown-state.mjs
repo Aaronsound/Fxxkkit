@@ -13,9 +13,10 @@ try {
     page.on('pageerror', e => errors.push(e.message))
     await page.addInitScript(() => {
       window.fxxkkit = {
-        async saveDocument(name, text) {
+        async saveDocument(name, text, handle) {
           if (window.cancelNext) return null
           window.lastWrite = text
+          window.lastHandle = handle ?? null
           return { name, handle: 'notes-test' }
         },
       }
@@ -66,6 +67,49 @@ try {
     await waitState(true)
     await key('z')
     await waitState(false)
+    if (quick) {
+      const paste = async (text, label) => {
+        await source.evaluate((el, text) => {
+          el.focus()
+          el.select()
+          const clipboardData = new DataTransfer()
+          clipboardData.setData('text/plain', text)
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+        }, text)
+        await button('选择操作').getByText(label, { exact: true }).waitFor()
+      }
+      await page.evaluate(() => { window.cancelNext = false })
+      await source.press('End')
+      await source.press('x')
+      await paste('<order/>', 'XML 格式化')
+      await key('z')
+      await waitState(true)
+      await key('z')
+      assert.equal(await source.inputValue(), saved)
+      await waitState(false)
+      await key('s')
+      assert.equal(await page.evaluate(() => window.lastHandle), 'notes-test')
+
+      // Reusing the same file name for a different Markdown document must not
+      // retroactively mark an old undo snapshot as a confirmed disk write.
+      await paste('{"order":1}', 'JSON 格式化')
+      const second = '# 第二版\n\n- 新内容'
+      await paste(second, 'Markdown 预览')
+      await key('s')
+      assert.equal(await page.evaluate(() => window.lastHandle), null)
+      await waitState(false)
+      await key('z')
+      await key('z')
+      assert.equal(await source.inputValue(), saved)
+      assert.equal(await page.evaluate(() => window.lastWrite), second)
+      await waitState(true)
+      await key('w')
+      await page.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+      await key('Shift+z')
+      await key('Shift+z')
+      assert.equal(await source.inputValue(), second)
+      await waitState(false)
+    }
     await key('w')
     if (quick) {
       await page.locator('.quick-brand:visible').waitFor()
@@ -79,7 +123,7 @@ try {
     assert.deepEqual(errors, [])
     await page.close()
   }
-  console.log('双模式 Markdown 保存后连续输入、撤销、取消另存为、清空和草稿移除测试通过')
+  console.log('双模式 Markdown 保存、跨工具撤销与重做、取消另存为、清空和草稿移除测试通过')
 } finally {
   await browser.close()
 }

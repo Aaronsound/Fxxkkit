@@ -1,13 +1,13 @@
 {
   "name": "fxxkkit",
   "productName": "Fxxkkit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "npm run build && node tests/csv.mjs && node tests/editor.mjs && node tests/workspace.mjs && node tests/quick-paste.mjs && node tests/quick-freshness.mjs && node tests/quick-selection.mjs && node tests/recognition.mjs && node tests/quick-reuse.mjs && node tests/quick-undo.mjs && node tests/vault.mjs && node tests/drafts.mjs && node tests/large-transforms.mjs && node tests/large-files.mjs && node tests/tree-enhanced.mjs && node tests/vault-enhanced.mjs && node tests/quick-windows.mjs && node tests/flow.mjs && node tests/url-flow.mjs && node tests/markdown-queue.mjs && node tests/markdown-insert.mjs && node tests/markdown-state.mjs && node tests/quick-history.mjs && node tests/locate-export.mjs && node tests/mode-sync.mjs && node tests/time-zones.mjs && node tests/compare-enhanced.mjs && node tests/json-chain.mjs && node tests/tree-actions.mjs && node tests/vault-tools.mjs && node tests/vault-single.mjs && node tests/window-keys.mjs && node tests/editor-enhanced.mjs && node tests/edit-history.mjs && node tests/document-state.mjs",
+    "test": "npm run build && node tests/csv.mjs && node tests/editor.mjs && node tests/workspace.mjs && node tests/quick-paste.mjs && node tests/quick-freshness.mjs && node tests/quick-selection.mjs && node tests/recognition.mjs && node tests/quick-reuse.mjs && node tests/quick-undo.mjs && node tests/vault.mjs && node tests/drafts.mjs && node tests/large-transforms.mjs && node tests/large-files.mjs && node tests/tree-enhanced.mjs && node tests/vault-enhanced.mjs && node tests/quick-windows.mjs && node tests/flow.mjs && node tests/url-flow.mjs && node tests/markdown-queue.mjs && node tests/markdown-insert.mjs && node tests/markdown-state.mjs && node tests/quick-history.mjs && node tests/locate-export.mjs && node tests/mode-sync.mjs && node tests/time-zones.mjs && node tests/compare-enhanced.mjs && node tests/json-chain.mjs && node tests/tree-actions.mjs && node tests/vault-tools.mjs && node tests/vault-single.mjs && node tests/window-keys.mjs && node tests/editor-enhanced.mjs && node tests/edit-history.mjs && node tests/document-state.mjs && node tests/swap-history.mjs && node tests/line-endings.mjs && node tests/json-smart.mjs && node tests/markdown-format.mjs",
     "desktop": "npm run build && electron .",
     "icons": "node scripts/app-icon.mjs",
     "pack:mac": "npm run build && node scripts/package-desktop.mjs mac",

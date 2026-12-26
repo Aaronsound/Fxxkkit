@@ -32,8 +32,9 @@ import {
   undo,
 } from '@codemirror/commands'
 import { ShowWhitespace, type Match } from './TextTools'
-import type { Draft } from './catalog'
-import { useHistoryCommands } from './useTextHistory'
+import { isLargeText } from './background'
+import { firstLineEnd } from './textLines'
+import { useHistoryCommands, type EditContext, type Fields } from './useTextHistory'
 import { localOffset, type Jump } from './errorLocation'
 import { openSearchPanel, searchKeymap } from '@codemirror/search'
 import { json } from '@codemirror/lang-json'
@@ -75,10 +76,10 @@ const indentGuides = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 )
 
-type FileState = Pick<Draft, 'input' | 'filename' | 'openedFilename' | 'touched'>
-const clearFile = StateEffect.define<{ before: FileState; after: FileState }>()
+type FileState = Fields & { input: string }
+const fileEdit = StateEffect.define<{ before: FileState; after: FileState }>()
 const fileHistory = invertedEffects.of(tr => tr.effects.flatMap(effect =>
-  effect.is(clearFile) ? [clearFile.of({ before: effect.value.after, after: effect.value.before })] : []))
+  effect.is(fileEdit) ? [fileEdit.of({ before: effect.value.after, after: effect.value.before })] : []))
 
 type EditorProps = {
   value: string
@@ -93,6 +94,8 @@ type EditorProps = {
   caret?: Jump
   managed?: boolean
   file?: FileState
+  onPasteDocument?: (text: string) => boolean
+  command?: EditContext<Fields>
   restoreFile?: (file: FileState) => void
   onChange?: (value: string, typing?: boolean) => void
   onCursor?: (line: number, col: number, offset: number) => void
@@ -101,9 +104,6 @@ type EditorProps = {
 // Workspace owns Mod-Enter. CodeMirror's default binding inserts a blank line.
 const editorKeys = defaultKeymap.filter(({ key }) => key !== 'Mod-Enter')
 const syncFromProps = Annotation.define<boolean>()
-function firstLineEnd(text: string) {
-  return /\r\n?|\n/.exec(text)?.[0] ?? '\n'
-}
 
 export function Editor(props: EditorProps) {
   const host = useRef<HTMLDivElement>(null)
@@ -116,7 +116,9 @@ export function Editor(props: EditorProps) {
   const marker = useMemo(() => new Compartment(), [])
   const found = useMemo(() => new Compartment(), [])
   const spacing = useMemo(() => new Compartment(), [])
+  const syntax = useMemo(() => new Compartment(), [])
   const { language, readOnly = false, indent, value, managed, match, caret, start = 0 } = props
+  const foldable = readOnly && !!language
   // Also handle an undo from the tree or desktop Edit menu, without requiring
   // an extra click on the source after editing a node.
   useHistoryCommands(!readOnly && !managed, (forward) => {
@@ -125,7 +127,7 @@ export function Editor(props: EditorProps) {
   // CodeMirror stores normalized lines. Keep the source string for byte-sensitive tools.
   const source = useRef(value)
   const lineEnd = useRef('\n')
-  const previousFile = useRef(props.file)
+  const previousCommand = useRef(props.command)
   function reportCursor(state: EditorState) {
     if (!latest.current.onCursor) return
     const pos = state.selection.main.head
@@ -152,8 +154,8 @@ export function Editor(props: EditorProps) {
       bracketMatching(),
       keymap.of([...editorKeys, ...foldKeymap, ...(managed ? [] : [...historyKeymap, ...searchKeymap]), indentWithTab]),
       syntaxHighlighting(highlighting),
-      language === 'json' ? json() : language === 'xml' ? xml() : [],
-      language && readOnly
+      syntax.of([]),
+      foldable
         ? [
             foldGutter({
               markerDOM(open) {
@@ -174,13 +176,42 @@ export function Editor(props: EditorProps) {
         spellcheck: 'false',
       }),
       placeholder(readOnly ? '等待输入…' : '在此输入、粘贴或拖入文件…'),
+      // CodeMirror normalizes pasted breaks. A whole-document paste must use
+      // the clipboard's original text, including when only the endings change.
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          const before = latest.current.file
+          const { selection, doc } = view.state
+          if (!before || selection.ranges.length !== 1 || selection.main.from || selection.main.to !== doc.length) return false
+          const text = event.clipboardData?.getData('text/plain')
+          if (!text) return false
+          if (latest.current.onPasteDocument?.(text)) return true
+          if (!text.includes('\r') && !before.input.includes('\r')) return false
+          // After undoing a large paste, even the smaller source still
+          // belongs to the same history as its segmented counterpart.
+          if (managed || isLargeText(text)) {
+            latest.current.onChange?.(text, false)
+          } else {
+            const insert = view.state.toText(text)
+            view.dispatch({
+              changes: { from: 0, to: doc.length, insert },
+              selection: { anchor: insert.length },
+              effects: fileEdit.of({ before, after: { ...before, input: text, touched: true } }),
+              annotations: isolateHistory.of('full'),
+              userEvent: 'input.paste',
+              scrollIntoView: true,
+            })
+          }
+          return true
+        },
+      }),
       EditorView.updateListener.of((update) => {
         if (
           update.docChanged &&
           !readOnly &&
           !update.transactions.some((t) => t.annotation(syncFromProps))
         ) {
-          const file = update.transactions.flatMap(tr => tr.effects).find(effect => effect.is(clearFile))
+          const file = update.transactions.flatMap(tr => tr.effects).find(effect => effect.is(fileEdit))
           if (file) {
             const saved = file.value.after
             source.current = saved.input
@@ -196,7 +227,7 @@ export function Editor(props: EditorProps) {
         if (update.selectionSet || update.docChanged) reportCursor(update.state)
       }),
     ],
-    [language, readOnly, spacing, wrap, marker, markers, managed, found],
+    [syntax, foldable, readOnly, spacing, wrap, marker, markers, managed, found],
   )
   // Activity suspends layout effects. Keep the immutable state while releasing the DOM view.
   const snapshot = useRef<{
@@ -233,18 +264,28 @@ export function Editor(props: EditorProps) {
     }
   }, [extensions, readOnly])
 
+  // CSV swaps change the source language. Retain the editor and its undo stack.
+  useLayoutEffect(() => {
+    ref.current!.dispatch({
+      effects: syntax.reconfigure(language === 'json' ? json() : language === 'xml' ? xml() : []),
+    })
+  }, [language, syntax, extensions])
+
   useLayoutEffect(() => {
     const view = ref.current!
-    const before = previousFile.current
-    previousFile.current = props.file
-    if (source.current !== value) {
+    const command = previousCommand.current !== props.command ? props.command : undefined
+    previousCommand.current = props.command
+    if (source.current !== value || command) {
+      const before = source.current
       source.current = value
       if (!readOnly) lineEnd.current = firstLineEnd(value)
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: value },
-        // A toolbar clear is an external change. Attach its file state to
-        // CodeMirror's own undo step, retaining the original line endings.
-        effects: !value && before && props.file ? clearFile.of({ before, after: props.file }) : [],
+        // Even identical text can have a new conversion direction after a swap.
+        effects: command ? fileEdit.of({
+          before: { input: before, ...command.before.fields },
+          after: { input: value, ...command.after.fields },
+        }) : [],
         // Undoing the first typed character must not undo the file load or a paste as well.
         annotations: [
           Transaction.addToHistory.of(!readOnly),
@@ -254,7 +295,7 @@ export function Editor(props: EditorProps) {
         selection: { anchor: 0 },
       })
     }
-  }, [value, readOnly, props.file])
+  }, [value, readOnly, props.command])
   useLayoutEffect(() => {
     ref.current!.dispatch({
       effects: [

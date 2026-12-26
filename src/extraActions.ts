@@ -1,4 +1,5 @@
 import { sortJson } from './sortJson'
+import { changeLines, firstLineEnd, lines } from './textLines'
 
 function parseJson(input: string, message: string): unknown {
   try {
@@ -55,7 +56,7 @@ function decodeField(text: string) {
   }
 }
 
-function queryJson(input: string) {
+export function queryJson(input: string) {
   const params: Record<string, string | string[]> = Object.create(null)
   for (const pair of urlQuery(input).split('&')) {
     if (!pair) continue
@@ -112,13 +113,7 @@ export function unescapeHtml(input: string) {
   })
 }
 
-function lines(input: string) {
-  const rows = input.split(/\r\n?|\n/)
-  if (rows.at(-1) === '') rows.pop()
-  return rows
-}
-
-function stats(input: string) {
+export function stats(input: string) {
   let count = 0
   let visible = 0
   for (const char of input) {
@@ -136,34 +131,24 @@ function stats(input: string) {
 export const extras: {
   id: 'text' | 'json' | 'url' | 'base64'
   label: string
-  paste?: 'query' | 'htmlEntities'
   transform: (input: string, indent?: string) => string
 }[] = [
   { id: 'json', label: 'JSON 字符串转义', transform: (s) => JSON.stringify(s) },
   { id: 'json', label: 'JSON 字符串还原', transform: unescapeJson },
   { id: 'json', label: 'JSON 键名列表', transform: jsonKeys },
   { id: 'json', label: 'JSON 键名排序', transform: sortJson },
-  { id: 'url', label: 'URL 参数转 JSON', transform: queryJson, paste: 'query' },
   { id: 'text', label: 'HTML 实体转义', transform: (s) => s.replace(/[&<>"']/g, (c) => escapeChars[c]) },
-  { id: 'text', label: 'HTML 实体还原', transform: unescapeHtml, paste: 'htmlEntities' },
-  { id: 'text', label: '文本统计', transform: stats },
   {
     id: 'text',
     label: '去除每行首尾空格',
-    transform: (s) =>
-      lines(s)
-        .map((line) => line.trim())
-        .join('\n'),
+    transform: (s) => changeLines(s, rows => rows.map(line => line.trim())),
   },
-  { id: 'text', label: '行倒序', transform: (s) => lines(s).reverse().join('\n') },
+  { id: 'text', label: '行倒序', transform: (s) => changeLines(s, rows => rows.reverse()) },
   {
     id: 'text',
     label: '行编号',
-    transform: (s) =>
-      lines(s)
-        .map((line, i) => i + 1 + '. ' + line)
-        .join('\n'),
+    transform: (s) => changeLines(s, rows => rows.map((line, i) => i + 1 + '. ' + line)),
   },
-  { id: 'text', label: '逗号分隔转多行', transform: (s) => s.split(/[,，]/).join('\n') },
+  { id: 'text', label: '逗号分隔转多行', transform: (s) => s.split(/[,，]/).join(firstLineEnd(s)) },
   { id: 'text', label: '多行转逗号分隔', transform: (s) => lines(s).join(',') },
 ]

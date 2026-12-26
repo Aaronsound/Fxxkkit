@@ -24,8 +24,8 @@ type SaveJob = {
   saveAs: boolean
   finish: (savedName?: string) => void
 }
-type SavedDraft = { filename: string; savedText: string }
-type DocumentQueue = { target?: Destination; jobs: SaveJob[]; onDetachedSave?: (draft: SavedDraft) => void }
+export type SavedDraft = { owner?: symbol; filename: string; savedText: string }
+type DocumentQueue = { owner?: symbol; target?: Destination; jobs: SaveJob[]; onDetachedSave?: (draft: SavedDraft) => void }
 
 async function writeMarkdown(job: SaveJob, target?: Destination): Promise<Destination | null | undefined> {
   const handle = job.saveAs ? undefined : target?.handle
@@ -85,7 +85,7 @@ export function useMarkdownSave(notify: (message: string) => void, currentText: 
           break
         }
         doc.target = saved
-        doc.onDetachedSave?.({ filename: saved.name, savedText: job.content })
+        doc.onDetachedSave?.({ owner: doc.owner, filename: saved.name, savedText: job.content })
         jobs.shift()
         // Finish explicitly requested saves on the original document even if the
         // editor has opened a new one. Never rename the new document on completion.
@@ -102,7 +102,10 @@ export function useMarkdownSave(notify: (message: string) => void, currentText: 
     for (const job of jobs.splice(0)) job.finish()
   }
 
-  function save(name: string, content: string, saveAs = false) {
+  function save(name: string, content: string, saveAs = false, owner?: symbol) {
+    // An undo may return to the last document. A save from any other
+    // document must request its own destination, even for identical names.
+    if (queue.current.owner !== owner) queue.current = { owner, jobs: [] }
     const doc = queue.current
     return new Promise<string | undefined>((finish) => {
       // Keep the in-flight write and every Save As boundary. Consecutive unsent

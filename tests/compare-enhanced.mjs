@@ -36,6 +36,8 @@ try {
   await button('执行').click()
   await button('JSON 操作').click()
   await button('JSON 对比').click()
+  assert.equal(await label('原始 JSON').inputValue(), JSON.stringify(JSON.parse(left), null, 2))
+  await button('原始内容').click()
   assert.equal(await label('原始 JSON').inputValue(), left)
   // An untouched comparison is disposable. Closing a changed comparison
   // requires an explicit choice, even when only a matching rule changed.
@@ -45,6 +47,7 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   await button('JSON 操作').click()
   await button('JSON 对比').click()
+  await button('原始内容').click()
   await button('对比设置').click()
   await label('忽略字段').fill('timestamp')
   await page.keyboard.press('Escape')

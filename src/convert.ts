@@ -3,6 +3,8 @@ import { sortJson } from './sortJson'
 import { runJsonSteps } from './jsonChain'
 import type { Draft, ToolId } from './catalog'
 import { base64, csv, formatJson, unicode } from './transforms'
+import { changeLines } from './textLines'
+import { queryJson, stats, unescapeHtml } from './extraActions'
 
 export const hashes = ['SHA-256', 'SHA-384', 'SHA-512']
 
@@ -47,6 +49,7 @@ export async function convert(id: ToolId, draft: Draft, indent: string): Promise
     case 'unicode':
       return unicode(input, decode)
     case 'url':
+      if (mode === 2) return queryJson(input)
       try {
         return decode ? decodeURIComponent(input) : encodeURIComponent(input)
       } catch {
@@ -57,26 +60,21 @@ export async function convert(id: ToolId, draft: Draft, indent: string): Promise
     case 'text':
       switch (mode) {
         case 0:
-          return Array.from(new Set(input.split(/\r?\n/))).join('\n')
+          return changeLines(input, rows => Array.from(new Set(rows)))
         case 1:
-          return input
-            .split(/\r?\n/)
-            .sort((a, b) => a.localeCompare(b, 'zh'))
-            .join('\n')
+          return changeLines(input, rows => rows.sort((a, b) => a.localeCompare(b, 'zh')))
         case 2:
           return input.toUpperCase()
         case 3:
           return input.toLowerCase()
         case 4:
-          return input
-            .split(/\r?\n/)
-            .filter((line) => line.trim())
-            .join('\n')
+          return changeLines(input, rows => rows.filter(line => line.trim()))
+        case 6:
+          return stats(input)
+        case 7:
+          return unescapeHtml(input)
         default:
-          return input
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .join('\n')
+          return changeLines(input, rows => rows.map(line => line.trim()))
       }
     case 'hash': {
       const bytes = await crypto.subtle.digest(hashes[mode], new TextEncoder().encode(input))

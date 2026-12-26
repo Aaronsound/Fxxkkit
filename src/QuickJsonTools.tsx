@@ -62,7 +62,7 @@ export function JsonTools({ action, choose, compare, pending }: {
         const item = jsonActions.find((entry) => entry.label === label)!
         return (
           <button key={label} className="quick-json-shortcut" title={item.label}
-            aria-pressed={action === item} onClick={() => choose(item)}>
+            aria-pressed={action === item || (index === 0 && action.paste === 'escapedJson')} onClick={() => choose(item)}>
             {shortLabels[index]}
           </button>
         )

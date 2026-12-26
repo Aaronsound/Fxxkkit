@@ -1,20 +1,22 @@
 import { useState, type FormEvent } from 'react'
-import { Modal } from './ui'
+import { Modal, usePendingOperation } from './ui'
 import { accountLabel, EnvironmentTag, SiteAddress } from './VaultSite'
 import type { Account } from './vaultStore'
 
 type Props = {
   matches: Account[]
   groups: string[]
+  references: ReadonlyMap<string, string>
   close: () => void
   move: (ids: Set<string>, group: string) => Promise<void>
 }
 
-function BatchSite({ item }: { item: Account }) {
+function BatchSite({ item, reference }: { item: Account; reference?: string }) {
   const url = new URL(item.url)
   return (
     <span className="va-batch-site">
       <span className="va-site-name">
+        {reference && <span className="va-reference">{reference}</span>}
         <span>{item.name || url.host}</span>
         <EnvironmentTag value={item.environment} />
       </span>
@@ -26,7 +28,7 @@ function BatchSite({ item }: { item: Account }) {
   )
 }
 
-export default function VaultGroups({ matches, groups, close, move }: Props) {
+export default function VaultGroups({ matches, groups, references, close, move }: Props) {
   const [selected, setSelected] = useState(new Set<string>())
   const [target, setTarget] = useState('')
   const [name, setName] = useState('')
@@ -36,6 +38,9 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
   const group = target === 'new' ? name.trim() : target.slice('group:'.length)
   const valid = target === 'new' ? !!group && group !== '未分组' : !!target
   const changed = matches.filter((item) => selected.has(item.id) && (item.group || '') !== group)
+  const { requestClose, confirmation } = usePendingOperation(close, saving,
+    selected.size ? `已选中 ${selected.size} 个账号。退出后将清空选择，账号分组保持不变。`
+      : name.trim() || target.startsWith('group:') ? '退出后将丢失已填写的分组信息。' : '')
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -51,7 +56,7 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
   }
 
   return (
-    <Modal title="批量分组" className="va-modal va-batch" close={() => { if (!saving) close() }}>
+    <Modal title="批量分组" className="va-modal va-batch" close={requestClose}>
       <form autoComplete="off" onSubmit={submit}>
         <fieldset disabled={saving}>
           <div className="va-batch-list">
@@ -65,7 +70,7 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
               <small>已选 {selected.size} / {matches.length}</small>
             </label>
             {matches.map((item) => (
-              <label key={item.id} title={accountLabel(item)}>
+              <label key={item.id} title={accountLabel(item, references.get(item.id))}>
                 <input
                   type="checkbox" checked={selected.has(item.id)}
                   onChange={(event) => {
@@ -75,7 +80,7 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
                     setSelected(next)
                   }}
                 />
-                <BatchSite item={item} />
+                <BatchSite item={item} reference={references.get(item.id)} />
                 <small>{item.group || '未分组'}</small>
               </label>
             ))}
@@ -99,10 +104,11 @@ export default function VaultGroups({ matches, groups, close, move }: Props) {
         {target === 'new' && group === '未分组' && <div className="va-error" role="alert">请直接选择“未分组”。</div>}
         {error && <div className="va-error" role="alert">{error}</div>}
         <footer>
-          <button type="button" className="button" disabled={saving} onClick={close}>取消</button>
+          <button type="button" className="button" disabled={saving} onClick={requestClose}>取消</button>
           <button type="submit" className="primary" disabled={!valid || !changed.length || saving}>确认移动</button>
         </footer>
       </form>
+      {confirmation}
     </Modal>
   )
 }

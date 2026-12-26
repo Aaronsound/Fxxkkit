@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight, ChevronDown, Copy, Download, FolderOpen, LocateFixed, Plus, SlidersHorizontal, X } from 'lucide-react'
-import { background, isLargeText } from './background'
-import { download } from './catalog'
+import { background, isLargeText, processText } from './background'
+import { download, sample } from './catalog'
+import type { JsonStep } from './jsonChain'
 import { measureRow } from './errorLocation'
 import { readTextFile } from './readTextFile'
 import { Tree } from './Tree'
@@ -171,13 +172,62 @@ function Results({ changes, options, copy, focus, locate }: {
   )
 }
 
-export default function JsonCompare({ input, initialRight, close, copy }: {
-  initialRight?: string
+type CompareProps = {
   input: string
   close: () => void
   copy: Copy
+}
+
+// Only a CSV projection needs to replay its preceding JSON steps. Do this
+// on demand, using the same worker and indentation as the originating tool.
+export function EditorCompare({ result, steps, step, indent, ...props }: CompareProps & {
+  result?: string
+  steps?: JsonStep[]
+  step?: JsonStep
+  indent: string
 }) {
-  const [values, setValues] = useState([input, initialRight ?? ''])
+  const last = steps?.at(-1) ?? step
+  const [current, setCurrent] = useState<string | null | undefined>(() => {
+    if (!result) return null
+    if (last === '转 CSV') return steps && steps.length > 1 ? undefined : null
+    if (last === '还原') {
+      if (isLargeText(result)) return undefined
+      try { JSON.parse(result) } catch { return null }
+    }
+    return result
+  })
+  useEffect(() => {
+    if (current !== undefined) return
+    const controller = new AbortController()
+    const { signal } = controller
+    // Large unescaped strings may be plain text. Validate off the UI thread
+    // and retain the actual result, including its whitespace and numbers.
+    const csv = last === '转 CSV'
+    const draft = { ...sample('json'), input: csv ? props.input : result!, mode: 1,
+      jsonSteps: csv ? steps?.slice(0, -1) : undefined }
+    processText('json', draft, indent, signal).then(value => {
+      if (!signal.aborted) setCurrent(csv ? value : result!)
+    }, () => { if (!signal.aborted) setCurrent(null) })
+    return () => controller.abort()
+  }, [current, result, steps, last, indent, props.input])
+  if (current === undefined) return (
+    <Modal title="JSON 对比" close={props.close} className="json-compare">
+      <p role="status">正在准备对比内容…</p>
+    </Modal>
+  )
+  return <JsonCompare {...props} result={current ?? undefined} resultLabel={last === '转 CSV' ? '转 CSV 前的 JSON' : '当前结果'} />
+}
+
+export default function JsonCompare({ input, result, resultLabel, initialRight, close, copy }: CompareProps & {
+  initialRight?: string
+  result?: string
+  resultLabel?: string
+}) {
+  const canChoose = result !== undefined && result !== input
+  const [values, setValues] = useState([result ?? input, initialRight ?? ''])
+  const [useResult, setUseResult] = useState(canChoose)
+  const [sourceSide, setSourceSide] = useState(0)
+  const [otherSource, setOtherSource] = useState(input)
   const [changes, setChanges] = useState<Change[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -191,7 +241,8 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
   })
   const hintsId = useId()
   function requestClose() {
-    const edited = values[0] !== input || values[1] !== (initialRight ?? '')
+    const edited = sourceSide !== 0 || values[0] !== (useResult ? result : input) ||
+      values[1] !== (initialRight ?? '') || (canChoose && otherSource !== (useResult ? input : result))
     const configured = settings.ignoreFields !== '' || settings.arrayMode !== 'index' ||
       settings.arrayKey !== 'id' || settings.arrayRules.length > 0 || !settings.differencesOnly
     if (edited || configured) setConfirmClose(true)
@@ -241,6 +292,13 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
     setError('')
     setValues(next)
   }
+  function chooseSource(next: boolean) {
+    if (next === useResult || busy) return
+    // Keep both editable variants until the dialog closes, even after a swap.
+    setOtherSource(values[sourceSide])
+    setUseResult(next)
+    update(values.map((value, i) => i === sourceSide ? otherSource : value))
+  }
   function configure(next: Partial<typeof settings>) {
     locate(undefined)
     setSettings({ ...settings, ...next })
@@ -279,7 +337,12 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
           : (
           <div key={label}>
             <div className="diff-label">
-              <strong>{label}</strong>
+              {canChoose && sourceSide === i && !focus ? (
+                <div className="segment diff-source" role="group" aria-label="对比数据来源">
+                  <button disabled={busy} aria-pressed={!useResult} onClick={() => chooseSource(false)}>原始内容</button>
+                  <button disabled={busy} aria-pressed={useResult} onClick={() => chooseSource(true)}>{resultLabel}</button>
+                </div>
+              ) : <strong>{label}</strong>}
               {focus ? <span>已定位 · 只读</span> : <label title={'打开' + label + '文件'}>
                 <FolderOpen size={16} /> 打开文件
                 <input type="file" aria-label={'打开' + label + '文件'} accept=".json,.txt" disabled={busy}
@@ -307,7 +370,10 @@ export default function JsonCompare({ input, initialRight, close, copy }: {
           {options.ignoreFields.length > 0 && ' · 忽略 ' + options.ignoreFields.length + ' 个字段'}
           {!options.differencesOnly && ' · 包含相同行'}
         </span>
-        <IconButton label="交换两份 JSON" icon={ArrowLeftRight} disabled={busy} run={() => update([...values].reverse())} />
+        <IconButton label="交换两份 JSON" icon={ArrowLeftRight} disabled={busy} run={() => {
+          setSourceSide(1 - sourceSide)
+          update([...values].reverse())
+        }} />
         {busy ? <button className="button" onClick={() => task.current?.abort()}>取消处理</button> :
           <button className="primary" disabled={values.some((v) => !v.trim())} onClick={() => run()}>开始对比</button>}
       </div>

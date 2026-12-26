@@ -247,7 +247,10 @@ export default function QuickWindows({
           }}
         >
           {icon}
-          <span><strong>{name}</strong>{name !== action.label && <small>{action.label}</small>}</span>
+          <span>
+            <strong>{name}</strong>
+            {name !== action.label && <small title={action.label}>{action.windowLabel ?? action.label}</small>}
+          </span>
         </button>
         <IconButton className="quick-rename" label={'重命名窗口 ' + number} icon={Pencil}
           size={14} run={() => setRenaming(key)} />

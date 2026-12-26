@@ -7,6 +7,7 @@ const browser = await chromium.launch(
 )
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 845 } })
+  await page.clock.install()
   await page.context().setOffline(true)
   page.setDefaultTimeout(8500)
   const errors = []
@@ -74,6 +75,23 @@ try {
   await button('撤销').click()
   assert.equal(await copy(), pretty)
   assert.equal(await input.inputValue(), raw)
+  // Typing over a selection and deleting it both start a new document.
+  // Undo and redo must restore the matching chain along with the source.
+  for (const key of ['6', 'Backspace']) {
+    await input.press('ControlOrMeta+a')
+    await input.press(key)
+    const replacement = key === '6' ? '6' : ''
+    assert.equal(await input.inputValue(), replacement)
+    assert.equal(await button('回到第 1 步 还原').count(), 0)
+    await input.press('ControlOrMeta+z')
+    assert.equal(await input.inputValue(), raw)
+    assert.equal(await copy(), pretty)
+    await input.press('ControlOrMeta+Shift+z')
+    assert.equal(await input.inputValue(), replacement)
+    assert.equal(await button('回到第 1 步 还原').count(), 0)
+    await input.press('ControlOrMeta+z')
+    assert.equal(await copy(), pretty)
+  }
 
   await button('在工作区打开').click()
   const source = page.locator('.input-pane:visible .cm-content')
@@ -126,6 +144,45 @@ try {
   assert.ok(result.includes('"id": 9007199254740993,\n  "id": -1.2300e+21,'))
   await button('压缩').click()
   assert.ok(await copy() === big)
+
+  // A pending preview is not a failed conversion. A quoted JSON source can
+  // still parse if the first step is lost, so check the *type* as well.
+  await button('新建窗口').click()
+  const quoted = JSON.stringify('{"id":2}')
+  await input.fill(quoted)
+  await button('选择操作').click()
+  await page.getByRole('option', { name: 'JSON 字符串还原', exact: true }).click()
+  await button('执行').click()
+  assert.equal(await copy(), '{"id":2}')
+  await page.clock.pauseAt(Date.now() + 60000)
+  const idIndex = quoted.indexOf('2')
+  const editAndRun = async (key, action) => {
+    await input.evaluate((el, index) => {
+      el.focus()
+      el.setSelectionRange(index, index + 1)
+    }, idIndex)
+    await input.press(key)
+    await button(action).click()
+    await page.clock.runFor(1000)
+  }
+  await editAndRun('3', '格式化')
+  assert.deepEqual(JSON.parse(await copy()), { id: 3 })
+  await editAndRun('4', '压缩')
+  assert.equal(await copy(), '{"id":4}')
+  await button('格式化').click()
+  await page.clock.runFor(1000)
+  await button('在工作区打开').click()
+  await page.clock.runFor(1000)
+  await source.press('ControlOrMeta+a')
+  await source.press('ArrowLeft')
+  for (let i = 0; i < idIndex; i++) await source.press('ArrowRight')
+  await source.press('Shift+ArrowRight')
+  await source.press('7')
+  assert.equal(await source.textContent(), quoted.replace('2', '7'))
+  await button('压缩').click()
+  await page.clock.runFor(1000)
+  assert.equal(await copy(), '{"id":7}')
+  await page.clock.resume()
   assert.deepEqual(errors, [])
   console.log('双模式 JSON 连续还原、格式化、树形、对比、压缩、编辑与恢复及大文件处理测试通过')
 } finally {

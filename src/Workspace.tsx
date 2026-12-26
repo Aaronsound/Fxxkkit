@@ -44,20 +44,24 @@ import { useMarkdownSave } from './documents'
 import { errorOffset, localOffset, type Jump } from './errorLocation'
 import { Editor, Tree } from './Editor'
 import { usePaneSplit } from './PaneDivider'
-import { isLargeText, processText } from './background'
-import { keepLineEnd, useTextSearch } from './TextTools'
+import { background, isLargeText, processText } from './background'
+import { detectPaste, looksLikeEscapedJson } from './detectPaste'
+import { restoreJson } from './quickActions'
+import { useTextSearch } from './TextTools'
 import { useTextHistory } from './useTextHistory'
 import TextPages from './TextPages'
 import Markdown, { type MarkdownMode } from './Markdown'
 import Generators from './Generators'
 import Vault from './Vault'
-import JsonCompare from './CompareDialog'
+import { EditorCompare } from './CompareDialog'
 import { JsonTrail } from './QuickJsonTools'
 import { changesJsonStructure, jsonModes, nextJsonSteps, type JsonStep } from './jsonChain'
 import { numbered, type TabKey, type ToolTab } from './useTabs'
 
 type Props = {
   tab: ToolTab
+  autoDetectPaste: boolean
+  manualFirst: boolean
   update: (change: Partial<Draft>) => void
   copy: (value: string) => Promise<boolean>
   toast: (message: string) => void
@@ -123,7 +127,10 @@ export default function Workspace(props: Props) {
   const large = isLargeText(input)
   const treeLimited = output.length > 2 * 1024 * 1024
   const manual = useRef(false)
+  const choseJsonMode = useRef(mode !== 0)
   const pasteRequest = useRef(0)
+  const detecting = useRef<AbortController | null>(null)
+  const [readingPaste, setReadingPaste] = useState(false)
   const converted = useRef<{ draft: Draft; indent: string } | null>(null)
   const inputSize = useMemo(() => bytes(input), [input])
   const outputSize = useMemo(() => bytes(output), [output])
@@ -158,7 +165,7 @@ export default function Workspace(props: Props) {
   useEffect(() => {
     if (id === 'md' && find.match) setMdMode(mode => mode === 'preview' ? 'split' : mode)
   }, [id, find.match])
-  const hasFlip = ['base64', 'unicode', 'url', 'csv', 'number'].includes(id)
+  const hasFlip = ['base64', 'unicode', 'csv', 'number'].includes(id) || (id === 'url' && mode < 2)
   const plainResult = useMemo(() => {
     if (id !== 'json' || jsonModes[mode] !== '还原' || !output) return false
     try { JSON.parse(output); return false } catch { return true }
@@ -266,8 +273,11 @@ export default function Workspace(props: Props) {
   useEffect(() => {
     return () => {
       pasteRequest.current++
+      detecting.current?.abort()
+      detecting.current = null
+      setReadingPaste(false)
     }
-  }, [draft])
+  }, [draft, props.autoDetectPaste, props.manualFirst])
   useEffect(() => {
     if (!complete) return
     const timer = window.setTimeout(() => setComplete(false), 1200)
@@ -281,9 +291,10 @@ export default function Workspace(props: Props) {
     setTree(false)
     manual.current = true
     if (id === 'json') {
-      const previous = converted.current?.draft
-      // A pending command can still be showing the preceding command's error.
-      const invalid = previous === draft ? !!error : previous?.jsonSteps === jsonSteps && previous?.input !== input
+      choseJsonMode.current = true
+      // A pending preview is not a failed step. Only the current draft's own
+      // error can restart the sequence from the source.
+      const invalid = converted.current?.draft === draft && !!error
       const next = steps ?? nextJsonSteps(jsonSteps, jsonModes[mode], jsonModes[nextMode], invalid)
       update({ mode: nextMode, jsonSteps: next.length ? next : undefined })
     } else update({ mode: nextMode })
@@ -354,7 +365,7 @@ export default function Workspace(props: Props) {
               toggleFocus={props.toggleFocus}
               revealEnd={!!reveal && start + part.length === input.length}
               value={part}
-              onChange={(text, typing) => replace(keepLineEnd(input, text), typing)}
+              onChange={replace}
               fileActions={
                 <div className="md-files">
                   <Popover
@@ -401,13 +412,49 @@ export default function Workspace(props: Props) {
       </>
     )
 
+  function pasteJson(text: string) {
+    if (id !== 'json' || !props.autoDetectPaste || (props.manualFirst && choseJsonMode.current)) return false
+    const wasRestored = jsonSteps?.length === 2 && jsonSteps[0] === '还原' && jsonSteps[1] === '格式化'
+    const candidate = looksLikeEscapedJson(text)
+    if (!candidate && !wasRestored) return false
+    function replace(escaped: boolean) {
+      const next = escaped ? { mode: 0, jsonSteps: restoreJson.jsonSteps } :
+        wasRestored ? { mode: 0, jsonSteps: undefined } : { mode, jsonSteps }
+      history.change(text, undefined, {
+        before: { offset: cursorOffset.current, fields: { mode, jsonSteps, touched: draft.touched } },
+        after: { offset: 0, fields: { ...next, touched: true } },
+      })
+    }
+    if (candidate && isLargeText(text)) {
+      detecting.current?.abort()
+      const controller = new AbortController()
+      detecting.current = controller
+      setReadingPaste(true)
+      void background({ kind: 'detect', text }, controller.signal).catch(() => '').then(kind => {
+        if (controller.signal.aborted) return
+        detecting.current = null
+        setReadingPaste(false)
+        replace(kind === 'escapedJson')
+      })
+    } else {
+      const escaped = candidate && detectPaste(text) === 'escapedJson'
+      if (!escaped && !wasRestored) return false
+      replace(escaped)
+    }
+    return true
+  }
   async function paste() {
     const request = ++pasteRequest.current
     try {
       const value = await navigator.clipboard.readText()
       if (request !== pasteRequest.current) return
       if (!value) return toast('剪贴板中没有文本')
-      if (value !== input) confirmReplace(() => history.change(value))
+      if (value !== input) confirmReplace(() => {
+        if (!pasteJson(value)) history.change(value, undefined, {
+          before: { offset: cursorOffset.current, fields: { touched: draft.touched } },
+          after: { offset: 0, fields: { touched: true } },
+        })
+      })
     } catch {
       if (request === pasteRequest.current) toast('请点击输入区域，使用 ' + mod + ' V 粘贴')
     }
@@ -423,11 +470,15 @@ export default function Workspace(props: Props) {
   )
   const choices = numberBases.map((n) => n + ' 进制')
   function swap() {
-    if (id === 'number') {
-      update({ input: output, from: draft.to, to: draft.from, touched: true })
-    } else update({ input: output, mode: 1 - mode, touched: true, jsonSteps: undefined })
+    const { from, to, touched } = draft
+    const before = id === 'number' ? { from, to } : { mode, jsonSteps }
+    const after = id === 'number' ? { from: to, to: from } : { mode: 1 - mode, jsonSteps: undefined }
+    history.change(output, undefined, {
+      before: { offset: cursorOffset.current, fields: { ...before, touched } },
+      after: { offset: 0, fields: { ...after, touched: true } },
+    })
   }
-  const pending = busy || converted.current?.draft !== draft || converted.current.indent !== indent
+  const pending = readingPaste || busy || converted.current?.draft !== draft || converted.current.indent !== indent
   const unavailable = !output || pending
   const editableTree = !unavailable && id === 'json' && !changesJsonStructure(jsonSteps)
   const suggested = detect(output)
@@ -445,13 +496,13 @@ export default function Workspace(props: Props) {
       <div className="tool-head">
         {title}
         <div className="actions">
+          {(id === 'json' || (id === 'csv' && mode === 1)) && (
+            <button className="button compare-button" aria-label="JSON 对比" title="JSON 对比" disabled={pending} onClick={() => setComparing(true)}>
+              <GitCompare size={16} /><span>对比</span>
+            </button>
+          )}
           {isFormat && (
             <>
-              {id === 'json' && (
-                <button className="button compare-button" aria-label="JSON 对比" title="JSON 对比" disabled={pending && !!jsonSteps} onClick={() => setComparing(true)}>
-                  <GitCompare size={16} /><span>对比</span>
-                </button>
-              )}
               {id === 'json' && (
                 <IconButton label="JSON 键名排序" icon={ArrowDownAZ} run={() => run(2)} disabled={!input} />
               )}
@@ -497,7 +548,7 @@ export default function Workspace(props: Props) {
           )}
           {!isFormat &&
             actions &&
-            (actions.length === 2 ? (
+            (actions.length === 2 || id === 'url' ? (
               <div className="segment">
                 {actions.map((name, i) => (
                   <button key={name} aria-pressed={mode === i} onClick={() => changeMode(i)}>
@@ -545,7 +596,9 @@ export default function Workspace(props: Props) {
                 <Editor
                   value={part}
                   managed={history.managed}
-                  file={history.managed ? undefined : { input, filename, openedFilename: draft.openedFilename, touched: draft.touched }}
+                  command={history.managed ? undefined : history.codeCommand}
+                  onPasteDocument={pasteJson}
+                  file={large ? undefined : { input, filename, openedFilename: draft.openedFilename, touched: draft.touched }}
                   restoreFile={update}
                   match={find.match}
                   caret={history.caret}
@@ -675,7 +728,7 @@ export default function Workspace(props: Props) {
               </TextPages>
             )}
             <div className="pane-footer">
-              {busy && large ? (
+              {readingPaste ? <span role="status">正在识别粘贴内容…</span> : busy && large ? (
                 <span className="worker-status" role="status">
                   <LoaderCircle size={14} /> 后台处理中
                   <button onClick={() => task.current?.abort()}>取消</button>
@@ -698,7 +751,8 @@ export default function Workspace(props: Props) {
           </div>
         }
       />
-      {comparing && <JsonCompare input={jsonSteps && !unavailable ? output : input} close={() => setComparing(false)} copy={copy} />}
+      {comparing && <EditorCompare input={input} result={unavailable ? undefined : output} steps={jsonSteps}
+        step={id === 'csv' ? '转 CSV' : jsonModes[mode]} indent={indent} close={() => setComparing(false)} copy={copy} />}
     </>
   )
 }

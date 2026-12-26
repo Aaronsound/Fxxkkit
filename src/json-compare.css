@@ -16,7 +16,16 @@
 }
 .diff-label {
   justify-content: space-between;
+  min-height: 30px;
   margin-bottom: 8px;
+}
+.diff-label .diff-source {
+  padding: 2px;
+}
+.diff-source button {
+  font-size: 12px;
+  padding-inline: 9px;
+  height: 24px;
 }
 .diff-label label {
   position: relative;

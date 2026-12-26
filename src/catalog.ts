@@ -187,10 +187,10 @@ export const operations: Partial<Record<ToolId, string[]>> = {
   xml: ['格式化', '压缩'],
   unicode: ['转义', '反转义'],
   base64: ['编码', '解码'],
-  url: ['编码', '解码'],
+  url: ['编码', '解码', '参数转 JSON'],
   csv: ['转 JSON', '转 CSV'],
   hash: hashes,
-  text: ['按行去重', '升序排列', '转为大写', '转为小写', '移除空行', '去除首尾空格'],
+  text: ['按行去重', '升序排列', '转为大写', '转为小写', '移除空行', '去除首尾空格', '文本统计', 'HTML 实体还原'],
 }
 
 export type Draft = {

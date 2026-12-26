@@ -1,5 +1,47 @@
 # 版本说明
 
+## [v0.8.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.8.0) · 转义 JSON 智能识别、对比来源切换与微秒时间戳
+
+2026-12-27
+
+开启「智能识别」，在极简模式粘贴 `{\"id\":1,\"status\":\"paid\"}`，按回车即可看到排版好的 JSON。打开「JSON 对比」，在右侧粘贴 `{"id":1,"status":"shipped"}`，点「开始对比」，就能看到 `status` 从 `paid` 变为 `shipped`。想核对带转义符的原文，点左侧的「原始内容」即可。
+
+### 新功能
+
+- **转义 JSON**　极简模式和工作区的 JSON 编辑器都支持整段粘贴后自动还原并格式化。仅当还原一层后得到有效的对象或数组时才会触发。正常 JSON 中的转义字段会保留。
+- **JSON 对比**　默认对比当前有效的 JSON 结果，包括提取的键名列表。转成 CSV 后，可直接对比转换前的 JSON。在「原始内容」和「当前结果」之间切换时，两份内容各自保留编辑。
+- **时间戳转换**　支持秒、毫秒和微秒。把 `1767225600` 当作毫秒输入时，点「按秒解析」即可保留原数字重新换算。通过单位菜单切换则保持同一时刻，切回微秒时可恢复原有精度。
+- **文件识别**　极简模式和工作区使用相同的文件识别规则。开启智能识别后，打开内容为带时区日期、转义 JSON、URL 参数或 HTML 实体的日志，会自动选择对应操作。从「全部工具」打开无法识别的文本时，默认显示文本统计。
+- **Markdown 编辑**　再次点击同一格式按钮可取消格式。代码块会自动避开正文中的连续反引号。两种模式都支持加粗和斜体快捷键，预览可显示任务勾选状态和图片说明，无需联网加载图片。
+- **密码库防误关**　勾选账号、填写分组信息或选择备份导入方式后，关闭弹窗前会先确认。点「继续操作」或再按一次 Esc 可返回原处并保留选择。自动锁定仍会立即生效。
+
+### 修复与改进
+
+本版包含 v0.7.1 本地预览中的六项修复。
+
+- **JSON 连续处理**　修改原文后立即点「格式化」或「压缩」，即使预览还在更新，也会按最新内容执行此前的还原步骤。
+- **JSON 撤销与重做**　极简模式下全选后重新输入或删除，旧的处理步骤会随原文一起清除。撤销时两者一起恢复。
+- **交换输入与输出**　工作区的 Base64、URL、Unicode、进制转换和 CSV ↔ JSON 支持连同转换方向一起撤销和重做。即使交换前后文字相同，方向也能正确恢复。
+- **文本换行**　整段粘贴和撤销会保留原有换行符。按行排序、去重、编号时保留文件末尾的换行，避免多出空行或行号。
+- **Markdown 保存状态**　极简模式下粘贴其他格式的内容后再撤销，修改标记会以最近一次实际保存的内容为准，避免关闭时漏掉未保存提醒。
+- **密码库账号区分**　修改环境后若与已有账号重复，会再次提醒。列表中显示信息完全相同的账号会带上不同的短编号，批量分组和删除确认时也能核对。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。普通窗口默认在本机明文保存草稿，处理敏感内容请使用临时窗口。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.8.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.8.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.8.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-Windows-x64-Setup.exe) |
+
+macOS 请打开 DMG，将 Fxxkkit 拖到「应用程序」。Windows 请运行 EXE，按提示选择安装目录。
+
+38 组回归测试和接近 20 MiB 的 JSON、XML 处理测试均已通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/SHA256SUMS-0.8.0.txt) · [查看 v0.7.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.7.0...v0.8.0)
+
 ## [v0.7.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.7.0) · JSON 连续处理、粘贴识别策略与时区转换
 
 2026-12-27

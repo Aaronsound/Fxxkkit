@@ -1,54 +1,105 @@
-export function localTime(date: Date, milliseconds: boolean) {
+// Existing saved windows use modes 0–3 for second and millisecond conversions.
+export const timeUnits = [
+  { id: 's', name: '秒', stamp: 'timestamp', date: 'date', stampMode: 0, dateMode: 2, digits: 10 },
+  { id: 'ms', name: '毫秒', stamp: 'timestampMs', date: 'dateMs', stampMode: 1, dateMode: 3, digits: 13 },
+  { id: 'us', name: '微秒', stamp: 'timestampUs', date: 'dateUs', stampMode: 4, dateMode: 5, digits: 16 },
+] as const
+export type TimeUnit = typeof timeUnits[number]['id']
+
+function unitOf(precision: TimeUnit | boolean): TimeUnit {
+  return typeof precision === 'boolean' ? (precision ? 'ms' : 's') : precision
+}
+
+export function timestampUnit(raw: string) {
+  const text = raw.trim()
+  if (!/^[1-9]\d{9,15}$/.test(text)) return
+  return timeUnits.find(unit => unit.digits === text.length)
+}
+
+export function localTime(date: Date, precision: TimeUnit | boolean, micros = '') {
+  const unit = unitOf(precision)
   const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-  return d
-    .toISOString()
-    .slice(0, milliseconds ? 23 : 19)
-    .replace('T', ' ')
+  const time = d.toISOString().slice(0, unit === 's' ? 19 : 23).replace('T', ' ')
+  return time + (unit === 'us' ? micros || '000' : '')
 }
 
 // Keep offset-free values in the machine's local time. Validate the wall
 // clock independently so JS cannot silently roll February 30 into March.
-const datePattern = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d{1,3}))?(Z|[+-]\d\d:?\d\d)?$/i
+const datePattern = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d:?\d\d)?$/i
 function parseDate(text: string) {
   const match = datePattern.exec(text)
   if (!match) return
   const [, day, time, fraction = '', zone = ''] = match
-  const clock = day + 'T' + time + '.' + fraction.padEnd(3, '0')
+  const clock = day + 'T' + time + '.' + fraction.slice(0, 3).padEnd(3, '0')
   const check = new Date(clock + 'Z')
   if (!(check.getUTCFullYear() >= 1) || check.toISOString() !== clock + 'Z') return
   const date = new Date(clock + zone.toUpperCase())
-  if (!zone && localTime(date, true) !== clock.replace('T', ' ')) return
-  return date
+  if (!zone && localTime(date, 'ms') !== clock.replace('T', ' ')) return
+  return { date, micros: fraction.length > 3 ? fraction.slice(3).padEnd(3, '0') : '' }
 }
 
-export function convertTime(raw: string, fromDate: boolean, ms: boolean) {
+// Date stores whole milliseconds. Keep the 0–999 µs remainder separately,
+// including for negative instants, without rounding a 16+ digit integer.
+function parseStamp(text: string, unit: TimeUnit) {
+  if (unit !== 'us') return { date: new Date(Number(text) * (unit === 's' ? 1000 : 1)), micros: '' }
+  const compact = text.replace(/^(-?)0+(?=\d)/, '$1')
+  if (compact.length > 19) return { date: new Date(NaN), micros: '' }
+  const value = BigInt(compact)
+  const tail = (value % 1000n + 1000n) % 1000n
+  return { date: new Date(Number((value - tail) / 1000n)), micros: String(tail).padStart(3, '0') }
+}
+
+function stampValue(date: Date, unit: TimeUnit, micros: string) {
+  const ms = date.getTime()
+  if (unit === 'us') return String(BigInt(ms) * 1000n + BigInt(micros || '0'))
+  return String(unit === 'ms' ? ms : Math.floor(ms / 1000))
+}
+
+export function hasMicros(utc: string) {
+  return /\.\d{6}Z$/.test(utc)
+}
+
+function utcParts(utc: string) {
+  if (!hasMicros(utc)) return { date: new Date(utc), micros: '' }
+  return { date: new Date(utc.slice(0, -4) + 'Z'), micros: utc.slice(-4, -1) }
+}
+
+export function timestampAt(utc: string, unit: TimeUnit) {
+  const { date, micros } = utcParts(utc)
+  return stampValue(date, unit, micros)
+}
+
+export function convertTime(raw: string, fromDate: boolean, precision: TimeUnit | boolean) {
+  const unit = unitOf(precision)
   const text = raw.trim()
   const blank = { local: '', stamp: '', utc: '', error: '' }
   if (!text) return blank
   const failed = { ...blank, local: fromDate ? raw : '', stamp: fromDate ? '' : raw }
-  const unit = ms ? 1 : 1000
   if (!fromDate && !/^-?\d+$/.test(text)) return { ...failed, error: '请输入整数时间戳' }
-  const date = fromDate ? parseDate(text) : new Date(Number(text) * unit)
-  if (!date) return { ...failed, error: '日期或时间无效，例如 2026-01-01 12:00:00 或 2026-01-01T08:00:00.123+08:00' }
+  const parsed = fromDate ? parseDate(text) : parseStamp(text, unit)
+  if (!parsed) return { ...failed, error: '日期或时间无效，例如 2026-01-01 12:00:00 或 2026-01-01T08:00:00.123456+08:00' }
+  const { date, micros } = parsed
   if (!(date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999) ||
       (!fromDate && !(date.getFullYear() >= 1 && date.getFullYear() <= 9999))) {
     return { ...failed, error: fromDate ? '日期或时间无效' : '时间戳超出范围，请检查单位' }
   }
   return {
-    local: fromDate ? raw : localTime(date, ms),
-    stamp: fromDate ? String(Math.floor(date.getTime() / unit)) : raw,
-    utc: date.toISOString(),
+    local: fromDate ? raw : localTime(date, unit, micros),
+    stamp: fromDate ? stampValue(date, unit, micros) : raw,
+    utc: date.toISOString().slice(0, -1) + micros + 'Z',
     error: '',
   }
 }
 
 // Named regions follow the offset in force at the converted instant, not
 // today's offset. A fixed offset is useful for API logs without a region.
-export function zonedTime(utc: string, zone: string, offset: string, ms: boolean) {
+export function zonedTime(utc: string, zone: string, offset: string, precision: TimeUnit | boolean) {
   const blank = { value: '', offset: '', error: '' }
   if (!utc) return blank
-  const date = new Date(utc)
-  const precise = ms || !!date.getUTCMilliseconds()
+  const { date, micros } = utcParts(utc)
+  const unit = unitOf(precision)
+  const fraction = unit !== 's' || micros || date.getUTCMilliseconds()
+    ? date.toISOString().slice(19, 23) + (micros || (unit === 'us' ? '000' : '')) : ''
   if (zone === 'custom') {
     const match = /^([+-])(\d\d):([0-5]\d)$/.exec(offset.trim())
     if (!match || Number(match[2]) > 23)
@@ -57,7 +108,7 @@ export function zonedTime(utc: string, zone: string, offset: string, ms: boolean
     const clock = new Date(date.getTime() + minutes * 60000)
     if (clock.getUTCFullYear() < 1 || clock.getUTCFullYear() > 9999)
       return { ...blank, error: '换算后的年份超出范围' }
-    return { ...blank, value: clock.toISOString().slice(0, precise ? 23 : 19).replace('T', ' ') }
+    return { ...blank, value: clock.toISOString().slice(0, 19).replace('T', ' ') + fraction }
   }
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone === 'local' ? undefined : zone, timeZoneName: 'longOffset',
@@ -67,6 +118,6 @@ export function zonedTime(utc: string, zone: string, offset: string, ms: boolean
   const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
   if (p.era === 'BC' || p.year.length > 4) return { ...blank, error: '换算后的年份超出范围' }
   const value = p.year.padStart(4, '0') + '-' + p.month + '-' + p.day + ' ' +
-    p.hour + ':' + p.minute + ':' + p.second + (precise ? utc.slice(19, 23) : '')
+    p.hour + ':' + p.minute + ':' + p.second + fraction
   return { value, offset: p.timeZoneName.replace('GMT', 'UTC'), error: '' }
 }

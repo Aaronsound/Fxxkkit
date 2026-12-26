@@ -1,8 +1,9 @@
 import { numberBases, operations, type ToolId } from './catalog'
-import { convertTime } from './time'
+import { convertTime, timeUnits } from './time'
 import { newPassword, uuid } from './Generators'
 import { extras } from './extraActions'
 import type { PasteKind } from './detectPaste'
+import type { JsonStep } from './jsonChain'
 
 export const categories = ['全部', '格式化', '编解码', '文本', '实用', '进制'] as const
 export type Category = (typeof categories)[number]
@@ -10,8 +11,10 @@ export type Action = {
   id: ToolId
   category: Exclude<Category, '全部'>
   label: string
+  windowLabel?: string
   mode: number
   paste?: PasteKind
+  jsonSteps?: JsonStep[]
   from?: number
   to?: number
   placeholder?: string
@@ -26,11 +29,17 @@ function add(id: ToolId, category: Action['category'], labels: (string | [string
   })
 }
 add('json', '格式化', [['JSON 格式化', 'json'], 'JSON 压缩'])
+export const restoreJson: Action = {
+  id: 'json', mode: 0, category: '格式化', label: 'JSON 还原并格式化', paste: 'escapedJson',
+  windowLabel: '还原并格式化', jsonSteps: ['还原', '格式化'],
+}
+actions.push(restoreJson)
 add('xml', '格式化', [['XML 格式化', 'xml'], 'XML 压缩'])
 add('base64', '编解码', ['Base64 编码', ['Base64 解码', 'base64']])
 add('url', '编解码', [
   ['URL 编码', 'url'],
   ['URL 解码', 'encodedUrl'],
+  ['URL 参数转 JSON', 'query'],
 ])
 add('md', '格式化', [['Markdown 预览', 'markdown']])
 
@@ -61,21 +70,20 @@ actions.push(
   },
   { id: 'vault', category: '实用', label: '打开密码库', mode: 0 },
 )
-for (const ms of [false, true]) {
-  const unit = ms ? '毫秒' : '秒'
+for (const unit of timeUnits) {
   for (const fromDate of [false, true]) {
     actions.push({
       id: 'time',
       category: '实用',
-      mode: (fromDate ? 2 : 0) + (ms ? 1 : 0),
-      paste: fromDate ? (ms ? 'dateMs' : 'date') : ms ? 'timestampMs' : 'timestamp',
-      label: fromDate ? '日期转时间戳（' + unit + '）' : '时间戳转日期（' + unit + '）',
+      mode: fromDate ? unit.dateMode : unit.stampMode,
+      paste: fromDate ? unit.date : unit.stamp,
+      label: (fromDate ? '日期转时间戳' : '时间戳转日期') + '（' + unit.name + '）',
       placeholder: fromDate
-        ? '输入本地时间或带时区的日期，如 2026-01-01T08:00:00+08:00'
-        : '输入' + unit + '时间戳，例如 ' + (ms ? '1767225600000' : '1767225600'),
+        ? '输入本地时间或带时区的日期，如 2026-01-01T08:00:00.123456+08:00'
+        : '输入' + unit.name + '时间戳，例如 ' + '1767225600123456'.slice(0, unit.digits),
       transform: (input) => {
         if (!input.trim()) throw new Error('请先输入要转换的内容')
-        const data = convertTime(input, fromDate, ms)
+        const data = convertTime(input, fromDate, unit.id)
         if (data.error) throw new Error(data.error)
         return fromDate ? data.stamp : data.local
       },
@@ -84,7 +92,10 @@ for (const ms of [false, true]) {
 }
 add('unicode', '编解码', ['Unicode 转义', ['Unicode 还原', 'unicode']])
 add('csv', '格式化', [['CSV 转 JSON', 'csv'], 'JSON 转 CSV'])
-add('text', '文本', operations.text!)
+operations.text!.forEach((label, mode) => {
+  if (label === 'HTML 实体还原') actions.push({ id: 'text', category: '编解码', label, mode, paste: 'htmlEntities' })
+  else actions.push({ id: 'text', category: '文本', label, mode })
+})
 for (const item of extras) {
   const category =
     item.id === 'json'

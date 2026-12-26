@@ -28,12 +28,13 @@ import { readOrder, useToolSort } from './useToolSort'
 import { numbered, useTabs, type TabKey, type ToolTab } from './useTabs'
 import { useDrafts } from './useDrafts'
 import { ShowWhitespace } from './TextTools'
+import { markdownFence } from './markdownFormat'
 import Workspace from './Workspace'
 import Charm, { CharmPicker, readCharm, type CharmId } from './Charm'
 import WindowPicker, { adjacent, useClosedWindows } from './WindowPicker'
 import QuickWindows, { windowInfo } from './QuickWindows'
 import { useQuickWindows } from './useQuickWindows'
-import { fileAction } from './useQuickFiles'
+import { fileAction, textSummary } from './useQuickFiles'
 import { readTextFile } from './readTextFile'
 import TabMenu from './TabMenu'
 import JsonPair from './JsonPair'
@@ -308,9 +309,7 @@ function App() {
       const eol = /\r\n?|\n/.exec(existing)?.[0] ?? '\n'
       const trailing = existing.slice(-4).replace(/\r\n?/g, '\n')
       const gap = !existing || trailing.endsWith('\n\n') ? '' : trailing.endsWith('\n') ? eol : eol + eol
-      let width = 3
-      for (const match of text.matchAll(/\x60+/g)) width = Math.max(width, match[0].length + 1)
-      const fence = '\x60'.repeat(width)
+      const fence = markdownFence(text)
       const body = text.replace(/\r\n?|\n/g, eol)
       const suffix = gap + fence + lang + eol + body + (body.endsWith(eol) ? '' : eol) + fence + eol
       if (doc) {
@@ -351,24 +350,27 @@ function App() {
 
   async function load(file?: File, forceNew = false) {
     if (!file) return
-    const fallback = tool && !['password', 'time', 'uuid', 'vault'].includes(tool) ? tool : 'text'
+    const fallback = tool && !['password', 'time', 'uuid', 'vault'].includes(tool) ? active : undefined
     try {
       const text = await readTextFile(file)
-      const detected = await fileAction(file.name, text, prefs.autoDetectPaste)
-      const action = detected?.transform ? undefined : detected
-      const id = action?.id ?? fallback
+      const action = await fileAction(file.name, text, prefs.autoDetectPaste)
+      // Honor a selected text tool on inconclusive input. A directory has
+      // no such selection, so use the same neutral summary as quick mode.
+      const id = action?.id ?? fallback?.id ?? textSummary.id
       const draft = {
         input: text,
-        jsonSteps: undefined,
+        jsonSteps: action?.jsonSteps,
         filename: file.name,
         openedFilename: file.name,
         touched: false,
         revealEnd: false,
-        mode: action?.mode ?? (active?.id === id ? active.draft.mode : sample(id).mode),
+        mode: action?.mode ?? fallback?.draft.mode ?? textSummary.mode,
         ...(action?.from ? { from: action.from, to: action.to } : {}),
       }
       const reuse =
         !forceNew &&
+        // Time values live in the conversion panel, not in draft.input.
+        id !== 'time' &&
         active?.id === id &&
         !active.draft.touched &&
         !active.draft.filename &&
@@ -771,6 +773,8 @@ function App() {
             <Activity key={tab.key} mode={!minimal && tab.key === current ? 'visible' : 'hidden'}>
               <Workspace
                 tab={tab}
+                autoDetectPaste={prefs.autoDetectPaste}
+                manualFirst={prefs.manualFirst}
                 update={(draft) => session.update(tab.key, { draft })}
                 copy={copy}
                 toast={toast}
@@ -1040,7 +1044,7 @@ function App() {
                 </button>)}
             </div>
             <small id="auto-detect-hint">{[
-              '自动识别极简模式下的整段粘贴和未知类型文件。',
+              '自动识别整段粘贴的内容和未知类型文件。遇到转义 JSON 时，先还原再格式化。',
               '手动选定操作后，当前窗口保持该操作。新窗口仍会自动识别。',
               '粘贴时保留当前操作，打开文件时只识别已知扩展名。',
             ][detection]}</small>

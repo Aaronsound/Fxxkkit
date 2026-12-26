@@ -5,9 +5,10 @@ import type { Jump } from './errorLocation'
 
 // File-level commands may change the filename and editor position as well
 // as text. Keep only the fields those commands own, never a whole draft.
-type Fields = Pick<Draft, 'filename' | 'openedFilename' | 'touched' | 'revealEnd'>
+export type Fields = Partial<Pick<Draft,
+  'filename' | 'openedFilename' | 'touched' | 'revealEnd' | 'mode' | 'from' | 'to' | 'jsonSteps'>>
 type Endpoint<T> = { fields?: T; offset: number }
-type EditContext<T> = { before: Endpoint<T>; after: Endpoint<T> }
+export type EditContext<T> = { before: Endpoint<T>; after: Endpoint<T> }
 
 // One history for the document, never one per rendered page. Keep only changed
 // spans, with a bounded budget and at least one undo even for a whole-file edit.
@@ -94,6 +95,7 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
 } = {}) {
   const ref = useRef(empty<T>())
   const [caret, setCaret] = useState<Jump>()
+  const [codeCommand, setCodeCommand] = useState<EditContext<T>>()
   const state = ref.current
   // Small, unsegmented code editors retain CodeMirror's native multi-cursor
   // history. Once a document spans pages, keep its history even if it shrinks.
@@ -129,6 +131,9 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
       history.future = []
       history.typedAt = typing ? now : 0
       history.current = next
+    } else if (context && options.code) {
+      // Unpaged editors attach the same metadata to CodeMirror's own undo step.
+      setCodeCommand(context)
     }
     apply(next, context?.after.fields)
   }
@@ -151,5 +156,5 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
   })
   // Typing on either side of a save must undo in separate steps, even within 650 ms.
   function checkpoint() { ref.current.typedAt = 0 }
-  return { change, reset, detach, checkpoint, caret, managed }
+  return { change, reset, detach, checkpoint, caret, managed, codeCommand }
 }

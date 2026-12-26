@@ -286,6 +286,44 @@ try {
   ])), /其他位置更改/)
   assert.equal(await readFile(notePath, 'utf8'), '# 来自其他程序的编辑')
 
+  // Confirm two real writes to the same path, separated by an automatic
+  // switch to JSON. Undo must compare with the second write on disk.
+  await reopened.getByRole('button', { name: '清空输入' }).click()
+  const historyPath = path.join(profile, 'history.md')
+  await desktop.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, historyPath)
+  const pasteSource = async (text, action) => {
+    await quickInput.evaluate((el, text) => {
+      el.focus()
+      el.select()
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', text)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    }, text)
+    await reopened.getByRole('button', { name: '选择操作' }).getByText(action, { exact: true }).waitFor()
+  }
+  const historySaved = reopened.locator('.toast').getByText('已保存 history.md', { exact: true })
+  await quickInput.fill('# 第一版')
+  await quickInput.press('ControlOrMeta+s')
+  await historySaved.waitFor()
+  assert.equal(await readFile(historyPath, 'utf8'), '# 第一版')
+  await pasteSource('{"id":2}', 'JSON 格式化')
+  const revised = '# 第二版\n\n- 修订'
+  await pasteSource(revised, 'Markdown 预览')
+  await historySaved.waitFor({ state: 'hidden' })
+  await quickInput.press('ControlOrMeta+s')
+  await historySaved.waitFor()
+  await quickInput.press('ControlOrMeta+z')
+  await quickInput.press('ControlOrMeta+z')
+  assert.equal(await quickInput.inputValue(), '# 第一版')
+  assert.equal(await readFile(historyPath, 'utf8'), revised)
+  await quickInput.press('ControlOrMeta+w')
+  await reopened.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+  await quickInput.press('ControlOrMeta+Shift+z')
+  await quickInput.press('ControlOrMeta+Shift+z')
+  assert.equal(await quickInput.inputValue(), revised)
+
   // Hold the first picker open, then replace the sample in its sidebar slot.
   // Both real writes must go to their own files inside this disposable profile.
   const samplePath = path.join(profile, 'sample.md')

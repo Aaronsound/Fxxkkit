@@ -163,7 +163,8 @@
   margin: 10px 0;
 }
 .modal.va-modal.vault-review-modal {
-  width: 510px;
+  width: 640px;
+  max-width: 95vw;
 }
 .vault-totals {
   display: grid;

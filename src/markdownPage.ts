@@ -1,4 +1,20 @@
-import { marked } from 'marked'
+import { marked, Marked } from 'marked'
+
+// Never create image requests or live form controls from a document.
+// Keep the labels and GFM task state in both previews, even while offline.
+const preview = new Marked({
+  renderer: {
+    checkbox({ checked }) {
+      const label = checked ? '已完成' : '未完成'
+      return `<span role="checkbox" aria-checked="${checked}" aria-readonly="true" aria-label="${label}"></span>`
+    },
+    image({ tokens, title }) {
+      const alt = this.parser.parseInline(tokens, this.parser.textRenderer).trim() || title || '图片未加载'
+      const text = alt.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      return `<span role="img" title="离线预览，仅显示图片说明" aria-label="${text.replaceAll('"', '&quot;')}">${text}</span>`
+    },
+  },
+})
 
 // Paged previews keep a small amount of block context. Don't lex the entire
 // document or create a DOM for off-screen pages, even on jumps to the last one.
@@ -111,5 +127,5 @@ export function markdownHtml(value: string, context: Context, midLine: boolean, 
       }
     }
   }
-  return html + marked.parse(value, { async: false, gfm: true })
+  return html + preview.parse(value, { async: false, gfm: true })
 }

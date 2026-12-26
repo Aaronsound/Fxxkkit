@@ -18,7 +18,7 @@ import {
 import { newPassword } from './Generators'
 import { DiscardChanges, IconButton, Modal } from './ui'
 import VaultGroups from './VaultGroups'
-import { accountLabel, environments, EnvironmentTag, siteLabel, SiteAddress } from './VaultSite'
+import { accountLabel, accountReferences, environments, EnvironmentTag, siteLabel, SiteAddress } from './VaultSite'
 import { byLogin, loginIdentity, type Account } from './vaultStore'
 import './vault-accounts.css'
 
@@ -89,8 +89,15 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
   const username = candidate?.username.trim()
   const login = url && username ? loginIdentity({ url: url.href, username }) : undefined
   const logins = useMemo(() => byLogin(accounts), [accounts])
-  const existing = (login && logins.get(login)) || []
-  const duplicate = existing.length > 0 && !existing.some((item) => item.id === candidate?.id)
+  const references = useMemo(() => accountReferences(accounts), [accounts])
+  const environment = candidate?.environment?.trim() || ''
+  // A previously accepted duplicate can still update its password or notes.
+  // Recheck other records if the login changes or its environment now overlaps.
+  const newLogin = login && (panel?.action !== 'edit' || login !== loginIdentity(panel.initial))
+  const changedEnv = environment !== (panel?.initial.environment?.trim() || '')
+  const existing = (login && logins.get(login) || []).filter(item =>
+    item.id !== candidate?.id && (newLogin || (changedEnv && (item.environment?.trim() || '') === environment)))
+  const duplicate = existing.length > 0
 
   useEffect(() => {
     if (managing) setRevealed(undefined)
@@ -167,7 +174,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
       if (!username) return setError('请输入用户名')
       if (!entry.password) return setError('请输入密码')
       const saved = { ...entry, name: entry.name.trim(), url: url.href, username,
-        group: entry.group?.trim(), environment: entry.environment?.trim() || undefined }
+        group: entry.group?.trim(), environment: environment || undefined }
       if (saved.group === '未分组') return setError('请留空表示未分组。')
       next =
         action === 'add'
@@ -253,12 +260,13 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
               </div>
               {matches.map((entry) => {
                 const url = new URL(entry.url)
+                const reference = references.get(entry.id)
                 const visible = !managing && !panel && revealed === entry.id
                 return (
                   <div key={entry.id} className="va-row">
                     <div className="va-site">
-                      <span>
-                        <Globe size={18} />
+                      <span className={reference ? 'va-reference' : undefined}>
+                        {reference || <Globe size={18} />}
                       </span>
                       <div>
                         <div className="va-site-name">
@@ -323,7 +331,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
           )}
         </>
       )}
-      {grouping && <VaultGroups matches={matches} groups={groups} move={move} close={() => setGrouping(false)} />}
+      {grouping && <VaultGroups matches={matches} groups={groups} references={references} move={move} close={() => setGrouping(false)} />}
       {panel && (
         <Modal
           title={labels[panel.action]}
@@ -333,7 +341,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
           <form onSubmit={save} autoComplete="off">
             {panel.action === 'delete' ? (
               <p>
-                确认删除账号「{accountLabel(panel.entry)}」？删除后无法恢复。
+                确认删除账号「{accountLabel(panel.entry, references.get(panel.entry.id))}」？删除后无法恢复。
               </p>
             ) : (
               <fieldset disabled={saving}>
@@ -394,7 +402,7 @@ export default function VaultAccounts({ accounts, onSave, copy, notify, managing
                 {duplicate && (
                   <div className="va-duplicate" role="alert">
                     <small>相同网址和用户名 · {existing.slice(0, 3).map((item) =>
-                      [item.name, item.environment, item.group].filter(Boolean).join(' · ') || item.username,
+                      [references.get(item.id), item.name, item.environment, item.group].filter(Boolean).join(' · ') || item.username,
                     ).join('，')}{existing.length > 3 && '…'}</small>
                     <label>
                       <input

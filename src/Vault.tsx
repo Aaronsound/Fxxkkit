@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Archive, FileUp, KeyRound, LockKeyhole, Settings2, Vault as VaultIcon } from 'lucide-react'
-import { Modal } from './ui'
+import { Modal, usePendingOperation } from './ui'
 import { download } from './catalog'
 import { localTime } from './time'
 import VaultAccounts from './VaultAccounts'
@@ -242,6 +242,8 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
   const importing = action === '导入备份'
   const disabled = busy || reading
   const nothingToImport = !!preview && !preview.additions.length && !selected.size
+  const { requestClose, confirmation } = usePendingOperation(close, busy,
+    preview && selected.size ? `已为 ${selected.size} 个账号选择导入方式。退出后需要重新选择，本机账号保持不变。` : '')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (disabled || nothingToImport) return
@@ -279,7 +281,7 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
     }
   }
   return (
-    <Modal title={action} className={preview ? 'va-modal vault-review-modal' : 'va-modal'} close={() => { if (!busy) close() }}>
+    <Modal title={action} className={preview ? 'va-modal vault-review-modal' : 'va-modal'} close={requestClose}>
       <form autoComplete="off" onSubmit={submit}>
         {preview ? (
           <VaultReview plan={preview} selected={selected} setSelected={setSelected} disabled={disabled} />
@@ -319,12 +321,13 @@ function ManageVault({ action, session, close, commit, busy, backup }: {
         )}
         {error && <div className="va-error" role="alert">{error}</div>}
         <footer>
-          <button type="button" className="button" disabled={busy} onClick={close}>取消</button>
+          <button type="button" className="button" disabled={busy} onClick={requestClose}>取消</button>
           <button type="submit" className="primary" disabled={disabled || nothingToImport}>
             {disabled ? '处理中…' : preview ? '确认导入' : importing ? '检查备份' : '确认修改'}
           </button>
         </footer>
       </form>
+      {confirmation}
     </Modal>
   )
 }

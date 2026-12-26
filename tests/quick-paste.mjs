@@ -116,6 +116,8 @@ try {
   assert.deepEqual(JSON.parse(await result.textContent()), ['rows'])
   await button('JSON 操作').click()
   await button('JSON 对比').click()
+  assert.deepEqual(JSON.parse(await page.getByLabel('原始 JSON', { exact: true }).inputValue()), ['rows'])
+  await button('原始内容').click()
   assert.equal(await page.getByLabel('原始 JSON', { exact: true }).inputValue(), documentText)
   await page.keyboard.press('Escape')
   await button('选择操作').click()

@@ -1,4 +1,4 @@
-import { convertTime, localTime, zonedTime } from './time'
+import { convertTime, hasMicros, localTime, timestampAt, timestampUnit, timeUnits, zonedTime, type TimeUnit } from './time'
 import type { Draft } from './catalog'
 import { useEffect, useId, useMemo, useState } from 'react'
 import {
@@ -273,13 +273,13 @@ function UUIDs({ copy }: CopyProps) {
   )
 }
 
-function Clock({ copy, ms }: CopyProps & { ms: boolean }) {
+function Clock({ copy, unit }: CopyProps & { unit: TimeUnit }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  const stamp = String(ms ? now : Math.floor(now / 1000))
+  const stamp = timestampAt(new Date(now).toISOString(), unit)
   return (
     <div className="gen-now">
       <div>
@@ -290,7 +290,7 @@ function Clock({ copy, ms }: CopyProps & { ms: boolean }) {
         <strong>{stamp}</strong>
         <CopyButton value={stamp} copy={copy} title="复制当前时间戳" />
       </div>
-      <time>{localTime(new Date(now), ms)}</time>
+      <time>{localTime(new Date(now), unit)}</time>
     </div>
   )
 }
@@ -306,10 +306,10 @@ const commonZones: Record<string, string> = {
   'Australia/Sydney': '悉尼',
 }
 
-function ZoneResult({ utc, ms, copy }: CopyProps & { utc: string; ms: boolean }) {
+function ZoneResult({ utc, unit, copy }: CopyProps & { utc: string; unit: TimeUnit }) {
   const [zone, setZone] = useState('local')
   const [offset, setOffset] = useState('+08:00')
-  const target = zonedTime(utc, zone, offset, ms)
+  const target = zonedTime(utc, zone, offset, unit)
   const otherZones = useMemo(() => (Intl.supportedValuesOf?.('timeZone') ?? [])
     .filter(id => !(id in commonZones))
     .map(id => <option value={id} key={id}>{id}</option>), [])
@@ -343,35 +343,56 @@ function ZoneResult({ utc, ms, copy }: CopyProps & { utc: string; ms: boolean })
   )
 }
 
+// The unit selector converts the instant. This shortcut instead keeps the
+// literal input and changes its interpretation, only after an explicit click.
+export function TimeCorrection({ text, mode, apply }: {
+  text: string
+  mode: number
+  apply: (unit: typeof timeUnits[number]) => void
+}) {
+  const guess = timestampUnit(text)
+  if (!guess || mode === guess.stampMode || !timeUnits.some(unit => mode === unit.stampMode)) return null
+  return (
+    <div className="time-correction" role="status">
+      <span>{guess.digits} 位数字，可能是{guess.name}级时间戳</span>
+      <button type="button" onClick={() => apply(guess)}>按{guess.name}解析</button>
+    </div>
+  )
+}
+
 function Time({ copy, draft }: CopyProps & { draft: Draft }) {
   const epochId = useId()
   const localId = useId()
-  const [ms, setMs] = useState(draft.mode % 2 === 1)
+  const initial = timeUnits.find(item => item.stampMode === draft.mode || item.dateMode === draft.mode) ?? timeUnits[0]
+  const [unit, setUnit] = useState<TimeUnit>(initial.id)
+  const [editing, setEditing] = useState<'stamp' | 'date' | undefined>(
+    draft.input ? (initial.stampMode === draft.mode ? 'stamp' : 'date') : undefined,
+  )
   const [values, setValues] = useState(() => draft.input
-    ? convertTime(draft.input, draft.mode >= 2, ms)
-    : convertTime(String(Math.floor(Date.now() / 1000)), false, false))
+    ? convertTime(draft.input.trim(), initial.dateMode === draft.mode, unit)
+    : convertTime(timestampAt(new Date().toISOString(), unit), false, unit))
   const explicit = values.utc && /(?:Z|[+-]\d\d:?\d\d)$/i.test(values.local.trim())
-  function setUnit(next: boolean) {
+  function displayAs(next: TimeUnit) {
     // Only change how the timestamp is displayed. Never reparse the rounded
     // seconds or replace the date string the user pasted.
-    if (values.utc) {
-      const instant = Date.parse(values.utc)
-      setValues({ ...values, stamp: String(next ? instant : Math.floor(instant / 1000)) })
-    } else if (values.stamp) setValues(convertTime(values.stamp, false, next))
-    setMs(next)
+    if (values.utc) setValues({ ...values, stamp: timestampAt(values.utc, next) })
+    else if (values.stamp) setValues(convertTime(values.stamp, false, next))
+    setEditing(undefined)
+    setUnit(next)
   }
   return (
     <div className="gen-root gen-time">
-      <Clock copy={copy} ms={ms} />
+      <Clock copy={copy} unit={unit} />
       <section className="gen-panel">
         <div className="gen-head">
           <CalendarClock size={17} />
           时间互转
           <button
             className="gen-button"
-            onClick={() =>
-              setValues(convertTime(String(Math.floor(Date.now() / (ms ? 1 : 1000))), false, ms))
-            }
+            onClick={() => {
+              setEditing(undefined)
+              setValues(convertTime(timestampAt(new Date().toISOString(), unit), false, unit))
+            }}
           >
             使用当前时间
           </button>
@@ -385,19 +406,28 @@ function Time({ copy, draft }: CopyProps & { draft: Draft }) {
                 value={values.stamp}
                 placeholder="输入时间戳"
                 onChange={(event) => {
-                  setValues(convertTime(event.target.value, false, ms))
+                  setEditing('stamp')
+                  setValues(convertTime(event.target.value, false, unit))
                 }}
               />
               <select
                 aria-label="时间戳单位"
-                value={ms ? 'ms' : 's'}
-                onChange={(event) => setUnit(event.target.value === 'ms')}
+                value={unit}
+                onChange={(event) => displayAs(event.target.value as TimeUnit)}
               >
                 <option value="s">秒 (s)</option>
                 <option value="ms">毫秒 (ms)</option>
+                <option value="us">微秒 (µs)</option>
               </select>
               <CopyButton value={values.stamp} copy={copy} title="复制时间戳" />
             </div>
+            {editing === 'stamp' && (
+              <TimeCorrection text={values.stamp} mode={timeUnits.find(item => item.id === unit)!.stampMode}
+                apply={next => {
+                  setUnit(next.id)
+                  setValues(convertTime(values.stamp, false, next.id))
+                }} />
+            )}
           </div>
           <ArrowDownUp className="gen-arrows" size={18} />
           <div>
@@ -409,10 +439,19 @@ function Time({ copy, draft }: CopyProps & { draft: Draft }) {
                 id={localId}
                 value={values.local}
                 placeholder="YYYY-MM-DD HH:mm:ss，支持 Z 或 +08:00"
-                onChange={(event) => setValues(convertTime(event.target.value, true, ms))}
+                onChange={(event) => {
+                  setEditing('date')
+                  setValues(convertTime(event.target.value, true, unit))
+                }}
               />
               <CopyButton value={values.local} copy={copy} title="复制日期时间" />
             </div>
+            {editing === 'date' && unit !== 'us' && hasMicros(values.utc) && (
+              <div className="time-correction" role="status">
+                <span>日期包含微秒</span>
+                <button type="button" onClick={() => displayAs('us')}>显示微秒时间戳</button>
+              </div>
+            )}
           </div>
           {values.error && <div role="alert">{values.error}</div>}
           {values.utc && (
@@ -421,7 +460,7 @@ function Time({ copy, draft }: CopyProps & { draft: Draft }) {
               <CopyButton value={values.utc} copy={copy} title="复制 UTC 时间" />
             </div>
           )}
-          <ZoneResult utc={values.utc} ms={ms} copy={copy} />
+          <ZoneResult utc={values.utc} unit={unit} copy={copy} />
         </div>
       </section>
     </div>

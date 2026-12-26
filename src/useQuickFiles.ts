@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { background, isLargeText } from './background'
-import { detectPaste } from './detectPaste'
+import { detectPaste, looksLikeEscapedJson } from './detectPaste'
 import { resolveDetectedAction } from './quickDetection'
 import { actions, type Action } from './quickActions'
 import { readTextFile } from './readTextFile'
 import type { QuickDraft } from './draftStore'
+
+export const textSummary = actions.find(item => item.label === '文本统计')!
 
 // A recognized file extension takes priority. For logs and other unknown files
 // use the same detection as paste, including the large-input worker.
@@ -12,8 +14,13 @@ export async function fileAction(name: string, input: string, detect: boolean, s
   const suffix = name.split('.').pop()?.toLowerCase()
   const id = suffix === 'markdown' ? 'md' : suffix
   const known = actions.find((item) => item.id === id && ['json', 'xml', 'csv', 'md'].includes(item.id))
-  if (known || !detect) return known
+  // A .json file may be a quoted API payload. Only inspect candidates for
+  // decoding and never select another file type over a known extension.
+  if (!detect) return known
+  const quotedJson = id === 'json' && looksLikeEscapedJson(input)
+  if (known && !quotedJson) return known
   const kind = isLargeText(input) ? await background({ kind: 'detect', text: input }, signal) : detectPaste(input)
+  if (known && kind !== 'escapedJson') return known
   if (!kind) return manual
   return manual ? resolveDetectedAction(manual, kind, true) : actions.find((item) => item.paste === kind)
 }
@@ -21,8 +28,8 @@ export async function fileAction(name: string, input: string, detect: boolean, s
 async function fileDraft(file: File, detect: boolean, signal: AbortSignal): Promise<QuickDraft> {
   const input = await readTextFile(file, signal)
   signal.throwIfAborted()
-  const action = await fileAction(file.name, input, detect, signal)
-  return { filename: file.name, openedFilename: file.name, input, label: action?.label ?? '文本统计' }
+  const action = await fileAction(file.name, input, detect, signal) ?? textSummary
+  return { filename: file.name, openedFilename: file.name, input, label: action.label, jsonSteps: action.jsonSteps }
 }
 
 export function useQuickFiles(

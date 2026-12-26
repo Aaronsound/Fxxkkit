@@ -1,48 +1,50 @@
 <div align="center">
   <img alt="Fxxkkit" src="src/brand.png" width="88" />
   <h1>Fxxkkit</h1>
-  <p>macOS 和 Windows 上的本地开发工具箱 · 接口调试、文本处理与账号管理</p>
+  <p>macOS 和 Windows 离线开发工具箱 · 接口调试、文档编辑与账号管理</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.7.0">下载 v0.7.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.8.0">下载 v0.8.0</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
 </div>
 
-**Fxxkkit** 是一个可以离线使用的桌面开发工具箱。把接口响应粘贴到极简模式，按 Enter，左侧保留原文，右侧显示处理结果。也可以在工作区同时打开多份 JSON、XML 或 Markdown 文件，分别编辑、对比和保存。
+**Fxxkkit** 把 JSON、XML、Base64、时间戳转换、Markdown 编辑和本地加密密码库放在同一个桌面应用里。日常处理一段内容时，在极简模式粘贴并按 Enter，左侧保留原文，右侧显示结果。需要同时处理多份文件时，切到工作区，各个窗口可独立编辑、撤销和保存。
 
-**v0.7.0** 支持连续还原、格式化和对比 JSON。你可以固定当前窗口的操作，换算不同时区的时间，用多个关键词筛选密码库账号。Markdown 撤销到上次保存的内容后，修改标记会自动消失。[查看本版全部更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.7.0)
+**v0.8.0** 能直接识别日志里的转义 JSON，自动还原并格式化。对比接口响应时可以切换原文和当前结果。时间戳支持微秒精度，单位选错时可以保留原数字重新解析。[查看全部更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.8.0)
 
 ## 下载与安装
 
-| 平台 | 下载 v0.7.0 | 安装方式 |
+| 平台 | 下载 v0.8.0 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/Fxxkkit-0.7.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/Fxxkkit-0.7.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/Fxxkkit-0.7.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/Fxxkkit-0.8.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.7.0/SHA256SUMS-0.7.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.8.0/SHA256SUMS-0.8.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.7.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.7.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.8.0-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.8.0-Windows-x64-Setup.exe -Algorithm SHA256`
 
 ## 从日志里还原 JSON
 
-日志经常把接口响应保存为转义字符串。复制下面这一行，粘贴到极简模式，选择「JSON 字符串还原」后按 Enter。
+复制下面一行，粘贴到极简模式。默认开启的「智能识别」会选中「JSON 还原并格式化」，按 Enter 即可查看订单。
 
 ```text
-{\"orderId\":\"ORD-2026-001\",\"status\":\"paid\",\"items\":[{\"sku\":\"NOTE-01\",\"name\":\"笔记本\",\"qty\":3},{\"sku\":\"PEN-02\",\"name\":\"钢笔\",\"qty\":1}],\"delivery\":{\"city\":\"杭州\",\"method\":\"快递\"}}
+{\"orderId\":\"ORD-2026-001\",\"status\":\"paid\",\"items\":[{\"sku\":\"KEY-01\",\"name\":\"机械键盘\",\"qty\":2},{\"sku\":\"MOUSE-02\",\"name\":\"无线鼠标\",\"qty\":1}],\"delivery\":{\"city\":\"杭州\",\"method\":\"快递\"}}
 ```
 
-1. 在右侧点「格式化」，再切换到「树形」。展开 `items`，可以看到第一项商品的数量是 `3`。
-2. 点「更多 → JSON 对比」，对比框左侧会带入格式化后的内容。把它复制到右侧，将第一项的 `qty` 改成 `8`，点「开始对比」即可看到差异。
-3. 退出对比后还能继续压缩。点结果上方的步骤名可以回退，点「从原文开始」可以重新选择操作。
+![极简模式保留转义原文，右侧显示还原并格式化后的订单](preview/fxxkkit-json.png)
 
-![左侧保留转义原文，右侧显示还原、格式化后的 JSON 树](preview/fxxkkit-json.png)
+1. 点「更多 → JSON 对比」。左侧默认选中「当前结果」，将它复制到右侧。
+2. 在右侧将 `status` 从 `paid` 改为 `shipped`，再将第一件商品的 `qty` 从 `2` 改为 `4`。点「开始对比」，结果中会列出两处修改。
+3. 想核对日志原文时，点「原始内容」。切回「当前结果」时，刚才在右侧编辑的订单仍会保留。
 
-转义或还原会改变原文结构，此时树形视图只读。可以直接修改左侧原文，结果会按当前步骤更新。
+![用还原后的 JSON 对比订单状态和商品数量](preview/fxxkkit-json-source.png)
+
+仅当还原一层后得到有效的 JSON 对象或数组时，才会自动执行还原。正常 JSON 里的转义字段会保留。右侧切换到「树形」即可展开商品明细。经过转义或还原后，树形视图只读，修改左侧原文仍会更新结果。点步骤名可回退，点「从原文开始」可重新选择操作。
 
 ## 比较两次接口响应
 
@@ -79,11 +81,11 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 
 ## 换算接口日志的时间
 
-粘贴 `2026-01-01T08:00:00.123+08:00` 并按 Enter，得到毫秒时间戳 `1767225600123`。点「在工作区打开」，将目标时区选为纽约，可以看到当地时间为 `2025-12-31 19:00:00.123`。
+把 `2026-01-01T08:00:00.123456+08:00` 粘贴到极简模式并按 Enter，会得到微秒时间戳 `1767225600123456`。也可以把这一行存为 `orders.log`，在工作区打开，选择纽约作为目标时区。当地时间是 `2025-12-31 19:00:00.123456`。
 
-时间转换也支持带 `Z` 的 UTC 日期和自定义偏移，例如 `+05:45`。从毫秒切换到秒再切回来，原始毫秒值会保留。
+![工作区识别日志中的时区和微秒，将时间换算为纽约当地时间](preview/fxxkkit-time.png)
 
-![将带 +08:00 偏移的日期换算为纽约当地时间](preview/fxxkkit-time.png)
+如果把 `1767225600` 按毫秒解析，日期会落在 1970 年。点「按秒解析」可保留原数字，得到北京时间 2026 年 1 月 1 日 08:00。若想把同一时刻换成不同单位，请用下拉菜单切换秒、毫秒和微秒。
 
 ## 常用操作
 
@@ -91,7 +93,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | --- | --- |
 | JSON 和 XML | 格式化、压缩、校验、定位错误。树形视图可搜索键名或值，复制字段值、JSONPath 或 XPath。在 JSON 树搜索框输入 `$.orders[*].status` 可逐项定位订单状态，右键可编辑节点或在新窗口打开。 |
 | JSON 整理 | 递归排序键名、展开内嵌 JSON、转义与还原字符串、提取键名、与 CSV 互转。 |
-| Markdown 和文本 | [Markdown 分栏](preview/fxxkkit-markdown.png)支持双向同步滚动。长文档翻段时保留预览模式，跨段显示代码块、重复表头并延续有序列表编号。文本支持逐行去重、排序和大小写转换。 |
+| Markdown 和文本 | [Markdown 分栏](preview/fxxkkit-markdown.png)支持双向同步滚动。再次点击格式按钮可取消格式。预览显示任务勾选状态和图片说明，不加载外部图片。长文档翻段时保留预览模式，跨段显示代码块、重复表头并延续有序列表编号。文本支持逐行去重、排序和大小写转换。 |
 | 全文编辑 | 工作区可以跨段查找和替换，保留 CRLF 换行。每个窗口单独撤销和重做，包括批量替换、修改树节点和应用 Markdown 格式。 |
 | 编码和实用工具 | Base64、URL、Unicode、HTML 实体、时间戳和进制转换，生成 UUID、密码或计算 SHA 摘要。 |
 | 同时处理多份内容 | 多次打开同一工具，拖动侧栏排序，双击重命名，右键复制窗口或关闭其他窗口。拖入多个文件可分别打开。 |
@@ -117,6 +119,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | 撤销 / 重做 | ⌘Z / ⇧⌘Z | Ctrl+Z / Ctrl+Y |
 | 放大 / 缩小 / 重置代码字号 | ⌘+ / ⌘− / ⌘0 | Ctrl++ / Ctrl+− / Ctrl+0 |
 | 保存处理结果或 Markdown 源码 | ⌘S | Ctrl+S |
+| Markdown 加粗 / 斜体 | ⌘B / ⌘I | Ctrl+B / Ctrl+I |
 | Markdown 另存为 | ⇧⌘S | Ctrl+Shift+S |
 | 极简模式清空输入后 5 秒内撤销 | ⌘Z | Ctrl+Z |
 
@@ -124,7 +127,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 
 ## 文件与保存
 
-- 默认按扩展名打开 JSON、XML、CSV 和 Markdown。开启智能识别后，两种模式也会根据内容识别日志等未知类型的文件。
+- 默认按扩展名打开 JSON、XML、CSV 和 Markdown。开启智能识别后，两种模式也会根据内容识别日志中的日期、转义 JSON、URL 参数和 HTML 实体。从「全部工具」打开无法识别的文本时，默认显示文本统计。
 - 极简模式保存结果时沿用原文件主名，按输出格式选择扩展名。桌面版 Markdown 首次保存时选择位置，之后在同一窗口直接保存。若其他程序已修改目标文件，会重新确认位置。
 - 在极简模式误点清空后，5 秒内撤销可恢复原文、选区、编辑记录和已确认的 Markdown 保存位置。
 - 在工作区撤销清空时，文件名和换行格式也会恢复。大文件会回到之前编辑的段落。把结果插入已有 Markdown 时，原文末尾的空格和换行会保留，撤销一次即可移除追加的代码块。
@@ -145,6 +148,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 ![使用虚构账号演示组合搜索「订单 生产」](preview/fxxkkit-vault.png)
 
 - **账号管理**　可生成随机密码、填写加密备注、检查重复账号和批量分组。导入加密备份时可逐条预览冲突，默认保留本机记录，也可单独保存或指定要替换的账号。
+- **防止误关**　批量分组或处理导入冲突时，如果已有选择，关闭弹窗会先确认。按 Esc 可回到原处继续操作。密码库仍按原设置自动锁定。
 - **自动锁定**　密码库保持单实例，离开时锁定，默认闲置 5 分钟后锁定。桌面版默认随电脑锁屏锁定，可在安全设置中调整。
 - **剪贴板**　可选复制密码 15、30 或 60 秒后自动清除，默认关闭。清除前会检查剪贴板内容是否仍为该密码。网页版需允许读取剪贴板并保持页面在前台。
 - **备份和迁移**　加密备份文件名包含本地日期和时间，精确到毫秒。检查备份时可按 Esc 取消。桌面版沿用 WorkKit 的本地数据目录，支持旧版 `.workkit` 备份。网页版与桌面版的存储相互独立，迁移前请先导出加密备份。
