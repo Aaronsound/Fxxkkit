@@ -1,0 +1,96 @@
+.tree-details {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  color: var(--text);
+  font: 12px/1.5 system-ui, sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tree-details button {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  color: var(--icon);
+  border-radius: 4px;
+}
+.tree-details button:hover:enabled {
+  color: var(--accent);
+  background: var(--tint);
+}
+.tree-details-handle {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.tree-details-handle:hover,
+.tree-details-handle:active,
+.tree-details-handle:focus-visible {
+  background: linear-gradient(to right, transparent 2px, var(--accent) 2px 4px, transparent 4px);
+}
+.tree-details-heading, .tree-details-field, .tree-details-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 4px 3px 9px;
+  user-select: none;
+}
+.tree-details-heading {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.tree-details-body {
+  min-height: 0;
+  overflow: auto;
+}
+.tree-details-row {
+  display: grid;
+  grid-template-columns: 42% 58%;
+  border-bottom: 1px solid var(--line);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+}
+.tree-details-row span {
+  padding: 4px 8px;
+}
+.tree-details-row span + span {
+  border-left: 1px solid var(--line);
+}
+.tree-details-columns {
+  font: inherit;
+  color: var(--icon);
+  background: var(--panel);
+  user-select: none;
+}
+.tree-details-body p {
+  margin: 9px;
+  color: var(--muted);
+}
+.tree-details-field, .tree-details-pages {
+  margin-top: 4px;
+  color: var(--icon);
+}
+.tree-details .tree-details-preview {
+  color: var(--accent);
+}
+.tree-details-body code, .tree-details-body pre {
+  display: block;
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  margin: 0 9px 8px;
+}
+.tree-details-body pre {
+  max-height: 32vh;
+  overflow: auto;
+  padding: 6px;
+  margin-inline: 4px;
+  border-radius: 4px;
+  background: var(--surface);
+}

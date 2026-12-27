@@ -18,28 +18,51 @@ function replace(value: string, from: number, to: number, text: string, prefix =
   }
 }
 
-function emphasize(value: string, from: number, to: number, bold: boolean) {
+// Visit lines in selection order. Read fence markers from the original file,
+// including earlier pages and the rest of a partially selected delimiter line.
+function codeLines(source: string) {
+  const markers = source.matchAll(/^((?: {0,3}>)*)(?: {0,3}([-+*]|\d{1,9}[.)])[ \t]+)? {0,3}(\x60{3,}|~{3,})([^\r\n]*)/gm)
+  let next = markers.next().value
+  let fence = ''
+  let quote = ''
+  let close = -1
+  return (offset: number) => {
+    while (next && next.index! <= offset) {
+      const [, prefix, list, run, tail] = next
+      const nesting = prefix.replaceAll(' ', '')
+      if (!fence) {
+        if (run[0] === '~' || !tail.includes('`')) {
+          fence = run
+          quote = nesting
+        }
+      } else if (nesting === quote && !list && run.startsWith(fence) && !tail.trim()) {
+        close = next.index! + next[0].length
+        fence = ''
+      }
+      next = markers.next().value
+    }
+    return !!fence || offset <= close
+  }
+}
+
+function emphasize(value: string, from: number, to: number, bold: boolean, source: string, offset: number) {
   const selected = value.slice(from, to)
+  const inCode = codeLines(source)
+  const start = offset + from
   if (/[\r\n]/.test(selected)) {
     // Inline emphasis cannot span blocks. Leave blank lines, Markdown
     // prefixes, hard breaks and the original line endings outside the marks.
     const prefix = /^[ \t]*(?:>[ \t]*)*(?:#{1,6}[ \t]+|(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/
-    let fence = ''
     const changed = selected.replace(/[^\r\n]+/g, (line, index) => {
-      const head = !index && from && !/[\r\n]/.test(value[from - 1]) ? '' : prefix.exec(line)![0]
+      if (inCode(start + index)) return line
+      const head = !index && start && !/[\r\n]/.test(source[start - 1]) ? '' : prefix.exec(line)![0]
       const body = line.slice(head.length).trimEnd()
       if (!body || /^(?:-{3,}|\*{3,}|_{3,})$/.test(body)) return line
-      const ticks = /^(?:\x60{3,}|~{3,})/.exec(body)?.[0]
-      if (fence || ticks) {
-        if (!fence) fence = ticks!
-        else if (ticks === body && ticks.startsWith(fence)) fence = ''
-        return line
-      }
       return head + inlineEmphasis(body, 0, body.length, bold).value + line.slice(head.length + body.length)
     })
     return replace(value, from, to, changed)
   }
-  return inlineEmphasis(value, from, to, bold)
+  return inCode(start) ? replace(value, from, to, selected) : inlineEmphasis(value, from, to, bold)
 }
 
 function inlineEmphasis(value: string, from: number, to: number, bold: boolean) {
@@ -107,7 +130,8 @@ function block(value: string, from: number, to: number, tool: 'heading' | 'bulle
   return replace(value, from, to, changed.slice(skip), changed.slice(0, skip))
 }
 
-export function formatMarkdown(tool: Format, value: string, start: number, end: number, eol: string) {
+export function formatMarkdown(tool: Format, value: string, start: number, end: number, eol: string,
+  source = value, offset = 0) {
   let from = fileOffset(value, start)
   let to = fileOffset(value, end)
   if (tool === 'code') return codeBlock(value, from, to, eol)
@@ -122,7 +146,7 @@ export function formatMarkdown(tool: Format, value: string, start: number, end: 
       if (old && value[to] === ')') return replace(value, old.index, to + 1, old[1])
       return replace(value, from, to, 'https://', '[' + (value.slice(from, to) || '链接文字') + '](', ')')
     }
-    return emphasize(value, from, to, tool === 'bold')
+    return emphasize(value, from, to, tool === 'bold', source, offset)
   }
   return block(value, from, to, tool)
 }

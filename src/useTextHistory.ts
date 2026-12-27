@@ -2,13 +2,16 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { isLargeText } from './background'
 import type { Draft } from './catalog'
 import type { Jump } from './errorLocation'
+import type { TreeFolds } from './treeView'
 
 // File-level commands may change the filename and editor position as well
 // as text. Keep only the fields those commands own, never a whole draft.
 export type Fields = Partial<Pick<Draft,
-  'filename' | 'openedFilename' | 'touched' | 'revealEnd' | 'mode' | 'from' | 'to' | 'jsonSteps'>>
+  'filename' | 'openedFilename' | 'touched' | 'revealEnd' | 'mode' | 'from' | 'to' | 'jsonSteps'>> &
+  { treeFolds?: TreeFolds }
 type Endpoint<T> = { fields?: T; offset: number }
 export type EditContext<T> = { before: Endpoint<T>; after: Endpoint<T> }
+export type NativeUndo<T> = (current: string) => { text: string; context: EditContext<T> } | undefined
 
 // One history for the document, never one per rendered page. Keep only changed
 // spans, with a bounded budget and at least one undo even for a whole-file edit.
@@ -22,9 +25,10 @@ function push<T>(stack: Stack<T>, edit: Edit<T>) {
     remaining -= stack[i].added.length + stack[i].removed.length
     if (i < stack.length - 1 && (remaining < 0 || stack.length - i > 100)) {
       stack.splice(0, i + 1)
-      break
+      return true
     }
   }
+  return false
 }
 
 export type SliceEdit = { start: number; before: string; after: string; typing: boolean }
@@ -48,7 +52,8 @@ function join(previous: Edit, next: Edit) {
 }
 
 function empty<T>() {
-  return { past: [] as Stack<T>, future: [] as Stack<T>, typedAt: 0, current: undefined as string | undefined }
+  return { past: [] as Stack<T>, future: [] as Stack<T>, typedAt: 0, current: undefined as string | undefined,
+    older: undefined as NativeUndo<T> | undefined }
 }
 
 // React Activity suspends this listener in hidden windows. Never take over a
@@ -94,6 +99,7 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
   onRestore?: (caret: Jump) => void
 } = {}) {
   const ref = useRef(empty<T>())
+  const nativeHistory = useRef<(() => NativeUndo<T> | undefined) | undefined>(undefined)
   const [caret, setCaret] = useState<Jump>()
   const [codeCommand, setCodeCommand] = useState<EditContext<T>>()
   const state = ref.current
@@ -120,13 +126,16 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
     if (managed || (!options.disabled && isLargeText(next))) {
       if (state.current !== value) ref.current = empty<T>()
       const history = ref.current
+      // Keep the last unpaged history once, before CodeMirror switches to
+      // rendering slices. Later crossings already belong to this same stack.
+      if (!managed && options.code) history.older = nativeHistory.current?.()
       const edit = difference<T>(slice ?? { start: 0, before: value, after: next, typing: false })
       edit.context = context
       const now = Date.now()
       const previous = history.past.at(-1)
       const typing = slice?.typing && !context
       if (!typing || !previous || now - history.typedAt > 650 || !join(previous, edit)) {
-        push(history.past, edit)
+        if (push(history.past, edit)) history.older = undefined
       }
       history.future = []
       history.typedAt = typing ? now : 0
@@ -140,12 +149,23 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
   useHistoryCommands(managed, (redo) => {
     if (!redo && options.undoClear) return options.undoClear()
     if (state.current !== value) return
-    const edit = (redo ? state.future : state.past).pop()
+    let edit = (redo ? state.future : state.past).pop()
+    if (!redo && !edit && state.older) {
+      // Only materialize a native edit when reached. From here on, redo,
+      // branching and trimming follow the regular document history rules.
+      const step = state.older(value)
+      if (!step) {
+        state.older = undefined
+        return
+      }
+      edit = difference<T>({ start: 0, before: step.text, after: value, typing: false })
+      edit.context = step.context
+    }
     if (!edit) return
     const { at, added, removed } = edit
     const insert = redo ? added : removed
     const next = value.slice(0, at) + insert + value.slice(at + (redo ? removed : added).length)
-    push(redo ? state.past : state.future, edit)
+    if (push(redo ? state.past : state.future, edit) && redo) state.older = undefined
     state.typedAt = 0
     state.current = next
     const endpoint = redo ? edit.context?.after : edit.context?.before
@@ -156,5 +176,5 @@ export function useTextHistory<T = Fields>(value: string, apply: (text: string, 
   })
   // Typing on either side of a save must undo in separate steps, even within 650 ms.
   function checkpoint() { ref.current.typedAt = 0 }
-  return { change, reset, detach, checkpoint, caret, managed, codeCommand }
+  return { change, reset, detach, checkpoint, caret, managed, codeCommand, nativeHistory }
 }

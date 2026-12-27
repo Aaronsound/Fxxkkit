@@ -37,6 +37,7 @@ import { readTextFile } from './readTextFile'
 import { IconButton } from './ui'
 import { MarkdownPreview, useMarkdownFormat } from './Markdown'
 import { Tree } from './Editor'
+import type { TreeView } from './treeView'
 import { EditorCompare } from './CompareDialog'
 import { JsonTools, JsonTrail, JsonViewSwitch } from './QuickJsonTools'
 import { changesJsonStructure, jsonModes, jsonStep, nextJsonSteps, type JsonStep } from './jsonChain'
@@ -44,7 +45,7 @@ import { useQuickResult } from './useQuickResult'
 import { resolveDetectedAction } from './quickDetection'
 import QuickUndo from './QuickUndo'
 import { nextActionInput, urlQueryStep, useNextAction } from './nextAction'
-import { resultFilename, useMarkdownSave, type SavedDraft } from './documents'
+import { resultExtension, resultFilename, useMarkdownSave, type SavedDraft } from './documents'
 import { errorOffset, type Jump } from './errorLocation'
 import './quick.css'
 import './flow.css'
@@ -53,7 +54,7 @@ import ActionPicker from './ActionPicker'
 import { actions, type Action } from './quickActions'
 
 type Detection = NonNullable<QuickDraft['detecting']>
-type SavedMarkdown = { owner: symbol; text: string | undefined; name?: string }
+type FileBaseline = { owner?: symbol; text: string | undefined; name?: string }
 type PasteState = {
   action: Action
   manual: boolean
@@ -73,7 +74,7 @@ type Cleared = {
   filename?: string
   openedFilename?: string
   documentKey: symbol
-  baseline?: SavedMarkdown
+  baseline?: FileBaseline
   restoreDocument?: () => SavedDraft | undefined
   restoreEdits: () => void
   view?: { offset: number; start: number; end: number; top: number; left: number }
@@ -108,7 +109,7 @@ type Props = {
   notify: (message: string) => void
   openJson: (input: string) => void
   onOpenFiles: (files: File[]) => void
-  onOpen: (id: ToolId, draft: Partial<Draft>, temporary?: boolean) => void
+  onOpen: (id: ToolId, draft: Partial<Draft>, temporary: boolean, options?: { view: TreeView }) => void
   confirmReplace: (kind: 'file' | 'result' | 'reuse' | 'branch', task: () => void) => void
 }
 
@@ -160,9 +161,9 @@ export default function QuickMode({
   // Recovery only knows whether a draft changed. A missing original must
   // never make an intentionally emptied draft look like a blank new window.
   const documentKey = useRef(Symbol())
-  const [baseline, setBaseline] = useState<SavedMarkdown | undefined>(() => {
+  const [baseline, setBaseline] = useState<FileBaseline | undefined>(() => {
     if (initialDraft?.saved === undefined) return
-    return { owner: documentKey.current, text: initialDraft.saved ? initialDraft.input : undefined, name: initialDraft.filename }
+    return { text: initialDraft.saved ? initialDraft.input : undefined, name: initialDraft.filename }
   })
   const mdSave = useMarkdownSave(notify, sourceText)
   function resetDocument() {
@@ -206,8 +207,9 @@ export default function QuickMode({
     />
   )
   const markdown = action.id === 'md'
-  const original = baseline?.owner === documentKey.current
-  const saved = baseline && (markdown || original) ? original && baseline.text === sourceText : undefined
+  // A completed Markdown save belongs to one document. An opened file stays
+  // comparable to its original contents across tool changes and undo.
+  const saved = baseline && (!baseline.owner || baseline.owner === documentKey.current) && baseline.text === sourceText
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'uuid' || id === 'password'
   const input = generator ? options[id] : sourceText
@@ -281,7 +283,7 @@ export default function QuickMode({
       notify(busy ? '处理中，请稍后再保存' : '请先执行并检查结果')
       return
     }
-    const suggested = resultFilename(action, filename, result)
+    const suggested = resultFilename(action, filename, markdown ? 'md' : await resultExtension(id, draft.mode, result!))
     if (!markdown) return downloadResult(result!, suggested, notify)
     history.checkpoint()
     const owner = documentKey.current
@@ -667,7 +669,7 @@ export default function QuickMode({
         setOpenedFilename(source.name)
         const selected = next ?? (canDetect && !manualChoice ? textSummary : action)
         edit(text, selected, documentKey.current)
-        if (selected.id === 'md') setBaseline({ owner: documentKey.current, text, name: source.name })
+        setBaseline({ text, name: source.name })
         area.current?.focus()
       }
       if (steps.length || future.length || (saved === undefined ? input : !saved)) confirmReplace('file', replace)
@@ -763,7 +765,7 @@ export default function QuickMode({
                     onChange={(e) => {
                       const event = e.nativeEvent as InputEvent
                       const value = editedText(input, part, e.currentTarget)
-                      if (jsonSteps?.length && part === input && (!value || event.data === e.target.value)) {
+                      if ((jsonSteps?.length || treeFolds) && part === input && (!value || event.data === e.target.value)) {
                         replaceSource(value, action, input.length, value.length)
                       } else replace(value, event.inputType !== 'insertFromPaste')
                     }}
@@ -930,7 +932,8 @@ export default function QuickMode({
                   <div className="quick-tools">
                     {!generator && (!action.transform || id === 'time' || jsonMode >= 0) && (
                       <button className="subtle open-workspace" disabled={busy} aria-label="在工作区打开"
-                        title="在工作区打开" onClick={() => onOpen(action.id, draft, temporary)}>
+                        title="在工作区打开" onClick={() => onOpen(action.id, draft, temporary,
+                          id === 'json' ? { view: { tree: showTree, treeFolds } } : undefined)}>
                         <ArrowUpRight size={16} /><span>在工作区打开</span>
                       </button>
                     )}

@@ -2,25 +2,33 @@ import type { Branch } from './documentTree'
 import { selectors, scalarKey } from './jsonPath'
 
 function containsIdentity(object: Branch, key: string, identity: string): boolean {
-  return !!object.children?.some((field) => field.type === 'Range'
-    ? containsIdentity(field, key, identity)
-    : field.name === key && field.raw !== undefined && scalarKey(field.raw) === identity)
+  return !!object.children?.some((field) =>
+    field.name === key && field.raw !== undefined && scalarKey(field.raw) === identity)
 }
 
-export function matches(root: Branch, search: string) {
+export function matches(root: Branch, search: string, embeddedOnly = false) {
   if (!search) return
   const byPath = !root.xml && /^\$(?:$|\.|\[)/.test(search)
   const query = byPath ? '' : search.toLowerCase()
   const steps = byPath ? selectors(search) : undefined
   const hits: Branch[] = []
   const included = new Set<Branch>()
-  function find(item: Branch, parentMatched: boolean, depth: number, parent?: string) {
-    const hit = item.type !== 'Range' && (byPath ? depth === steps?.length :
+  let outerCount = 0
+  let innerCount = 0
+  function find(item: Branch, parentMatched: boolean, depth: number) {
+    const match = item.type !== 'Range' && (byPath ? depth === steps?.length :
       item.name.toLowerCase().includes(query) || (!item.children && item.value.toLowerCase().includes(query)))
+    // An encoded JSON string has its own root. Count matching relative
+    // paths separately, never implicitly navigate into a different document.
+    if (match && byPath) {
+      if (item.inner) innerCount++
+      else outerCount++
+    }
+    const hit = match && (!byPath || !!item.inner === embeddedOnly)
     if (hit) hits.push(item)
     // Keep ancestors of each match and all children of a matching object.
     let keep = hit || parentMatched
-    const type = item.embedded || (item.type === 'Range' ? parent : item.type)
+    const type = item.embedded || item.type
     // Copied paths inside encoded JSON are relative to that string's own root.
     const level = item.embedded ? 0 : depth
     const step = steps?.[level]
@@ -28,14 +36,15 @@ export function matches(root: Branch, search: string) {
       const matched = step === '*' || (step?.parent === 'Match'
         ? type === 'Array' && child.type === 'Object' && containsIdentity(child, step.key, step.identity)
         : step?.parent === type && step?.key === child.name)
-      const next = child.type === 'Range' ? level : matched ? level + 1 : -1
-      if (find(child, hit || parentMatched, next, type)) keep = true
+      if (find(child, hit || parentMatched, matched ? level + 1 : -1)) keep = true
     }
     if (keep) included.add(item)
     return keep
   }
   if (!byPath || steps) find(root, false, 0)
   const empty = !byPath ? '没有匹配的键名或值' :
-    steps ? '没有匹配的 JSONPath' : '请输入有效的 JSONPath，如 $.items[0].id'
-  return { included, hits, query, empty }
+    !steps ? '请输入有效的 JSONPath，如 $.items[0].id' :
+    embeddedOnly ? '内嵌 JSON 中没有匹配的路径' :
+    innerCount ? '当前文档无匹配，可切换到「内嵌 JSON」查看' : '没有匹配的 JSONPath'
+  return { included, hits, query, empty, outerCount, innerCount }
 }

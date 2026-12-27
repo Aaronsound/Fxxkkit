@@ -26,6 +26,7 @@ import { groups, mac, match, mod, sample, titleOf, tools, type Draft, type ToolI
 import { Choice, IconButton, Modal, ToolIcon } from './ui'
 import { readOrder, useToolSort } from './useToolSort'
 import { numbered, useTabs, type TabKey, type ToolTab } from './useTabs'
+import type { TreeView } from './treeView'
 import { useDrafts } from './useDrafts'
 import { ShowWhitespace } from './TextTools'
 import { markdownFence } from './markdownFormat'
@@ -218,11 +219,11 @@ function App() {
     if (key === 'all' || key === 'opened') setFocused(false)
     session.select(key)
   }
-  function open(id: ToolId, initial?: Partial<Draft>, temporary = false, placeholder?: ToolTab) {
+  function open(id: ToolId, initial?: Partial<Draft>, temporary = false, options?: { placeholder?: ToolTab; view?: TreeView }) {
     finishNavigation()
     if (minimal) switchMode(false)
     if (id === 'vault') quick.setVault('closed')
-    session.create(id, initial, temporary, { placeholder })
+    session.create(id, initial, temporary, options)
   }
   // Move the single vault entry to the mode that requested it. Never transfer
   // an unlocked session or put a vault into the closed-window history.
@@ -378,7 +379,7 @@ function App() {
         !active.draft.touched &&
         !active.draft.filename &&
         (!active.draft.input || active.draft.input === sample(id).input)
-      open(id, draft, active?.temporary, reuse ? active : undefined)
+      open(id, draft, active?.temporary, reuse ? { placeholder: active } : undefined)
     } catch (error) {
       toast(error instanceof Error ? error.message : '文件读取失败')
     }
@@ -915,7 +916,8 @@ function App() {
             ? () => open(contextTab.id, { input: '' }, true) : undefined}
           duplicate={!['vault', 'password', 'uuid', 'time'].includes(contextTab.id) ? () => {
             finishNavigation()
-            session.create(contextTab.id, { ...contextTab.draft, touched: !!contextTab.draft.input },
+            const { draft } = contextTab
+            session.create(contextTab.id, { ...draft, touched: draft.filename ? draft.touched : !!draft.input },
               contextTab.temporary, { original: contextTab })
           } : undefined}
           closeOthers={tabs.length > 1 ? () => closeOthers(contextTab) : undefined}

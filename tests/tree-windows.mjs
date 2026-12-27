@@ -28,9 +28,9 @@ try {
       await tree.waitFor()
       assert.deepEqual(await tree.locator('.tree-line b').allTextContents(), names, quick ? '极简模式' : '工作区')
     }
-    const initial = ['root', 'status', 'orders', 'flags']
-    const first = ['root', 'status', 'orders', '[0]', 'address', 'city', '[1]', 'flags']
-    const second = ['root', 'status', 'orders', '[0]', '[1]', 'address', 'city', 'flags', 'archived']
+    const initial = ['JSON', 'status', 'orders', 'flags']
+    const first = ['JSON', 'status', 'orders', '[0]', 'address', 'city', '[1]', 'flags']
+    const second = ['JSON', 'status', 'orders', '[0]', '[1]', 'address', 'city', 'flags', 'archived']
     const open = async (json = source, expected = initial) => {
       if (quick) {
         const input = page.getByRole('textbox', { name: '输入内容' })
@@ -55,9 +55,9 @@ try {
     await open()
     assert.deepEqual(await tree.locator('.tree-size').allTextContents(), ['(2)', '(1)'])
     await label('orders').click()
-    await check(['root', 'status', 'orders', '[0]', '[1]', 'flags'])
+    await check(['JSON', 'status', 'orders', '[0]', '[1]', 'flags'])
     await click('展开 [0]')
-    await check(['root', 'status', 'orders', '[0]', 'address', '[1]', 'flags'])
+    await check(['JSON', 'status', 'orders', '[0]', 'address', '[1]', 'flags'])
     await label('address').click()
     await check(first)
     await click('折叠 orders')
@@ -95,17 +95,17 @@ try {
     await tabs.first().click()
     await check(first)
     await click('全部折叠')
-    await check(['root'])
+    await check(['JSON'])
     await tabs.last().click()
     await check(second)
     await tabs.first().click()
-    await check(['root'])
+    await check(['JSON'])
 
     // A root array shows indices, with every object still collapsed.
     await click(quick ? '新建窗口' : '新建 JSON 格式化')
-    await open('[' + source + ',' + source + ']', ['root', '[0]', '[1]'])
+    await open('[' + source + ',' + source + ']', ['JSON', '[0]', '[1]'])
     await click('展开 [0]')
-    await check(['root', '[0]', 'status', 'orders', 'flags', '[1]'])
+    await check(['JSON', '[0]', 'status', 'orders', 'flags', '[1]'])
     await page.close()
   }
   assert.deepEqual(errors, [])

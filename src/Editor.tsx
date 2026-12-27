@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useMemo, useRef } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { Annotation, EditorState, Compartment, StateEffect, StateField, Transaction } from '@codemirror/state'
 import {
   EditorView,
@@ -30,12 +30,13 @@ import {
   isolateHistory,
   redo,
   undo,
+  undoDepth,
 } from '@codemirror/commands'
 import { ShowWhitespace, type Match } from './TextTools'
 import { isLargeText } from './background'
 import { PageEditorContext } from './TextPages'
 import { fileOffset } from './textLines'
-import { useHistoryCommands, type EditContext, type Fields } from './useTextHistory'
+import { useHistoryCommands, type EditContext, type Fields, type NativeUndo } from './useTextHistory'
 import { localOffset, type Jump } from './errorLocation'
 import { openSearchPanel, searchKeymap } from '@codemirror/search'
 import { json } from '@codemirror/lang-json'
@@ -125,6 +126,27 @@ function sourceText(state: EditorState) {
   })
 }
 
+// A detached state keeps CodeMirror's grouping, file effects and original
+// line endings, without keeping the view or replaying edits in the UI.
+function previousEdits(state: EditorState): NativeUndo<Fields> {
+  state = state.update({ effects: StateEffect.reconfigure.of([history(), lineMap, lineHistory, fileHistory]) }).state
+  return current => {
+    let step: ReturnType<NativeUndo<Fields>>
+    undo({ state, dispatch(tr) {
+      const file = tr.effects.find(effect => effect.is(fileEdit))?.value
+      const { input: _before, ...before } = file?.after ?? {}
+      const { input: _after, ...after } = file?.before ?? {}
+      const text = sourceText(tr.state)
+      step = { text, context: {
+        before: { offset: fileOffset(text, tr.state.selection.main.head), fields: before },
+        after: { offset: fileOffset(current, state.selection.main.head), fields: after },
+      } }
+      state = tr.state
+    } })
+    return step
+  }
+}
+
 type EditorProps = {
   value: string
   language?: string
@@ -137,8 +159,10 @@ type EditorProps = {
   match?: Match
   caret?: Jump
   managed?: boolean
+  nativeHistory?: RefObject<(() => NativeUndo<Fields> | undefined) | undefined>
   file?: FileState
   onPasteDocument?: (text: string) => boolean
+  onReplaceSelection?: () => void
   command?: EditContext<Fields>
   restoreFile?: (file: FileState) => void
   onChange?: (value: string, typing?: boolean) => void
@@ -152,6 +176,7 @@ const syncFromProps = Annotation.define<boolean>()
 export function Editor(props: EditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const ref = useRef<EditorView>(null)
+  const beforeChange = useRef<EditorState>(null)
   const pageEditor = useContext(PageEditorContext)
   useLayoutEffect(() => {
     if (!pageEditor || props.readOnly) return
@@ -177,6 +202,17 @@ export function Editor(props: EditorProps) {
   const syntax = useMemo(() => new Compartment(), [])
   const { language, readOnly = false, indent, value, managed, match, caret, start = 0 } = props
   const foldable = readOnly && !!language
+  useLayoutEffect(() => {
+    const history = props.nativeHistory
+    if (managed || !history) return
+    history.current = () => {
+      // A paste may already have entered the view. The document history
+      // owns this change, so take the native state just before the paste.
+      const state = beforeChange.current ?? ref.current?.state
+      return state && undoDepth(state) ? previousEdits(state) : undefined
+    }
+    return () => { history.current = undefined }
+  }, [managed, props.nativeHistory])
   // Also handle an undo from the tree or desktop Edit menu, without requiring
   // an extra click on the source after editing a node.
   useHistoryCommands(!readOnly && !managed, (forward) => {
@@ -289,8 +325,19 @@ export function Editor(props: EditorProps) {
           } else {
             const text = sourceText(update.state)
             source.current = text
-            if (text !== latest.current.value) latest.current.onChange?.(text,
-              update.transactions.some((t) => t.isUserEvent('input.type') || t.isUserEvent('delete')))
+            if (text !== latest.current.value) {
+              // A page selection does not replace the rest of a segmented file.
+              const { doc, selection } = update.startState
+              if (latest.current.file && doc.length && selection.main.from === 0 && selection.main.to === doc.length)
+                latest.current.onReplaceSelection?.()
+              beforeChange.current = update.startState
+              try {
+                latest.current.onChange?.(text,
+                  update.transactions.some((t) => t.isUserEvent('input.type') || t.isUserEvent('delete')))
+              } finally {
+                beforeChange.current = null
+              }
+            }
           }
         }
         if (update.selectionSet || update.docChanged) reportCursor(update.state)

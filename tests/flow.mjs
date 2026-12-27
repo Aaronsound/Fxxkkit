@@ -135,6 +135,9 @@ try {
   await menu('A.json', '复制窗口')
   await button('A.json 副本').waitFor()
   assert.equal(await page.locator('.input-pane:visible .cm-content').textContent(), json)
+  // A copy of an unmodified file is still clean. Make a real edit
+  // before testing the unsaved-window confirmation below.
+  await page.locator('.input-pane:visible .cm-content').press('Space')
   await menu('A.json 副本', '新建临时窗口')
   await upload.setInputFiles(file('hidden-marker.json', '{"hidden-marker": true}'))
   await page.locator('.input-pane:visible .cm-content').getByText(/hidden-marker/).first().waitFor()

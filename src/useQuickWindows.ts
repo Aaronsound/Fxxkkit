@@ -1,5 +1,10 @@
 import { useCallback, useState } from 'react'
 import type { QuickDraft, QuickWindow } from './draftStore'
+import { copyFolds, type TreeView } from './treeView'
+
+function copyStep<T extends TreeView>(step: T) {
+  return { ...step, treeFolds: copyFolds(step.treeFolds) }
+}
 
 const first = { key: 'quick-1' }
 // Only used when mounting a generator. Neither its parameters nor its output
@@ -74,7 +79,10 @@ export function useQuickWindows() {
       let name = base
       let suffix = 1
       while (old.items.some((item) => item.draft?.name === name)) name = base + ' ' + ++suffix
-      const draft = { ...source, name, submitted: true, saved: undefined }
+      // A second view of a clean file must not copy its contents to disk.
+      // No write handle is transferred to the new editor.
+      const draft = { ...copyStep(source), steps: source.steps?.map(copyStep), future: source.future?.map(copyStep),
+        name, submitted: true }
       const items = [...old.items]
       items.splice(at + 1, 0, { ...original, key: current, draft, launch: undefined })
       return { items, current, next: old.next + 1 }

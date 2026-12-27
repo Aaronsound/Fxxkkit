@@ -15,8 +15,9 @@ export type Branch = {
   inner?: boolean
 }
 
-// Group before rendering so find and expand-all can reach items outside the initial range.
-function group(children: Branch[], array = false): Branch[] {
+// Only XML uses range nodes. JSON rows are virtualized in the view without
+// introducing extra levels into the document or its paths.
+function groupXml(children: Branch[]): Branch[] {
   const size = 100
   if (children.length <= size) return children
   const ranges: Branch[] = []
@@ -24,7 +25,7 @@ function group(children: Branch[], array = false): Branch[] {
     const end = Math.min(start + size, children.length)
     if (end === start + 1) ranges.push(children[start])
     else ranges.push({
-      name: array ? '[' + start + ' … ' + (end - 1) + ']' : '第 ' + (start + 1) + '–' + end + ' 项',
+      name: '第 ' + (start + 1) + '–' + end + ' 项',
       type: 'Range',
       value: '',
       children: children.slice(start, end),
@@ -73,31 +74,23 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
     }
   }
   const value = type === 'Object' ? '{' + children.length + '}' : '[' + children.length + ']'
-  return { name, type, value, path, raw, children: group(children, type === 'Array'), inner }
+  return { name, type, value, path, raw, children, inner }
 }
 
 export function jsonTree(source: string, inner = false): Branch {
   return jsonBranch(source, parser.parse(source).topNode.firstChild!, 'root', '$', inner)
 }
 
-// Range rows are presentation-only. Duplicate keys keep their relative order
-// in all three views, even when other keys move during sorting.
-function* childrenOf(parent: Branch) {
-  for (const child of parent.children ?? []) {
-    if (child.type === 'Range') yield* child.children!
-    else yield child
-  }
-}
-
+// Duplicate keys keep their relative order even when other keys move during sorting.
 function routeTo(root: Branch, target: Branch) {
   const route: { name: string; occurrence: number }[] = []
   function find(parent: Branch): boolean {
     if (parent === target) return true
     if (!parent.children) return false
-    for (const child of childrenOf(parent)) {
+    for (const child of parent.children) {
       if (!find(child)) continue
       let occurrence = 0
-      for (const before of childrenOf(parent)) {
+      for (const before of parent.children) {
         if (before === child) break
         if (before.name === child.name) occurrence++
       }
@@ -219,7 +212,7 @@ function xmlBranch(el: Element, path: string): Branch {
     return { ...children[0], name: el.tagName, path, xml: el }
   return {
     name: el.tagName, type: 'Object', value: '{' + children.length + '}', path, xml: el,
-    children: group(children),
+    children: groupXml(children),
   }
 }
 

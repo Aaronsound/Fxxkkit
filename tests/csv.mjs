@@ -47,4 +47,22 @@ assert.throws(() => csv('[{"a":1},]', false), /JSON 格式错误/)
 assert.throws(() => csv('[{"a":1},[]]', false), /JSON 对象数组/)
 assert.throws(() => csv('[{}]', false), /没有可转换的字段/)
 assert.deepEqual(JSON.parse(csv('a,b\n001,"x,y"', true)), [{ a: '001', b: 'x,y' }])
-console.log('CSV 转换、空记录、重复字段与数字精度测试通过')
+
+// Validate only field names that become headers, including late columns.
+assert.throws(() => csv('[{"":1,"name":"A"}]', false), /第 1 条记录.*第 1 个字段名为空/)
+assert.throws(() => csv('[{"id":1},{"id":2," \\t\\u3000":3}]', false), /第 2 条记录.*第 2 个字段名为空/)
+assert.throws(() => csv('name, \nA,B', true), /首行填写列名/)
+assert.deepEqual(readCsv(csv('[{"meta":{"":1,"10":2,"2":3}}]', false)).rows, [['{"":1,"10":2,"2":3}']])
+assert.deepEqual(readCsv(csv('[{"\\uFEFFid":1,"id":2}]', false)).keys, ['\uFEFFid', 'id'])
+
+// Compare the serialized text, since JS object enumeration itself reorders indices.
+const mixed = '[{"name":"A","10":9007199254740993,"\\u0032":"02"},{"2":"b","0":"z","name":"B","01":"x"}]'
+assert.equal(csv(mixed, false), 'name,10,2,0,01\nA,9007199254740993,02,,\nB,,b,z,x')
+const ordered = 'name,10,2,0,01,__proto__\nA,9007199254740993,02,z,x,safe'
+const orderedJson = csv(ordered, true)
+assert.equal(orderedJson, [
+  '[', '  {', '    "name": "A",', '    "10": "9007199254740993",', '    "2": "02",',
+  '    "0": "z",', '    "01": "x",', '    "__proto__": "safe"', '  }', ']',
+].join('\n'))
+assert.equal(csv(orderedJson, false), ordered)
+console.log('CSV 转换、表头校验、列顺序、空记录、重复字段与数字精度测试通过')

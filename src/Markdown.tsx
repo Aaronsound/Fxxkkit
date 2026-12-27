@@ -57,11 +57,13 @@ export function useMarkdownFormat(editor: RefObject<HTMLTextAreaElement | null>,
     fence.current = null
     const change = command === 'code' && last && last.after.value === value &&
       last.after.start === start && last.after.end === end
-      ? last.before : formatMarkdown(command, value, start, end, firstLineEnd(source))
+      ? last.before : formatMarkdown(command, value, start, end, firstLineEnd(source), source, Number(input.dataset.start ?? 0))
     if (command === 'code' && change.value.length > value.length)
       fence.current = { before: { value, start, end }, after: change }
     if (change.value === value) return
-    onChange(change.value, false, { anchor: change.start, head: change.end })
+    const backward = input.selectionDirection === 'backward'
+    onChange(change.value, false, backward
+      ? { anchor: change.end, head: change.start } : { anchor: change.start, head: change.end })
   }
 }
 
@@ -299,6 +301,7 @@ export default function Markdown({
           <div className="md-pane">
             <textarea
               ref={editor}
+              data-start={start}
               aria-label="Markdown 源码"
               spellCheck={false}
               placeholder="输入 Markdown 内容…"

@@ -1,17 +1,36 @@
 import { useRef } from 'react'
-import { download } from './catalog'
+import { background, isLargeText } from './background'
+import { download, type ToolId } from './catalog'
+import { jsonModes } from './jsonChain'
 import type { Action } from './quickActions'
+import { detectStructuredFormat } from './transforms'
 
 type Destination = { name: string; handle: string | FileSystemFileHandle }
 type FilePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>
 
-export function resultFilename(action: Action, filename?: string, output?: string) {
-  let ext: string = action.id
-  if (action.id === 'csv') ext = action.mode === 1 ? 'csv' : 'json'
-  else if (action.label === 'URL 参数转 JSON') ext = 'json'
-  else if (action.label === 'JSON 字符串还原') {
-    try { JSON.parse(output ?? ''); ext = 'json' } catch { ext = 'txt' }
-  } else if (!['json', 'xml', 'md'].includes(ext)) ext = 'txt'
+export type ResultExtension = 'json' | 'xml' | 'csv' | 'md' | 'txt'
+
+// Explicit output formats win, even if a CSV heading looks like JSON. For
+// decoded and other free-form text, validate the entire document first.
+export async function resultExtension(id: ToolId, mode: number, output: string, signal?: AbortSignal): Promise<ResultExtension> {
+  if (id === 'xml' || id === 'md') return id
+  if (id === 'csv') return mode === 1 ? 'csv' : 'json'
+  if (id === 'url' && mode === 2) return 'json'
+  if (id === 'json') {
+    if (jsonModes[mode] !== '还原') return 'json'
+    // A restored string may itself be a valid JSON scalar.
+    try { JSON.parse(output); return 'json' } catch { return 'txt' }
+  }
+  if (!/^\s*[{[<]/.test(output)) return 'txt'
+  if (!isLargeText(output)) return detectStructuredFormat(output) ?? 'txt'
+  const kind = await background({ kind: 'detect', text: output }, signal).catch(() => {
+    signal?.throwIfAborted()
+    return ''
+  })
+  return kind === 'json' || kind === 'xml' ? kind : 'txt'
+}
+
+export function resultFilename(action: Action, filename: string | undefined, ext: ResultExtension) {
   if (filename && ext === 'md' && /\.markdown$/i.test(filename)) return filename
   if (filename && filename.toLowerCase().endsWith('.' + ext)) return filename
   const base = filename?.replace(/\.[^.]+$/, '') || action.label

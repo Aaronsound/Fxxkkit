@@ -53,6 +53,28 @@
   color: var(--ink);
   background: var(--hover);
 }
+.tree-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+  font: 12px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.tree-scope button {
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.tree-scope button:hover {
+  background: var(--hover);
+}
+.tree-scope button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--tint);
+  font-weight: 600;
+}
 .tree-scroll {
   flex: 1;
   min-height: 0;
@@ -110,7 +132,7 @@
   border-radius: 4px;
   opacity: 0;
 }
-.tree-line:hover .tree-more, .tree-line:focus-within .tree-more {
+.tree-line:hover .tree-more, .tree-line:has(:focus-visible) .tree-more {
   opacity: 1;
 }
 .tree-line .tree-more:hover {
@@ -205,4 +227,89 @@
 }
 .node-edit [role="alert"] {
   color: var(--danger);
+}
+
+.tree-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.tree-scroll {
+  min-width: 0;
+}
+/* Keep each step, tree row and the virtual scroll offsets on the same grid. */
+.tree.json-tree {
+  font-size: calc(var(--code-size) - 1px);
+  line-height: calc(var(--code-size) + 4px);
+}
+.tree.json-tree .tree-line {
+  height: 1lh;
+  padding: 0 2px 0 0;
+  cursor: default;
+}
+.json-tree .json-guides {
+  height: 1lh;
+  flex: none;
+  pointer-events: none;
+  color: color-mix(in srgb, var(--muted) 78%, transparent);
+  margin-right: -1lh;
+}
+.json-tree .leaf .json-guides {
+  margin-right: 0;
+}
+.json-tree .tree-arrow {
+  position: relative;
+  font: inherit;
+  flex: none;
+  width: 1lh;
+  height: 1lh;
+  color: var(--icon);
+}
+.json-tree .tree-arrow svg {
+  fill: var(--panel);
+  stroke-width: 1.5;
+}
+.json-tree .tree-line .node-label {
+  height: 1lh;
+  padding: 0 2px;
+  margin-left: -2px;
+  color: var(--syntax-key);
+}
+.json-tree .tree-line b {
+  margin-right: 0;
+  color: var(--ink);
+}
+.json-tree .tree-size {
+  margin-left: 5px;
+  font-size: .94em;
+}
+.json-tree .json-colon {
+  margin-inline: 4px;
+  color: var(--muted);
+}
+.json-tree .json-colon + span {
+  color: var(--syntax-key);
+}
+.json-tree .tree-line .tree-kind {
+  width: 1lh;
+  margin: 0 2px 0 0;
+  color: var(--syntax-key);
+  fill: color-mix(in srgb, currentColor 15%, transparent);
+  stroke-width: 1.5;
+}
+.json-tree .tree-line .kind-Object {
+  color: #c38932;
+}
+.json-tree .tree-line .kind-Array {
+  color: var(--icon);
+}
+.json-tree .tree-line[data-selected] {
+  background: var(--tint);
+  border-radius: 3px;
+}
+.json-tree .tree-line .tree-more {
+  height: 100%;
+  padding-block: 0;
 }

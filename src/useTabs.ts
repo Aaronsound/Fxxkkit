@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { sample, tools, type Draft, type ToolId } from './catalog'
-import type { TreeView } from './Tree'
+import { copyFolds, type TreeView } from './treeView'
 
 export type TabKey = `tab-${number}`
 type Destination = TabKey | 'all' | 'opened'
@@ -39,7 +39,7 @@ export function useTabs(defaults: EditorSettings) {
     id: ToolId,
     initial?: Partial<Draft>,
     temporary = false,
-    { original, placeholder }: { original?: ToolTab; placeholder?: ToolTab } = {},
+    { original, placeholder, view = original }: { original?: ToolTab; placeholder?: ToolTab; view?: TreeView } = {},
   ) {
     setSession((state) => {
       const same = state.tabs.filter((tab) => tab.id === id)
@@ -76,8 +76,8 @@ export function useTabs(defaults: EditorSettings) {
         temporary,
         indent: original?.indent ?? defaults.indent,
         wrap: original?.wrap ?? defaults.wrap,
-        tree: original?.tree,
-        treeFolds: original?.treeFolds,
+        tree: view?.tree,
+        treeFolds: copyFolds(view?.treeFolds),
       }
       return { tabs: [...state.tabs, tab], current: key, nextKey: state.nextKey + 1 }
     })

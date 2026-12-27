@@ -40,10 +40,10 @@ import {
   type ToolId,
 } from './catalog'
 import { Choice, IconButton, Popover, ToolIcon } from './ui'
-import { useMarkdownSave } from './documents'
+import { resultExtension, useMarkdownSave, type ResultExtension } from './documents'
 import { errorOffset, localOffset, type Jump } from './errorLocation'
 import { Editor, Tree } from './Editor'
-import type { TreeView } from './Tree'
+import type { TreeView } from './treeView'
 import { usePaneSplit } from './PaneDivider'
 import { background, isLargeText, processText } from './background'
 import { detectPaste, looksLikeEscapedJson } from './detectPaste'
@@ -102,11 +102,7 @@ function Panes({ left, right }: { left: React.ReactNode; right: React.ReactNode 
   )
 }
 
-function detect(text: string): 'json' | 'xml' | undefined {
-  const source = text.trimStart()
-  if (source.startsWith('{') || source.startsWith('[')) return 'json'
-  if (source.startsWith('<')) return 'xml'
-}
+const emptyOutput = { output: '', extension: 'txt' as ResultExtension }
 
 export default function Workspace(props: Props) {
   const { id, name, draft, indent, wrap } = props.tab
@@ -122,7 +118,7 @@ export default function Workspace(props: Props) {
   const [jump, setJump] = useState<Jump>()
   const [cursor, setCursor] = useState([1, 1])
   const cursorOffset = useRef(0)
-  const [output, setOutput] = useState('')
+  const [{ output, extension }, setOutput] = useState(emptyOutput)
   const [error, setError] = useState('')
   const [runNumber, setRunNumber] = useState(0)
   const [complete, setComplete] = useState(false)
@@ -148,9 +144,14 @@ export default function Workspace(props: Props) {
   const errorAt = useMemo(() => isFormat && !busy && (jsonSteps?.length ?? 0) < 2
     ? errorOffset(input, error) : undefined, [isFormat, input, error, busy, jsonSteps])
   const isGenerator = id === 'uuid' || id === 'time' || id === 'password'
+  function applyEdit(change: Partial<Draft> & Pick<TreeView, 'treeFolds'>) {
+    const { treeFolds, ...fields } = change
+    if ('treeFolds' in change) props.updateTree({ treeFolds })
+    update(fields)
+  }
   const history = useTextHistory(input, (input, fields) => {
     setJump(undefined)
-    update({ input, touched: id !== 'md' || input !== mdBaseline.current, revealEnd: false, ...fields })
+    applyEdit({ input, touched: id !== 'md' || input !== mdBaseline.current, revealEnd: false, ...fields })
   }, { code: id !== 'md', disabled: isGenerator || id === 'vault' })
   const find = useTextSearch(history.managed, input, history.change, toast, id !== 'md')
   // Append through the destination's history after its Activity resumes.
@@ -170,11 +171,8 @@ export default function Workspace(props: Props) {
     if (id === 'md' && find.match) setMdMode(mode => mode === 'preview' ? 'split' : mode)
   }, [id, find.match])
   const hasFlip = ['base64', 'unicode', 'csv', 'number'].includes(id) || (id === 'url' && mode < 2)
-  const plainResult = useMemo(() => {
-    if (id !== 'json' || jsonModes[mode] !== '还原' || !output) return false
-    try { JSON.parse(output); return false } catch { return true }
-  }, [id, mode, output])
-  const outputLang = plainResult ? undefined : isFormat ? id : detect(output)
+  const plainResult = id === 'json' && !!output && extension === 'txt'
+  const outputLang = extension === 'json' || extension === 'xml' ? extension : undefined
   const actions = operations[id]
   const focusButton = (
     <IconButton
@@ -220,8 +218,8 @@ export default function Workspace(props: Props) {
   function clear() {
     const { openedFilename, touched } = draft
     history.change('', undefined, {
-      before: { offset: cursorOffset.current, fields: { filename, openedFilename, touched } },
-      after: { offset: 0, fields: { filename: undefined, openedFilename: undefined, touched: false } },
+      before: { offset: cursorOffset.current, fields: { filename, openedFilename, touched, treeFolds: props.tab.treeFolds } },
+      after: { offset: 0, fields: { filename: undefined, openedFilename: undefined, touched: false, treeFolds: undefined } },
     })
   }
 
@@ -236,7 +234,7 @@ export default function Workspace(props: Props) {
     task.current = controller
     if (large) {
       setError('')
-      setOutput('')
+      setOutput(emptyOutput)
     }
     setBusy(true)
     const timer = window.setTimeout(
@@ -244,7 +242,9 @@ export default function Workspace(props: Props) {
         try {
           const result = await processText(id, draft, indent, controller.signal)
           if (cancelled) return
-          setOutput(result)
+          const extension = await resultExtension(id, mode, result, controller.signal)
+          if (cancelled) return
+          setOutput({ output: result, extension })
           setError('')
           if (requested) {
             setComplete(true)
@@ -252,7 +252,7 @@ export default function Workspace(props: Props) {
           }
         } catch (error) {
           if (cancelled) return
-          setOutput('')
+          setOutput(emptyOutput)
           setError(
             controller.signal.aborted
               ? '已取消处理，原文已保留'
@@ -418,16 +418,18 @@ export default function Workspace(props: Props) {
     )
 
   function pasteJson(text: string) {
-    if (id !== 'json' || !props.autoDetectPaste || (props.manualFirst && choseJsonMode.current)) return false
-    const wasRestored = jsonSteps?.length === 2 && jsonSteps[0] === '还原' && jsonSteps[1] === '格式化'
-    const candidate = looksLikeEscapedJson(text)
-    if (!candidate && !wasRestored) return false
+    if (id !== 'json') return false
+    const detect = props.autoDetectPaste && !(props.manualFirst && choseJsonMode.current)
+    const wasRestored = detect && jsonSteps?.length === 2 && jsonSteps[0] === '还原' && jsonSteps[1] === '格式化'
+    const candidate = detect && looksLikeEscapedJson(text)
+    const { treeFolds } = props.tab
+    if (!candidate && !wasRestored && !treeFolds) return false
     function replace(escaped: boolean) {
       const next = escaped ? { mode: 0, jsonSteps: restoreJson.jsonSteps } :
         wasRestored ? { mode: 0, jsonSteps: undefined } : { mode, jsonSteps }
       history.change(text, undefined, {
-        before: { offset: cursorOffset.current, fields: { mode, jsonSteps, touched: draft.touched } },
-        after: { offset: 0, fields: { ...next, touched: true } },
+        before: { offset: cursorOffset.current, fields: { mode, jsonSteps, touched: draft.touched, treeFolds } },
+        after: { offset: 0, fields: { ...next, touched: true, treeFolds: undefined } },
       })
     }
     if (candidate && isLargeText(text)) {
@@ -443,7 +445,7 @@ export default function Workspace(props: Props) {
       })
     } else {
       const escaped = candidate && detectPaste(text) === 'escapedJson'
-      if (!escaped && !wasRestored) return false
+      if (!escaped && !wasRestored && !treeFolds) return false
       replace(escaped)
     }
     return true
@@ -486,14 +488,12 @@ export default function Workspace(props: Props) {
   const pending = readingPaste || busy || converted.current?.draft !== draft || converted.current.indent !== indent
   const unavailable = !output || pending
   const editableTree = !unavailable && id === 'json' && !changesJsonStructure(jsonSteps)
-  const suggested = detect(output)
   const destinations: ToolId[] = ['json', 'xml', 'md', 'base64', 'url', 'text', 'hash']
   const sortedTargets = destinations
     .filter((item) => item !== id)
-    .sort((a, b) => Number(b === suggested) - Number(a === suggested))
+    .sort((a, b) => Number(b === outputLang) - Number(a === outputLang))
   const save = () => {
-    const ext = outputLang || (id === 'csv' ? 'csv' : 'txt')
-    downloadResult(output, (filename?.replace(/\.[^.]+$/, '') || exportName || id) + '-result.' + ext, toast)
+    downloadResult(output, (filename?.replace(/\.[^.]+$/, '') || exportName || id) + '-result.' + extension, toast)
   }
 
   return (
@@ -601,10 +601,12 @@ export default function Workspace(props: Props) {
                 <Editor
                   value={part}
                   managed={history.managed}
+                  nativeHistory={history.nativeHistory}
                   command={history.managed ? undefined : history.codeCommand}
                   onPasteDocument={pasteJson}
                   file={large ? undefined : { input, filename, openedFilename: draft.openedFilename, touched: draft.touched }}
-                  restoreFile={update}
+                  restoreFile={applyEdit}
+                  onReplaceSelection={props.tab.treeFolds ? () => props.updateTree({ treeFolds: undefined }) : undefined}
                   match={find.match}
                   caret={history.caret}
                   start={start}

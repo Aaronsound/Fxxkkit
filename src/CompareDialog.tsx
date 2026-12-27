@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeftRight, ChevronDown, Copy, Download, FolderOpen, LocateFixed, Plus, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Copy, Download, FolderOpen, LocateFixed, Plus, Redo2, SlidersHorizontal, Undo2, X } from 'lucide-react'
 import { background, isLargeText, processText } from './background'
-import { download, sample } from './catalog'
+import { download, mod, sample } from './catalog'
 import { looksLikeEscapedJson, restoredJson } from './detectPaste'
 import type { JsonStep } from './jsonChain'
 import { measureRow } from './errorLocation'
@@ -18,6 +18,7 @@ const arrayModes = { index: '按下标比较', unordered: '忽略数组顺序', 
 type Copy = (value: string) => Promise<boolean>
 type Focus = { side: number; location: Location }
 const sides = ['原文', '对比']
+const labels = ['原始 JSON', '对比 JSON']
 
 // Suggestions only need field names. Never use JS numeric values for the
 // comparison itself, and leave large documents to the existing worker.
@@ -221,7 +222,13 @@ export function EditorCompare({ result, steps, step, indent, ...props }: Compare
   return <JsonCompare {...props} result={current ?? undefined} resultLabel={last === '转 CSV' ? '转 CSV 前的 JSON' : '当前结果'} />
 }
 
-type Source = { text: string; raw?: boolean }
+// Keep a single file-replacement undo per editable source, including the
+// inactive input/result variant. Never retain a chain of large file contents.
+type Revision = { text: string; base: string; raw?: boolean }
+type Source = Revision & { previous?: Revision; redo?: boolean }
+function source(text: string): Source {
+  return { text, base: text }
+}
 
 // A comparison always keeps editable source text. Detection produces a separate
 // read-only view, so switching sides or locating a result never rewrites it.
@@ -260,9 +267,9 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
 }) {
   const canChoose = result !== undefined && result !== input
   const [useResult, setUseResult] = useState(canChoose && !startWithInput)
-  const [values, setValues] = useState<Source[]>([{ text: useResult ? result! : input }, { text: initialRight ?? '' }])
+  const [values, setValues] = useState(() => [source(useResult ? result! : input), source(initialRight ?? '')])
   const [sourceSide, setSourceSide] = useState(0)
-  const [otherSource, setOtherSource] = useState<Source>({ text: useResult ? input : result ?? input })
+  const [otherSource, setOtherSource] = useState(() => source(useResult ? input : result ?? input))
   const left = useDecodedSource(values[0].text, autoDetectPaste)
   const right = useDecodedSource(values[1].text, autoDetectPaste)
   const reading = !left || !right
@@ -274,6 +281,8 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
+  const [replacement, setReplacement] = useState<{ side: number; filename: string; text: string }>()
+  const refocus = useRef<number | undefined>(undefined)
   const [focus, locate] = useState<Focus>()
   const inputs = useRef<(HTMLTextAreaElement | null)[]>([])
   const [settings, setSettings] = useState({
@@ -283,7 +292,8 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
   const hintsId = useId()
   function requestClose() {
     const edited = sourceSide !== 0 || values[0].text !== (useResult ? result : input) ||
-      values[1].text !== (initialRight ?? '') || (canChoose && otherSource.text !== (useResult ? input : result))
+      values[1].text !== (initialRight ?? '') || (canChoose && otherSource.text !== (useResult ? input : result)) ||
+      [...values, otherSource].some(v => v.previous && v.previous.text !== v.previous.base)
     const configured = settings.ignoreFields !== '' || settings.arrayMode !== 'index' ||
       settings.arrayKey !== 'id' || settings.arrayRules.length > 0 || !settings.differencesOnly
     if (edited || configured) setConfirmClose(true)
@@ -335,6 +345,55 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
     setError('')
     setValues(next)
   }
+  useLayoutEffect(() => {
+    if (refocus.current === undefined) return
+    inputs.current[refocus.current]?.focus({ preventScroll: true })
+    refocus.current = undefined
+  }, [values, replacement])
+  function replaceFile(side: number, text: string) {
+    const { previous, redo, ...current } = values[side]
+    // If several files are inspected in succession, retain the hand-edited
+    // text until the user explicitly replaces another edit.
+    const backup = current.text !== current.base ? current : !redo ? previous : undefined
+    refocus.current = side
+    setReplacement(undefined)
+    update(values.map((v, i) => i === side ? { ...source(text), previous: backup } : v))
+  }
+  function restoreFile(side: number) {
+    const { previous, redo, ...current } = values[side]
+    if (!previous) return
+    refocus.current = side
+    update(values.map((v, i) => i === side ? { ...previous, previous: current, redo: !redo } : v))
+  }
+  useEffect(() => {
+    if (busy || focus || confirmClose || replacement) return
+    function history(event: Event) {
+      if (event.defaultPrevented) return
+      const side = inputs.current.findIndex(el => el && el === document.activeElement)
+      if (side < 0) return
+      const value = values[side]
+      if (!value.previous) return
+      let redo = event.type === 'fxxkkit-redo'
+      if (event instanceof KeyboardEvent) {
+        if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return
+        if (event.code === 'KeyZ') redo = event.shiftKey
+        else if (event.ctrlKey && !event.shiftKey && event.code === 'KeyY') redo = true
+        else return
+      }
+      // Leave ordinary typing and its undo stack to the focused textarea.
+      if (redo !== !!value.redo || (!redo && value.text !== value.base)) return
+      event.preventDefault()
+      restoreFile(side)
+    }
+    window.addEventListener('keydown', history)
+    window.addEventListener('fxxkkit-undo', history)
+    window.addEventListener('fxxkkit-redo', history)
+    return () => {
+      window.removeEventListener('keydown', history)
+      window.removeEventListener('fxxkkit-undo', history)
+      window.removeEventListener('fxxkkit-redo', history)
+    }
+  })
   function toggleDecode(index: number) {
     const next = values.map((v, i) => i === index ? { ...v, raw: !v.raw } : v)
     update(next)
@@ -369,7 +428,9 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
     try {
       if (file) {
         const text = await readTextFile(file, controller.signal)
-        if (!controller.signal.aborted) update(values.map((v, i) => i === index ? { text } : v))
+        if (controller.signal.aborted || text === values[index].text) return
+        if (values[index].text !== values[index].base) setReplacement({ side: index, filename: file.name, text })
+        else replaceFile(index, text)
       } else {
         const result = await background({ kind: 'compare', left: comparison[0], right: comparison[1], options: config }, controller.signal)
         if (!controller.signal.aborted) setChanges(result)
@@ -383,7 +444,7 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
   const dialog = (
     <Modal title="JSON 对比" close={requestClose} className="json-compare">
       <div className="diff-inputs" data-locating={!!focus}>
-        {['原始 JSON', '对比 JSON'].map((label, i) => focus && focus.side !== i
+        {labels.map((label, i) => focus && focus.side !== i
           ? <FocusTree key="tree" focus={focus} text={texts[focus.side]} copy={copy} close={() => locate(undefined)} />
           : (
           <div key={label}>
@@ -401,6 +462,14 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
                   还原后对比
                 </label>
               )}
+              {!focus && values[i].previous && (
+                <button className="diff-undo" disabled={busy} onClick={() => restoreFile(i)}
+                  title={values[i].redo ? '重做替换' : '撤销替换 (' + mod + ' Z)'}
+                  aria-label={(values[i].redo ? '重做替换' : '撤销替换') + label}>
+                  {values[i].redo ? <Redo2 size={14} /> : <Undo2 size={14} />}
+                  {values[i].redo ? '重做替换' : '撤销替换'}
+                </button>
+              )}
               {focus ? <span>{(i ? right : left)?.decoded && !values[i].raw ? '还原后定位' : '已定位'} · 只读</span>
                 : <label title={'打开' + label + '文件'}>
                 <FolderOpen size={16} /> 打开文件
@@ -415,7 +484,8 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
             <textarea ref={(el) => { inputs.current[i] = el }} aria-label={label} value={focus ? texts[i] : values[i].text}
               readOnly={busy || !!focus} spellCheck={false}
               autoFocus={i === (input ? 1 : 0)} placeholder="粘贴 JSON 或打开文件"
-              onChange={(event) => update(values.map((v, j) => i === j ? { ...v, text: event.target.value } : v))} />
+              onChange={(event) => update(values.map((v, j) => i === j
+                ? { ...v, text: event.target.value, previous: v.redo ? undefined : v.previous, redo: false } : v))} />
           </div>
         ))}
       </div>
@@ -506,9 +576,22 @@ export default function JsonCompare({ input, result, resultLabel, initialRight, 
       {changes && <Results changes={changes} options={options} copy={copy} focus={focus} locate={locate} />}
     </Modal>
   )
+  function cancelReplacement() {
+    refocus.current = replacement?.side
+    setReplacement(undefined)
+  }
   return (
     <>
       {dialog}
+      {replacement && (
+        <Modal title={'替换' + labels[replacement.side] + '？'} close={cancelReplacement} className="discard-dialog diff-replace">
+          <p>打开「{replacement.filename}」会覆盖这一侧的手动修改。替换后可点「撤销替换」找回原内容。</p>
+          <footer>
+            <button className="button" autoFocus onClick={cancelReplacement}>取消</button>
+            <button className="primary" onClick={() => replaceFile(replacement.side, replacement.text)}>确认替换</button>
+          </footer>
+        </Modal>
+      )}
       {confirmClose && <DiscardChanges
         message="关闭后，本次对比中修改的内容和设置将丢失。"
         cancel={() => setConfirmClose(false)}

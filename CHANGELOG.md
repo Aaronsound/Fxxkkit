@@ -1,5 +1,49 @@
 # 版本说明
 
+## [v0.10.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.10.0) · JSON 大数组逐层查看、节点详情与搜索定位
+
+2026-12-27
+
+打开[含 300 笔订单的示例文件](https://github.com/Aaronsound/Fxxkkit/blob/v0.10.0/examples/orders-300.json)，执行 JSON 格式化后切到「树形」。初始只展开根节点 `JSON`。点 `orders (300)` 左边的加号，直接看到 `[0]` 到 `[299]`，省去每 100 项一组的中间层。再展开 `[0] (4)`，只显示第一笔订单的四个字段，`address (2)` 和其余订单仍然折叠。
+
+![从根节点逐层展开到第一笔订单](https://raw.githubusercontent.com/Aaronsound/Fxxkkit/v0.10.0/preview/fxxkkit-tree-steps.png)
+
+### JSON 树形视图
+
+- **查看节点详情**　极简模式和工作区都用虚线连接父子节点，用图标区分对象、数组和普通值。点字段可在右侧查看键名、值和 JSONPath。长内容可分段查看，也能一次复制完整值。拖动分隔线可调整详情栏宽度，双击可还原。[查看节点详情截图](https://github.com/Aaronsound/Fxxkkit/blob/v0.10.0/preview/fxxkkit-tree.png)
+- **分开搜索同名字段**　输入 `$.status` 默认查找当前文档。切到「内嵌 JSON」可单独查找字符串中包含的 JSON。两个范围分别计数，编辑只影响选中的字段。
+- **接着上次的位置查看**　在同一次使用中，切换窗口或代码视图会保留搜索词、搜索范围、当前匹配项和滚动位置。按 Esc 退出搜索，回到搜索前的位置。复制窗口或点「在工作区打开」会带上当前视图，之后两个窗口可独立浏览。
+- **替换原文后重新展开**　全选粘贴另一份 JSON 或清空后重新输入，树形视图从根节点开始。局部修改或增删字段时，其他分支保持原来的展开状态。撤销和重做会同步恢复展开状态。
+
+### 文件与编辑
+
+- **只读查看不留草稿**　极简模式打开一个或多个文件，仅查看、格式化、搜索或复制窗口都不会创建草稿。默认设置下，修改原文后才会保存草稿，在当前窗口撤销到原文会移除这份草稿。
+- **减少大文件写入**　展开或折叠节点、切换代码和树形视图时，已保存的草稿只更新视图信息，无需重写全文。旧草稿可恢复原先展开的节点。搜索词和滚动位置仅在本次使用中保留。
+- **JSON 对比防误替换**　打开文件覆盖手动编辑的内容前会先确认。取消可保留原文和对比结果，确认后可撤销或重做最近一次替换。交换左右两侧时，替换记录跟随对应内容。
+- **大文件撤销与重做**　工作区粘贴大段内容进入分段显示后，可继续撤销到粘贴前的编辑。撤销或重做输入输出交换时，转换方向和原有换行符会一起恢复。
+- **Markdown 格式**　跨代码块加粗或设置斜体时，只修改选中的正文。即使代码块跨越多个显示分段，代码和围栏标记也会保持原样。
+
+### 转换与导出
+
+- **导出扩展名**　两种模式按相同规则判断解码结果。以 `[INFO]` 开头的日志导出为 `.txt`，有效的 JSON 对象、数组和 XML 文档使用对应的扩展名。
+- **CSV 与 JSON 互转**　按字段首次出现的顺序排列各列，数字列名也保留原位。后续记录新增的字段追加到末尾。字段名为空时，提示具体的记录和字段位置。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。普通窗口默认在本机明文保存草稿，处理敏感内容请使用临时窗口。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.10.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/Fxxkkit-0.10.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.10.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/Fxxkkit-0.10.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.10.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/Fxxkkit-0.10.0-Windows-x64-Setup.exe) |
+
+macOS 请打开 DMG，将 Fxxkkit 拖到「应用程序」。Windows 请运行 EXE，按提示选择安装目录。
+
+53 组回归测试及接近 20 MiB 的 JSON、XML 处理测试均已通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/SHA256SUMS-0.10.0.txt) · [查看 v0.9.1 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.9.1...v0.10.0)
+
 ## [v0.9.1](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.9.1) · JSON 树逐层展开、窗口状态记忆与转义 JSON 对比
 
 2026-12-27

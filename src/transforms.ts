@@ -166,7 +166,8 @@ function readRows(text: string): string[][] {
 }
 
 function csvCell(text: string): string {
-  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text
+  // A leading U+FEFF in the first column name is data, not a file BOM.
+  return /^\uFEFF|[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text
 }
 
 export function readCsv(text: string) {
@@ -178,7 +179,7 @@ export function readCsv(text: string) {
   return { keys, rows }
 }
 
-function jsonCsvRows(text: string): Record<string, string>[] {
+function jsonCsvRows(text: string): { keys: string[]; rows: Record<string, string>[] } {
   const rows = readJson(text)
   if (
     !Array.isArray(rows) ||
@@ -191,6 +192,9 @@ function jsonCsvRows(text: string): Record<string, string>[] {
   // JSON.parse validates the shape, but its numbers can already be rounded. Read each
   // cell from the original tokens, consuming nested objects and arrays as one value.
   const tokens = jsonTokens(text)
+  // Object.keys moves integer-like names ahead of other fields. Collect the
+  // union in source order, appending new columns as later rows introduce them.
+  const columns = new Set<string>()
   const fields = new Set<string>()
   let row = -1
   for (let i = 0; i < tokens.length; i++) {
@@ -199,11 +203,14 @@ function jsonCsvRows(text: string): Record<string, string>[] {
       fields.clear()
     }
     if (tokens[i] !== ':') continue
-    const key = JSON.parse(tokens[i - 1])
+    const key: string = JSON.parse(tokens[i - 1])
+    if (!key.trim())
+      throw new Error('JSON 第 ' + (row + 1) + ' 条记录的第 ' + (fields.size + 1) + ' 个字段名为空，请填写 CSV 列名')
     // Compare decoded keys before writing the cell. JSON.parse has already collapsed duplicates.
     if (fields.has(key))
       throw new Error('JSON 第 ' + (row + 1) + ' 条记录中字段 ' + JSON.stringify(key) + ' 重复，请先修改字段名')
     fields.add(key)
+    columns.add(key)
     const value = tokens[++i]
     if (value === '{' || value === '[') {
       const start = i
@@ -218,7 +225,7 @@ function jsonCsvRows(text: string): Record<string, string>[] {
       rows[row][key] = value === 'null' ? '' : value.startsWith('"') ? JSON.parse(value) : value
     }
   }
-  return rows
+  return { keys: [...columns], rows }
 }
 
 export function csv(text: string, toJson: boolean): string {
@@ -228,10 +235,10 @@ export function csv(text: string, toJson: boolean): string {
     if (keys.reduce((length, key) => length + key.length + 10, 0) * rows.length > 48 * 1024 * 1024)
       throw new Error('转换结果过大，请将表格分段处理')
     const objects = rows.map((row) => Object.fromEntries(keys.map((key, i) => [key, row[i]])))
-    return JSON.stringify(objects, null, 2)
+    // Specify the property list explicitly so numeric column names stay in place.
+    return JSON.stringify(objects, keys, 2)
   }
-  const rows = jsonCsvRows(text)
-  const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row))))
+  const { keys, rows } = jsonCsvRows(text)
   if (!keys.length) throw new Error('数组中没有可转换的字段')
   if (rows.length * keys.length > 48 * 1024 * 1024) throw new Error('转换结果过大，请缩小表格范围')
   const lines = rows.map((row) => {

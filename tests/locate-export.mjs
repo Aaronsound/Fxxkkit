@@ -1,4 +1,4 @@
-// Isolated profile and synthetic XML only. Verify the actual bytes of each download.
+// Isolated profile and synthetic data. Verify the actual bytes of each download.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
@@ -17,12 +17,12 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true })
   const input = page.getByRole('textbox', { name: '输入内容' })
   const output = page.locator('.quick-output:visible')
-  const download = async (shortcut = false) => {
+  const download = async (shortcut = false, extension = 'xml') => {
     const saved = page.waitForEvent('download')
     if (shortcut) await page.keyboard.press('ControlOrMeta+s')
     else await button('保存结果').click()
     const item = await saved
-    assert.match(item.suggestedFilename(), /\.xml$/i)
+    assert.ok(item.suggestedFilename().endsWith('.' + extension), item.suggestedFilename())
     return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(await item.path()))
   }
   const locate = async () => {
@@ -80,8 +80,32 @@ try {
   await page.locator('.toast').filter({ hasText: '已压缩' }).waitFor()
   const large = await download()
   assert.ok(large === prefix.replace('UTF-16', 'UTF-8') + body, '所有段导出一次，只更改 XML 声明')
+  // Open the same transformation in both modes. A leading bracket or angle
+  // bracket alone must not make a log line, fragment or HTML file structured.
+  for (const [text, ext] of [
+    ['[INFO] /orders/1', 'txt'],
+    ['{invalid}', 'txt'],
+    ['<order><id></order>', 'txt'],
+    ['<html><body>订单</body></html>', 'txt'],
+    ['[{"id":9007199254740993}]', 'json'],
+    ['<order id="1"/>', 'xml'],
+    ['[{"note":"' + 'a'.repeat(270000) + '"}]', 'json'],
+    ['[{"note":"' + 'a'.repeat(270000) + '"}] trailing', 'txt'],
+  ]) {
+    await button('极简模式').click()
+    await button('新建窗口').click()
+    await button('选择操作').click()
+    await page.getByRole('option', { name: 'Base64 解码', exact: true }).click()
+    await input.fill(Buffer.from(text).toString('base64'))
+    await button('执行').click()
+    await output.waitFor()
+    assert.ok(await download(false, ext) === text)
+    await button('在工作区打开').click()
+    await page.locator('.output-pane:visible .valid').waitFor()
+    assert.ok(await download(true, ext) === text)
+  }
   assert.deepEqual(errors, [])
-  console.log('单行 JSON 插入修复、长行定位和双模式 XML 导出编码测试通过')
+  console.log('单行 JSON 插入修复、长行定位、双模式导出格式及 XML 编码测试通过')
 } finally {
   await browser.close()
 }

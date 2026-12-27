@@ -21,7 +21,7 @@ try {
   const search = tree.getByRole('textbox', { name: '搜索键名或值' })
   const label = (name) => tree.locator('b').getByText(name, { exact: true })
   const copy = async (node, action) => {
-    await node.click()
+    await node.click({ button: 'right' })
     await button(action).click()
     return page.evaluate(() => window.copied)
   }
@@ -52,7 +52,7 @@ try {
   await search.fill('不存在的值')
   await tree.getByText('没有匹配的键名或值').waitFor()
   await search.press('Escape')
-  await tree.getByRole('button', { name: '展开 root', exact: true }).waitFor()
+  await tree.getByRole('button', { name: '展开 JSON', exact: true }).waitFor()
   assert.equal(await tree.locator('.tree-line').count(), 1)
   await button('全部展开').click()
   await label('user.id').waitFor()

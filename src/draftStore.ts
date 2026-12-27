@@ -1,6 +1,6 @@
 import { ids } from './catalog'
 import type { ToolTab } from './useTabs'
-import type { TreeView } from './Tree'
+import type { TreeView } from './treeView'
 
 export type QuickStep = TreeView & {
   label: string
@@ -15,8 +15,8 @@ export type QuickStep = TreeView & {
 export type QuickDraft = QuickStep & {
   detecting?: 'paste' | 'result'
   folded?: boolean
-  // For Markdown, compare against the opened file or last confirmed write.
-  // Keep false even for an emptied file. Other inputs have no baseline.
+  // Compare against the opened file or last confirmed Markdown write.
+  // Only store the flag. Pasted or typed inputs have no file baseline.
   saved?: boolean
   name?: string
   steps?: QuickStep[]
@@ -49,6 +49,31 @@ export type DraftInfo = {
   current: string
   minimal: boolean
   quickCurrent?: string
+}
+
+type DraftBody = ToolTab | QuickDraft
+type StoredInfo = DraftInfo & { views?: Map<string, TreeView> }
+
+// Older JSON paths included a synthetic level per 100 children. Keep each
+// descendant's own preference, never apply a range's toggle to its parent.
+function restoreFolds(view: TreeView) {
+  const folds = view.treeFolds
+  if (!folds) return
+  const toggles = new Map<string, boolean>()
+  for (const [id, open] of folds.toggles) {
+    if (/,"Range",\d+\]$/.test(id)) continue
+    toggles.set(id.replace(/\["(?:\[\d+ … \d+\]|第 \d+–\d+ 项)","Range",\d+\]/g, ''), open)
+  }
+  view.treeFolds = { ...folds, toggles }
+}
+
+// Both editors replace their top-level object when the view changes. Compare
+// only its other fields, without serializing the source or processing history.
+function sameDocument(a: Record<string, unknown>, b: Record<string, unknown>) {
+  for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (field !== 'tree' && field !== 'treeFolds' && a[field] !== b[field]) return false
+  }
+  return true
 }
 
 const sessions = 'sessions'
@@ -91,7 +116,7 @@ function claim(id: string) {
 export class DraftStore {
   private id = ''
   private db?: IDBDatabase
-  private previous = new Map<string, ToolTab | QuickDraft>()
+  private previous = new Map<string, DraftBody>()
 
   async open() {
     this.id = crypto.randomUUID()
@@ -103,10 +128,13 @@ export class DraftStore {
     this.db = await request(op)
     this.db.onversionchange = () => this.db?.close()
     if (!(await claim(this.id))) throw new Error('无法创建独立的草稿会话')
-    const list: DraftInfo[] = await request(this.db.transaction(sessions).objectStore(sessions).getAll())
+    const list: StoredInfo[] = await request(this.db.transaction(sessions).objectStore(sessions).getAll())
     const { held } = await navigator.locks.query()
     const active = new Set(held?.map((lock) => lock.name))
-    return list.filter((item) => !active.has(lockName(item.id))).sort((a, b) => b.savedAt - a.savedAt)
+    return list
+      .filter((item) => !active.has(lockName(item.id)))
+      .sort((a, b) => b.savedAt - a.savedAt)
+      .map(({ views, ...info }) => info)
   }
 
   close() {
@@ -126,7 +154,7 @@ export class DraftStore {
     const tx = this.db!.transaction([sessions, bodies], 'readwrite')
     const index = tx.objectStore(sessions)
     const docs = tx.objectStore(bodies)
-    const found: DraftInfo | undefined = await request(index.get(info.id))
+    const found: StoredInfo | undefined = await request(index.get(info.id))
     if (found?.savedAt !== info.savedAt) throw new Error('这份草稿已被处理')
     if (discard) {
       for (const key of info.keys) docs.delete([info.id, key])
@@ -134,7 +162,22 @@ export class DraftStore {
       await complete(tx)
       return
     }
-    const values = await Promise.all(info.keys.map((key) => request(docs.get([info.id, key]))))
+    const values = await Promise.all(info.keys.map(async key => {
+      const doc = await request(docs.get([info.id, key]))
+      // Legacy drafts hold their view in the document itself. An explicit
+      // reset in the newer index must override even those old inline folds.
+      if (doc && found.views) {
+        const view = found.views.get(key)
+        doc.tree = view?.tree
+        doc.treeFolds = view?.treeFolds
+      }
+      if (doc) {
+        restoreFolds(doc)
+        doc.steps?.forEach(restoreFolds)
+        doc.future?.forEach(restoreFolds)
+      }
+      return doc
+    }))
     const tabs = values.filter((item): item is ToolTab => item?.draft && eligible(item))
     const quick: QuickWindow[] = []
     info.keys.forEach((key, i) => {
@@ -150,7 +193,7 @@ export class DraftStore {
   }
 
   async write({ tabs, quick, quickCurrent, current, minimal }: DraftSet) {
-    const entries = new Map<string, ToolTab | QuickDraft>()
+    const entries = new Map<string, DraftBody>()
     for (const tab of tabs) {
       if (eligible(tab)) entries.set(tab.key, tab)
     }
@@ -159,13 +202,18 @@ export class DraftStore {
     }
     if (!entries.size && !this.previous.size) return
 
-    // One transaction per batch. Editing a short note must not serialize every
-    // large document again. The index contains no filenames or text.
+    // Keep the v1 stores and commit index and documents atomically. The index
+    // only includes tree mode and fold paths for recoverable documents.
     const tx = this.db!.transaction([sessions, bodies], 'readwrite')
     const docs = tx.objectStore(bodies)
     const index = tx.objectStore(sessions)
-    for (const [key, body] of entries) {
-      if (body !== this.previous.get(key)) docs.put(body, [this.id, key])
+    const views = new Map<string, TreeView>()
+    for (const [key, entry] of entries) {
+      const { tree, treeFolds, ...body } = entry
+      if (tree || treeFolds) views.set(key, { tree, treeFolds })
+      const prior = this.previous.get(key)
+      if (entry === prior || (prior && sameDocument(entry, prior))) continue
+      docs.put(body, [this.id, key])
     }
     for (const key of this.previous.keys()) {
       if (!entries.has(key)) docs.delete([this.id, key])
@@ -177,6 +225,7 @@ export class DraftStore {
         id: this.id,
         savedAt: Date.now(),
         keys,
+        views,
         current: entries.has(current) ? current : 'all',
         quickCurrent: entries.has(quickCurrent) ? quickCurrent : undefined,
         minimal,

@@ -178,6 +178,7 @@ try {
   const fileText = JSON.stringify({ rows: long }, null, 2).replaceAll('\n', '\r\n')
   long.at(-1).value = '😀'
   await label('打开原始 JSON文件').setInputFiles({ name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(fileText) })
+  await button('确认替换').click()
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="原始 JSON"]').value.includes('"index": 899'))
   await label('对比 JSON').fill(JSON.stringify({ rows: long }))
   await button('开始对比').click()
