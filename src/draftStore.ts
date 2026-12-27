@@ -98,7 +98,7 @@ const eligible = (tab: ToolTab) =>
   !!tab.draft.touched &&
   (tab.id === 'md' || !!tab.draft.input) &&
   ids.includes(tab.id) &&
-  !['vault', 'password', 'uuid', 'time'].includes(tab.id)
+  !['vault', 'password', 'uuid', 'time', 'notes'].includes(tab.id)
 
 function readable(key: string, doc?: DraftBody): doc is DraftBody {
   if (!doc) return false

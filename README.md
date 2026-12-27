@@ -1,32 +1,44 @@
 <div align="center">
   <img alt="Fxxkkit" src="src/brand.png" width="88" />
   <h1>Fxxkkit</h1>
-  <p>macOS 和 Windows 离线开发工具箱 · JSON 与 XML 树形查看、数据转换、Markdown 待办和本地密码库</p>
+  <p>macOS 和 Windows 离线开发工具箱 · JSON 与 XML、数据转换、Markdown、随手记和本地密码库</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.11.0">下载 v0.11.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.12.0">下载 v0.12.0</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
 </div>
 
-**Fxxkkit** 把接口联调时常用的工具放在一个离线桌面应用里。粘贴一段响应，按 Enter，左侧保留原文，右侧显示结果。可以打开多个窗口，分别查看 JSON、XML 或对比两次请求的返回值。工具箱还支持 Base64、URL、CSV、时间戳转换、Markdown 编辑和本地加密密码库。
+**Fxxkkit** 把接口联调常用的工具放在一个离线桌面应用里。粘贴响应并按 Enter，左侧保留原文，右侧显示结果。你可以展开 JSON 和 XML 树、对比两次请求的返回值，或把需要复查的片段直接存进随手记。工具箱还支持 Base64、URL、CSV、时间戳转换、Markdown 编辑和本地加密密码库。
 
-**v0.11.0** 支持在 Markdown 预览里直接勾选待办，在 XML 树里按完整 XPath 找到节点，还能从草稿箱单独恢复一份文档。[查看本版更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.11.0)
+**v0.12.0 新增随手记。** 在极简模式和工作区都能记笔记、勾选待办、右键摘录文本，按关键词筛选后还可以导出 Markdown。[查看本版更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.12.0)
 
 ## 下载与安装
 
-| 平台 | 下载 v0.11.0 | 安装方式 |
+| 平台 | 下载 v0.12.0 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/SHA256SUMS-0.11.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/SHA256SUMS-0.12.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.11.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.11.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.12.0-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.12.0-Windows-x64-Setup.exe -Algorithm SHA256`
+
+## 在随手记里跟进联调问题
+
+点左下角「随手记」，或在 macOS 按 `⇧⌘M`、Windows 按 `Ctrl+Shift+M`。极简模式和工作区共用一份记录。关闭面板就能回到刚才的工具，原文和结果都会保留。
+
+![随手记中的置顶待办、订单查询笔记和折叠的已完成列表](preview/fxxkkit-notes.png)
+
+1. **留下现场**　选中一段 JSON、XML 或普通文本，右键点「添加到随手记」。打开「笔记」即可看到[摘录的内容](preview/fxxkkit-clip.png)。也可以直接写 Markdown，按 Shift+Enter 换行，Enter 保存。
+2. **跟进问题**　选择「待办」，输入「核对订单退款回调」，按 Enter 保存。鼠标移到记录上即可置顶、编辑、复制或删除。左下角的数字只统计未完成的待办。勾选完成后，展开[已完成列表](preview/fxxkkit-done.png)并取消勾选即可恢复。
+3. **整理交接记录**　在面板内按 `⌘F` 或 `Ctrl+F`，输入「订单 回调」查找同时含有两个词的记录。点「导出」可将当前筛选结果保存为 [Markdown 文件](examples/notes.md)，包括符合条件的已完成待办。
+
+随手记和未提交的新记录以明文保存在本机，重启应用或清空草稿后仍会保留。临时窗口、密码库、密码生成器和 UUID 生成器均不提供右键摘录。账号密码请保存在[密码库](#密码库)。
 
 ## 用 Markdown 记录待办
 
@@ -141,6 +153,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | --- | --- |
 | JSON 和 XML | 格式化、压缩、校验、定位错误。树形视图可搜索键名或值，复制字段值、JSONPath 或 XPath。在 JSON 树搜索框输入 `$.orders[*].status` 可逐项定位订单状态，右键可编辑节点或在新窗口打开。 |
 | JSON 整理 | 递归排序键名、展开内嵌 JSON、转义与还原字符串、提取键名、与 CSV 互转。 |
+| 随手记 | 在两种模式间共用笔记和待办。支持右键摘录、置顶、搜索和导出，误删后可在 8 秒内撤销最近一次删除。 |
 | Markdown 和文本 | [Markdown 分栏](preview/fxxkkit-markdown.png)支持双向同步滚动。再次点击格式按钮可取消格式。可直接勾选待办。预览仅显示图片说明，不加载外部图片。长文档翻段时保留预览模式，跨段显示代码块、重复表头并延续有序列表编号。文本支持逐行去重、排序和大小写转换。 |
 | 全文编辑 | 工作区可以跨段查找和替换，保留 CRLF 换行。每个窗口单独撤销和重做，包括批量替换、修改树节点和应用 Markdown 格式。 |
 | 编码和实用工具 | Base64、URL、Unicode、HTML 实体、时间戳和进制转换，生成 UUID、密码或计算 SHA 摘要。 |
@@ -159,6 +172,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | 重新执行 | ⌘Enter | Ctrl+Enter |
 | 新建窗口 | ⌥⌘N | Ctrl+Alt+N |
 | 搜索已打开窗口 | ⌘P | Ctrl+P |
+| 打开随手记 | ⇧⌘M | Ctrl+Shift+M |
 | 关闭当前工具窗口 | ⌘W | Ctrl+W |
 | 恢复最近关闭的普通窗口 | ⇧⌘T | Ctrl+Shift+T |
 | 下一个 / 上一个窗口 | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |

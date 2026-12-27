@@ -8,10 +8,12 @@ export default function ActionPicker({
   action,
   choose,
   compare,
+  onNotes,
 }: {
   action: Action
   choose: (next: Action) => void
   compare: () => void
+  onNotes: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [category, setCategory] = useState<Category>('全部')
@@ -62,6 +64,7 @@ export default function ActionPicker({
   function select(next: Choice) {
     setOpen(false)
     if ('mode' in next) choose(next)
+    else if (next.id === 'notes') onNotes()
     else compare()
   }
 

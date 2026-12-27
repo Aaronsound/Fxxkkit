@@ -1,12 +1,14 @@
-import { tools } from './catalog'
+import { noteAliases, tools } from './catalog'
 import { actions, type Action, type Category } from './quickActions'
 
-// Compare opens a dialog over the current input. It must never become the
-// active converter, participate in detection or be saved as a recipe.
+// Dialogs must never become the active converter, participate in detection
+// or be saved as a recipe.
 const compare = { id: 'json', category: '格式化', label: 'JSON 对比' } as const
-export type Choice = Action | typeof compare
+const notes = { id: 'notes', category: '实用', label: '打开随手记' } as const
+export type Choice = Action | typeof compare | typeof notes
 export const choices: Choice[] = [...actions]
 choices.splice(choices.findIndex(item => item.id !== 'json'), 0, compare)
+choices.splice(choices.findIndex(item => item.id === 'vault'), 0, notes)
 
 const aliases: Record<string, string[]> = {
   'JSON 对比': ['diff', 'compare', '比较', '差异', '比对'],
@@ -19,6 +21,7 @@ const aliases: Record<string, string[]> = {
   '按行去重': ['unique', '去重复'],
   '升序排列': ['sort', '排序'],
   '打开密码库': ['账号', '账户', '保险箱'],
+  '打开随手记': noteAliases,
   'UUID 生成': ['guid'],
 }
 

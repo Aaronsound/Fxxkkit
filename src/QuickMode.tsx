@@ -103,6 +103,7 @@ type Props = {
   manualFirst: boolean
   indent: string
   onVault: () => void
+  onNotes: () => void
   copy: (text: string) => Promise<boolean>
   initialDraft?: QuickDraft
   onSaved: (key: string, filename: string, content: string) => void
@@ -130,6 +131,7 @@ export default function QuickMode({
   manualFirst,
   indent,
   onVault,
+  onNotes,
   copy,
   initialDraft,
   onDraft,
@@ -835,6 +837,7 @@ export default function QuickMode({
               )}
               <ActionPicker
                 action={action}
+                onNotes={onNotes}
                 compare={() => setComparing('input')}
                 choose={(next) => {
                   choose(next)

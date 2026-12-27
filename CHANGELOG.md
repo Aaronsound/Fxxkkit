@@ -1,5 +1,45 @@
 # 版本说明
 
+## [v0.12.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.12.0) · 随手记、待办清单与右键摘录
+
+2026-12-27
+
+联调时遇到需要复查的订单，选中 JSON 片段，右键点「添加到随手记」即可存成笔记。按 `⌘/Ctrl + Shift + M` 打开随手记，选择「待办」，输入「核对订单退款回调」后按 Enter 保存。关掉面板就能回到原来的工具，输入和处理结果都还在。
+
+![随手记中的置顶待办、接口笔记和已完成列表](https://raw.githubusercontent.com/Aaronsound/Fxxkkit/v0.12.0/preview/fxxkkit-notes.png)
+
+### 笔记与待办
+
+- **快速记录**　极简模式和工作区共用同一份随手记，点左下角「随手记」即可打开。按 `Shift + Enter` 换行，笔记支持 Markdown。没写完的新记录会暂存在本机，下次打开可以接着写。
+- **跟进待办**　入口旁的数字只统计未完成的待办。勾选后，任务会移入默认收起的「已完成」列表。展开列表并取消勾选即可恢复。
+- **整理记录**　把鼠标移到记录上即可置顶、编辑、复制或删除。笔记和待办可以在编辑时互相转换。误删后，8 秒内可在面板底部点「撤销」找回最近删除的一条记录。
+- **右键摘录**　支持从 JSON、XML 编辑器、树形节点详情和 Markdown 预览等位置摘录选中的文字。临时窗口、密码库、密码和 UUID 生成器不提供此入口。
+
+### 搜索、导出与本地保存
+
+- **按关键词查找**　在随手记中按 `⌘/Ctrl + F`，输入「订单 回调」即可查找同时含有这两个词的记录。搜索时，匹配的已完成待办会自动展开。
+- **导出 Markdown**　点「导出」保存当前筛选和搜索范围内的全部记录，包括折叠的已完成待办。导出文件保留置顶标记、创建时间和待办勾选状态。
+- **独立保存**　随手记以明文保存在本机。重启应用或清空草稿后，记录仍然保留。若另一窗口已改动同一条记录，可将自己的修改另存为新记录，避免覆盖。账号密码请存入密码库。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.12.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.12.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.12.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-Windows-x64-Setup.exe) |
+
+下载 [SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/SHA256SUMS-0.12.0.txt)，在安装包所在目录运行对应命令，将结果与同名文件的校验值核对。
+
+- macOS 终端运行 `shasum -a 256 Fxxkkit-0.12.0-*.dmg`。核对后打开 DMG，将 Fxxkkit 拖到「应用程序」。
+- Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.12.0-Windows-x64-Setup.exe -Algorithm SHA256`。核对后运行 EXE，按提示选择安装目录。
+
+64 组回归测试通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[查看 v0.11.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.11.0...v0.12.0)
+
 ## [v0.11.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.11.0) · Markdown 待办、XML 树形与草稿箱
 
 2026-12-27

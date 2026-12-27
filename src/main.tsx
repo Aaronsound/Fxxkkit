@@ -12,6 +12,7 @@ import {
   FolderClock,
   Keyboard,
   Moon,
+  NotebookPen,
   PanelLeft,
   PanelLeftOpen,
   Search,
@@ -40,6 +41,9 @@ import { fileAction, textSummary } from './useQuickFiles'
 import { readTextFile } from './readTextFile'
 import TabMenu from './TabMenu'
 import JsonPair from './JsonPair'
+import Notes from './Notes'
+import NoteSelection from './NoteSelection'
+import { noteError, useNotes } from './useNotes'
 
 const settingsKey = 'workkit.preferences'
 const favicon = document.createElement('link')
@@ -76,7 +80,7 @@ function readPreferences(): typeof defaults {
     return defaults
   }
 }
-type WindowName = 'windows' | 'settings' | 'shortcuts' | 'confirm' | 'charm'
+type WindowName = 'windows' | 'settings' | 'shortcuts' | 'confirm' | 'charm' | 'notes'
 type Prompt = { title: string; description: string; action: string; run: () => void }
 
 function Logo({ children }: { children?: React.ReactNode }) {
@@ -153,11 +157,37 @@ function App() {
     },
     toast,
   )
-  const draftShortcut = (
-    <button className="draft-shortcut" aria-label="草稿箱" title="草稿箱"
-      onClick={() => { finishNavigation(); drafts.openManager() }}>
-      <FolderClock size={17} /><span>草稿箱</span>
-    </button>
+  const notebook = useNotes()
+  const outstanding = useMemo(() => notebook.notes.filter(n => n.kind === 'task' && !n.done).length, [notebook.notes])
+  const currentQuick = quick.items.find(item => item.key === quick.current)
+  const privateSelection = minimal
+    ? quick.vault === 'active' || !!currentQuick?.temporary || !!currentQuick?.generator
+    : !!active?.temporary || ['vault', 'password', 'uuid'].includes(active?.id ?? '')
+  function openNotes() {
+    finishNavigation()
+    setDialog('notes')
+  }
+  async function addNote(text: string) {
+    if (privateSelection || !text.trim()) return
+    try {
+      await notebook.add(text, 'note')
+      toast('已添加到随手记')
+    } catch (err) {
+      toast(noteError(err))
+    }
+  }
+  const shortcuts = (
+    <div className="local-tools">
+      <button className="draft-shortcut notes-shortcut" aria-label="随手记"
+        title={'随手记 (' + mod + ' Shift M)' + (outstanding ? ' · ' + outstanding + ' 项待办' : '')} onClick={openNotes}>
+        <NotebookPen size={17} /><span>随手记</span>
+        {outstanding > 0 && <small>{outstanding > 99 ? '99+' : outstanding}</small>}
+      </button>
+      <button className="draft-shortcut" aria-label="草稿箱" title="草稿箱"
+        onClick={() => { finishNavigation(); drafts.openManager() }}>
+        <FolderClock size={17} /><span>草稿箱</span>
+      </button>
+    </div>
   )
   const dirtyCount = drafts.dirtyCount
   const undoUntil = quick.items.reduce((last, item) => Math.max(last, item.clearUndo?.expiresAt ?? 0), 0)
@@ -238,6 +268,7 @@ function App() {
     session.select(key)
   }
   function open(id: ToolId, initial?: Partial<Draft>, temporary = false, options?: { placeholder?: ToolTab; view?: TreeView }) {
+    if (id === 'notes') return openNotes()
     finishNavigation()
     if (minimal) switchMode(false)
     if (id === 'vault') quick.setVault('closed')
@@ -420,6 +451,10 @@ function App() {
         return
       const modKey = e.metaKey || e.ctrlKey
       if (modKey && !e.altKey) {
+        if (e.code === 'KeyM' && e.shiftKey) {
+          e.preventDefault()
+          return openNotes()
+        }
         if (e.code === 'KeyP' && !e.shiftKey) {
           e.preventDefault()
           return pickWindow()
@@ -758,7 +793,7 @@ function App() {
             </>
           )}
         </nav>
-        {!searching && draftShortcut}
+        {!searching && shortcuts}
         <div className="side-bottom" onClick={endSearch}>
           <button aria-label="设置" title="设置" onClick={() => setDialog('settings')}>
             <Settings2 size={17} />
@@ -890,7 +925,8 @@ function App() {
           notify={toast}
           logo={<Logo />}
           charmShortcut={charmShortcut}
-          draftShortcut={draftShortcut}
+          shortcuts={shortcuts}
+          onNotes={openNotes}
           charm={minimal && <Charm value={charm} onChange={changeCharm} />}
           autoDetectPaste={prefs.autoDetectPaste}
           manualFirst={prefs.manualFirst}
@@ -963,6 +999,8 @@ function App() {
         </div>
       )}
       {drafts.prompt}
+      <NoteSelection add={addNote} copy={copy} disabled={privateSelection} notify={toast} />
+      {dialog === 'notes' && <Notes notebook={notebook} copy={copy} close={closeDialog} />}
       {dialog === 'windows' && (
         <WindowPicker close={closeDialog} reopen={closed.last ? reopen : undefined} items={[
           ...quick.items.filter((item) => item.submitted || (quick.pending.includes(item) &&
@@ -1117,6 +1155,7 @@ function App() {
             撤销编辑: 'Z',
             重做编辑: mac ? 'Shift Z' : 'Y',
             '放大 / 缩小 / 重置字号': '+ / − / 0',
+            打开随手记: 'Shift M',
             切换侧边栏: 'B',
             打开文件: 'O',
             格式化或转换: 'Enter',

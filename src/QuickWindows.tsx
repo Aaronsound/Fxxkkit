@@ -14,11 +14,11 @@ import { hasQuickInput, type QuickWindow } from './draftStore'
 import type { useQuickWindows } from './useQuickWindows'
 import './quick-windows.css'
 
-type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualFirst' | 'onVault' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
+type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualFirst' | 'onVault' | 'onNotes' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
   windows: ReturnType<typeof useQuickWindows>
   logo: ReactNode
   charmShortcut: ReactNode
-  draftShortcut: ReactNode
+  shortcuts: ReactNode
   visible: boolean
   onExit: () => void
   onSettings: () => void
@@ -52,7 +52,7 @@ function snapshotForClose(item: QuickWindow): QuickWindow {
 }
 
 export default function QuickWindows({
-  windows, visible, logo, charmShortcut, draftShortcut, onExit, onSettings, notify, ask, remember, onPick, ...props
+  windows, visible, logo, charmShortcut, shortcuts, onExit, onSettings, notify, ask, remember, onPick, ...props
 }: Props) {
   const { items, current, vault, setVault, select, create, close, update, submit, rename } = windows
   const [renaming, setRenaming] = useState<string>()
@@ -296,7 +296,7 @@ export default function QuickWindows({
           <div ref={list} className="quick-list" aria-label="已打开的窗口" {...sort.list(0)}>
             {keys.map(windowRow)}
           </div>
-          {draftShortcut}
+          {shortcuts}
           <div className="side-bottom">
             <button onClick={onSettings}><Settings2 size={17} />设置</button>
             {charmShortcut}
@@ -313,7 +313,7 @@ export default function QuickWindows({
             {newMenu}
             {temporaryLabel}
             <div className="spacer" />
-            {draftShortcut}
+            {shortcuts}
             <button className="subtle" aria-label="返回工作区" onClick={onExit}><ArrowLeft size={15} />返回工作区</button>
             {charmShortcut}
             <IconButton label="设置" icon={Settings2} run={onSettings} />

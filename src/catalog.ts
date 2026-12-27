@@ -2,6 +2,7 @@ import {
   Braces,
   CodeXml,
   FileText,
+  NotebookPen,
   CaseSensitive,
   Link2,
   Binary,
@@ -88,6 +89,13 @@ export const tools = {
     info: '编辑文档与实时分栏预览',
     sample: markdownExample,
   },
+  notes: {
+    name: '随手记',
+    icon: NotebookPen,
+    color: '#e49819',
+    info: '随手记录笔记，管理待办清单',
+    sample: '',
+  },
   text: {
     name: '文本处理',
     icon: CaseSensitive,
@@ -170,7 +178,7 @@ export const tools = {
 export type ToolId = keyof typeof tools
 export const ids = Object.keys(tools) as ToolId[]
 export const groups: { name: string; ids: ToolId[] }[] = [
-  { name: '格式化与编辑', ids: ['json', 'xml', 'md', 'text'] },
+  { name: '格式化与编辑', ids: ['json', 'xml', 'md', 'notes', 'text'] },
   { name: '编码与转换', ids: ['base64', 'url', 'unicode', 'csv'] },
   { name: '实用工具', ids: ['time', 'password', 'vault', 'hash', 'uuid', 'number'] },
 ]
@@ -217,9 +225,12 @@ export function download(value: string, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(href), 3000)
 }
 
+export const noteAliases = ['笔记', '待办', '清单', '记事本', '备忘录', '便签', 'memo', 'note', 'todo', 'to-do', 'task']
+
 export function match(id: ToolId, search: string) {
   const haystack = [id, tools[id].name, tools[id].info].join('').toLowerCase().replace(/\s/g, '')
-  return haystack.includes(search.trim().toLowerCase().replace(/\s/g, ''))
+  const query = search.trim().toLowerCase().replace(/\s/g, '')
+  return haystack.includes(query) || (id === 'notes' && noteAliases.some(alias => alias.includes(query)))
 }
 
 // Blob encodes JS strings as UTF-8. Only rewrite a conflicting encoding in an
