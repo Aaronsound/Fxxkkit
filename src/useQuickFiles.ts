@@ -3,7 +3,7 @@ import { background, isLargeText } from './background'
 import { detectPaste, looksLikeEscapedJson } from './detectPaste'
 import { resolveDetectedAction } from './quickDetection'
 import { actions, type Action } from './quickActions'
-import { readTextFile } from './readTextFile'
+import { readDocumentFile } from './readTextFile'
 import type { QuickDraft } from './draftStore'
 
 export const textSummary = actions.find(item => item.label === '文本统计')!
@@ -26,10 +26,10 @@ export async function fileAction(name: string, input: string, detect: boolean, s
 }
 
 async function fileDraft(file: File, detect: boolean, signal: AbortSignal): Promise<QuickDraft> {
-  const input = await readTextFile(file, signal)
+  const { text: input, bom } = await readDocumentFile(file, signal)
   signal.throwIfAborted()
   const action = await fileAction(file.name, input, detect, signal) ?? textSummary
-  return { filename: file.name, openedFilename: file.name, input, label: action.label,
+  return { filename: file.name, openedFilename: file.name, input, bom, label: action.label,
     jsonSteps: action.jsonSteps, saved: true }
 }
 

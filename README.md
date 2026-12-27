@@ -3,42 +3,58 @@
   <h1>Fxxkkit</h1>
   <p>macOS 和 Windows 离线开发工具箱 · JSON 与 XML、数据转换、Markdown、随手记和本地密码库</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.12.0">下载 v0.12.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.13.0">下载 v0.13.0</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
 </div>
 
-**Fxxkkit** 把接口联调常用的工具放在一个离线桌面应用里。粘贴响应并按 Enter，左侧保留原文，右侧显示结果。你可以展开 JSON 和 XML 树、对比两次请求的返回值，或把需要复查的片段直接存进随手记。工具箱还支持 Base64、URL、CSV、时间戳转换、Markdown 编辑和本地加密密码库。
+**Fxxkkit** 是一款适用于 macOS 和 Windows 的离线开发工具箱。粘贴接口响应，按 Enter，左边保留原文，右边显示处理结果。你可以展开 JSON 或 XML 树、复制路径、对比两次返回值，也可以把可疑片段摘进随手记，整理成待办。常用的 Base64、URL、CSV、时间戳转换、Markdown 编辑和本地加密密码库都在同一个应用里。
 
-**v0.12.0 新增随手记。** 在极简模式和工作区都能记笔记、勾选待办、右键摘录文本，按关键词筛选后还可以导出 Markdown。[查看本版更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.12.0)
+**[v0.13.0 更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.13.0)**　极简模式可以暂存多份输入。随手记支持从 Markdown 提取待办、搜索长笔记和恢复 7 天内删除的记录。XML 树可以分别复制原始值、节点 XML 和 XPath。
 
 ## 下载与安装
 
-| 平台 | 下载 v0.12.0 | 安装方式 |
+| 平台 | 下载 v0.13.0 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/Fxxkkit-0.12.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.12.0/SHA256SUMS-0.12.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/SHA256SUMS-0.13.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.12.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.12.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.13.0-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.13.0-Windows-x64-Setup.exe -Algorithm SHA256`
+
+## 同时处理多份输入
+
+在极简模式粘贴一段 JSON，先不执行，点「新建窗口」再粘贴一段 XML。每次新建都会打开空白输入框。点[「继续输入」](preview/fxxkkit-pending.png)可以找回刚才的内容，有多份时可按关键词搜索。按 Enter 执行后，这份输入才会加入左侧窗口列表。
+
+![订单详情、退款单和出库单各自打开，尚未执行的输入可从「继续输入」找回](preview/fxxkkit-multi.png)
+
+双击窗口名可以重命名，右键可复制窗口。在已命名或已经打开文件的窗口里再打开一份文件，会另开窗口。同名文件也能分开编辑。误点「清空输入」后又打开了新文件，在原来的 5 秒内切回旧窗口仍可撤销。
 
 ## 在随手记里跟进联调问题
 
-点左下角「随手记」，或在 macOS 按 `⇧⌘M`、Windows 按 `Ctrl+Shift+M`。极简模式和工作区共用一份记录。关闭面板就能回到刚才的工具，原文和结果都会保留。
+点左下角「随手记」，或在 macOS 按 `⇧⌘M`、Windows 按 `Ctrl+Shift+M`。极简模式和工作区共用一份记录。关闭面板就能回到刚才的工具。
 
-![随手记中的置顶待办、订单查询笔记和折叠的已完成列表](preview/fxxkkit-notes.png)
+![随手记中显示 Markdown 清单、提取待办入口和原文摘录](preview/fxxkkit-notes.png)
 
-1. **留下现场**　选中一段 JSON、XML 或普通文本，右键点「添加到随手记」。打开「笔记」即可看到[摘录的内容](preview/fxxkkit-clip.png)。也可以直接写 Markdown，按 Shift+Enter 换行，Enter 保存。
-2. **跟进问题**　选择「待办」，输入「核对订单退款回调」，按 Enter 保存。鼠标移到记录上即可置顶、编辑、复制或删除。左下角的数字只统计未完成的待办。勾选完成后，展开[已完成列表](preview/fxxkkit-done.png)并取消勾选即可恢复。
-3. **整理交接记录**　在面板内按 `⌘F` 或 `Ctrl+F`，输入「订单 回调」查找同时含有两个词的记录。点「导出」可将当前筛选结果保存为 [Markdown 文件](examples/notes.md)，包括符合条件的已完成待办。
+1. **摘录原文**　选中 `GET /orders/<id> 返回 **ERR**`，右键点「添加到随手记」。尖括号和星号会原样保留，导出时自动放进代码块。手写笔记支持 Markdown，用 Shift+Enter 换行，Enter 保存。
+2. **提取待办**　选择「笔记」，粘贴下方的清单并保存，点「提取待办」。打开[待办列表](preview/fxxkkit-done.png)，可以看到两条未完成的任务，另一个子项已归入「已完成」。提取后的任务可独立修改，原笔记会保留。已有同名待办、空项和代码块里的示例会跳过。
+3. **定位与导出**　按 `⌘F` 或 `Ctrl+F` 搜索「幂等键」，直接查看[匹配处的上下文](preview/fxxkkit-note-search.png)。点「展开全文」可定位，清空搜索会回到原来的浏览位置。点「导出」可保存当前筛选范围内的 [Markdown 文件](examples/notes.md)，包括已完成的待办。有未保存的修改时，可选择「保存并导出」。
+4. **找回记录**　连续误删时，可以接连点底部的「撤销」。提示消失后，打开右上角的[「… → 最近删除」](preview/fxxkkit-trash.png)，7 天内可恢复原记录的内容、置顶和完成状态。已删除记录不计入待办数量，也不会导出。
 
-随手记和未提交的新记录以明文保存在本机，重启应用或清空草稿后仍会保留。临时窗口、密码库、密码生成器和 UUID 生成器均不提供右键摘录。账号密码请保存在[密码库](#密码库)。
+```markdown
+**订单接口联调**
+- [ ] 核对退款金额
+    - [x] 检查订单号
+    - [ ] 补测重复回调
+```
+
+随手记会分别暂存新记录和对已有记录的修改。重新打开时可以接着写，清空工具草稿不会删除笔记。随手记及暂存内容以明文保存在本机，请把账号密码存入[密码库](#密码库)。临时窗口、密码库、密码生成器和 UUID 生成器不提供右键摘录。
 
 ## 用 Markdown 记录待办
 
@@ -50,7 +66,7 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 - [ ] 核对退款后的订单状态
 ```
 
-勾选右侧第二项，左侧原文中的 `[ ]` 会变成 `[x]`。再次点击可取消，也可以用 Tab 选中复选框后按空格。两种模式都支持撤销和重做，代码块里的示例保持原样。
+勾选右侧第二项，左侧原文中的 `[ ]` 会变成 `[x]`。再次点击可取消，也可以用 Tab 选中复选框后按空格。用 Tab 缩进的子项也可以勾选。两种模式都支持撤销和重做，代码块里的示例保持原样。
 
 ![勾选第二条待办后，左侧 Markdown 标记同步更新](preview/fxxkkit-tasks.png)
 
@@ -61,6 +77,10 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 ![XML 树形视图中第二笔订单的编号与 XPath](preview/fxxkkit-xml.png)
 
 将 `/shop/orders/order[2]/shipping/city` 粘贴到树形搜索框，即可定位到「广州」。这里支持详情栏显示的完整路径，也可以直接搜索节点名称或值。切换窗口后，展开状态和选中节点分别保留。
+
+### 复制带空格的 XML 节点
+
+打开[配送示例](examples/delivery.xml)，展开 `delivery`，右键点 [`message` 节点](preview/fxxkkit-xml-copy.png)。选择「复制原始值」可保留「前台代收」两边的空格，选择「复制节点 XML」会带上标签和 `xml:space` 属性，选择「复制 XPath」得到 `/order/delivery/message`。格式化和压缩视图都从同一份原文取值。
 
 ## 从 300 笔订单里找到一条记录
 
@@ -83,6 +103,8 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 ### 提取 JSON 键名
 
 打开[带 BOM 的商品示例](examples/columns.json)，按 Enter，然后在「JSON 操作」中选择「JSON 键名列表」。结果为 `["商品", "10", "2", "0", "规格"]`。键名按首次出现的顺序排列，重复键只列一次，嵌套对象里的「尺寸」不会混入结果。
+
+对嵌套超过 1,024 层或预计输出过大的 JSON，应用会提示并保留原文。预计缩进后体积大幅增加时，格式化在后台执行，可以取消。
 
 ## 从日志里还原 JSON
 
@@ -153,14 +175,14 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | --- | --- |
 | JSON 和 XML | 格式化、压缩、校验、定位错误。树形视图可搜索键名或值，复制字段值、JSONPath 或 XPath。在 JSON 树搜索框输入 `$.orders[*].status` 可逐项定位订单状态，右键可编辑节点或在新窗口打开。 |
 | JSON 整理 | 递归排序键名、展开内嵌 JSON、转义与还原字符串、提取键名、与 CSV 互转。 |
-| 随手记 | 在两种模式间共用笔记和待办。支持右键摘录、置顶、搜索和导出，误删后可在 8 秒内撤销最近一次删除。 |
+| 随手记 | 在两种模式间共用笔记和待办。支持原文摘录、提取待办、置顶、搜索定位和导出。可连续撤销删除，最近删除保留 7 天。 |
 | Markdown 和文本 | [Markdown 分栏](preview/fxxkkit-markdown.png)支持双向同步滚动。再次点击格式按钮可取消格式。可直接勾选待办。预览仅显示图片说明，不加载外部图片。长文档翻段时保留预览模式，跨段显示代码块、重复表头并延续有序列表编号。文本支持逐行去重、排序和大小写转换。 |
 | 全文编辑 | 工作区可以跨段查找和替换，保留 CRLF 换行。每个窗口单独撤销和重做，包括批量替换、修改树节点和应用 Markdown 格式。 |
 | 编码和实用工具 | Base64、URL、Unicode、HTML 实体、时间戳和进制转换，生成 UUID、密码或计算 SHA 摘要。 |
 | 同时处理多份内容 | 多次打开同一工具，拖动侧栏排序，双击重命名，右键复制窗口或关闭其他窗口。拖入多个文件可分别打开。 |
-| 大文件 | 支持单个文件最大 20 MiB，建议使用 UTF-8。长文本分段编辑，复制和保存使用全文。JSON、XML 结果超过 2,097,152 个字符时使用分段代码视图。JSON 对比中，超过该限制的一侧仍可定位源码和复制路径。 |
+| 大文件 | 支持单个文件最大 20 MiB，建议使用 UTF-8。长文本分段编辑，复制和保存使用全文。JSON 结果、XML 原文或 XML 结果超过 2,097,152 个字符时使用分段代码视图。JSON 对比中，超过该限制的一侧仍可定位源码和复制路径。 |
 
-可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。在极简模式中，首次执行后输入才会出现在左侧列表。切走后如果还没执行，点左上角「继续输入」或在窗口搜索中输入「草稿」即可找回。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
+可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
 
 ## 窗口与快捷键
 
@@ -191,7 +213,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 
 - 默认按扩展名打开 JSON、XML、CSV 和 Markdown。开启智能识别后，两种模式也会根据内容识别日志中的日期、转义 JSON、URL 参数和 HTML 实体。从「全部工具」打开无法识别的文本时，默认显示文本统计。
 - 两种模式都会根据解码结果选择扩展名。普通日志保存为 `.txt`，有效的 JSON 对象、数组和 XML 文档分别保存为 `.json` 和 `.xml`。极简模式沿用原文件主名。
-- 桌面版 Markdown 首次保存时选择位置，之后在同一窗口直接保存。若其他程序已修改目标文件，会重新确认位置。
+- 桌面版 Markdown 首次保存时选择位置，之后在同一窗口直接保存。若其他程序已修改目标文件，会重新确认位置。打开 Markdown 文件后，保存和另存为都保留原来的 UTF-8 BOM 和换行格式。
 - 在极简模式误点清空后，5 秒内撤销可恢复原文、选区、编辑记录和已确认的 Markdown 保存位置。清空未保存的内容后，在这 5 秒内发起关闭会先提醒。确认关闭普通窗口后，本次运行期间可用 `⇧⌘T` 或 `Ctrl+Shift+T` 恢复清空前的原文。
 - 在工作区撤销清空时，文件名和换行格式也会恢复。大文件会回到之前编辑的段落。把结果插入已有 Markdown 时，原文末尾的空格和换行会保留，撤销一次即可移除追加的代码块。
 - Markdown 确认写入后会清除对应的独立草稿。保存期间的新修改、其他处理步骤和无法确认下载是否完成的网页草稿会保留。
@@ -202,7 +224,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 
 ![草稿箱中逐份预览提测备忘，选择恢复或删除](preview/fxxkkit-drafts.png)
 
-标有「编辑中」的草稿可以直接跳转到对应窗口。删除时会要求确认。删除正在编辑的本机副本会保留窗口里的文字，下一次修改原文后再自动保存。
+标有「编辑中」的草稿可以直接跳转到对应窗口。删除时会要求确认。删除正在编辑的本机副本会保留窗口里的文字，切换视图、重命名、撤销清空或恢复窗口都不会重新创建已删除的草稿。下次修改原文时才会重新自动保存。
 
 - **查看文件**　仅打开、格式化、搜索或复制窗口不会为原文件创建草稿。启用自动保存后，编辑原文才会创建草稿。展开和折叠节点只更新视图信息。树形搜索词、选中节点与滚动位置仅在本次运行中保留。文件改回原文后会移除修改标记和对应草稿。重启后恢复的草稿没有原文件可供比较，会保留修改标记。
 - **关闭后恢复**只在本次运行内有效，最多保留最近 8 个普通窗口，大文本会减少保留数量。恢复时不复用原文件的写入权限。密码库、临时窗口和生成结果均排除在外。

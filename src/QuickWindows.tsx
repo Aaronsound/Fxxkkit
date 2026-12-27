@@ -10,7 +10,7 @@ import { ContextMenu } from './TabMenu'
 import JsonPair from './JsonPair'
 import { useQuickFiles } from './useQuickFiles'
 import { useToolSort } from './useToolSort'
-import { hasQuickInput, type QuickWindow } from './draftStore'
+import { continueDraft, hasQuickInput, type QuickWindow } from './draftStore'
 import type { useQuickWindows } from './useQuickWindows'
 import './quick-windows.css'
 
@@ -22,7 +22,7 @@ type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualF
   visible: boolean
   onExit: () => void
   onSettings: () => void
-  onPick: () => void
+  onPick: (pendingOnly?: boolean) => void
   remember: (items: QuickWindow[]) => void
   notify: (message: string) => void
   ask: (prompt: { title: string; description: string; action: string; run: () => void }) => void
@@ -48,7 +48,8 @@ function snapshotForClose(item: QuickWindow): QuickWindow {
   const undo = item.clearUndo
   if (!undo) return item
   if (undo.expiresAt <= Date.now()) return { ...item, clearUndo: undefined }
-  return { ...item, clearUndo: undefined, draft: { ...undo.draft, name: item.draft?.name, submitted: item.submitted } }
+  const draft = continueDraft(undo.draft, { ...undo.draft, name: item.draft?.name, submitted: item.submitted })
+  return { ...item, clearUndo: undefined, draft }
 }
 
 export default function QuickWindows({
@@ -68,12 +69,15 @@ export default function QuickWindows({
   const selected = inVault ? 'vault' : current
   const activeWindow = items.find((item) => item.key === selected)
   const temporary = !!activeWindow?.temporary
-  const resume = windows.pending.some(item => item.key !== selected)
-  const createOrResume = () => windows.pending.length > 1 ? onPick() : create()
-  const newLabel = resume ? '继续输入' : '新建窗口'
-  const NewIcon = resume ? SquarePen : Plus
+  const pending = windows.pending.filter(item => item.key !== selected)
+  const start = () => navigate(() => create())
+  const resume = () => navigate(() => {
+    if (windows.pending.length > 1) onPick(true)
+    else if (pending.length) select(pending[0].key)
+  })
   const pendingTemp = items.find((item) => item.temporary && !item.submitted)
-  const tempAction = pendingTemp?.draft?.filename || hasQuickInput(pendingTemp?.draft) ? '继续临时输入' : '新建临时窗口'
+  const tempAction = pendingTemp?.clearedUntil || pendingTemp?.draft?.filename || hasQuickInput(pendingTemp?.draft)
+    ? '继续临时输入' : '新建临时窗口'
   const openTemp = () => navigate(() => create(true))
   const files = useQuickFiles(selected, temporary, props.autoDetectPaste, windows.openFiles, notify)
   const opened = items.filter((item) => item.submitted)
@@ -161,7 +165,7 @@ export default function QuickWindows({
     function shortcut(event: KeyboardEvent) {
       if (!visible || renaming || event.defaultPrevented || event.isComposing || event.altKey ||
         document.querySelector('dialog[open]')) return
-      if (event.ctrlKey && event.key === 'Tab' && (keys.length || windows.pending.length > 1)) {
+      if (event.ctrlKey && event.key === 'Tab' && (keys.length || pending.length)) {
         event.preventDefault()
         setContext(undefined)
         const cycle = [...keys, ...windows.pending.map(item => item.key)]
@@ -181,7 +185,7 @@ export default function QuickWindows({
 
   const newMenu = (
     <Popover label="新建窗口选项" className="quick-new-options" trigger={<ChevronDown size={15} />}>
-      <button aria-label="切换窗口" onClick={onPick}>
+      <button aria-label="切换窗口" onClick={() => onPick()}>
         <Search size={16} />切换窗口<kbd>{mod} P</kbd>
       </button>
       <button aria-label={tempAction} onClick={openTemp}>
@@ -267,7 +271,9 @@ export default function QuickWindows({
           {icon}
           <span>
             <strong>{name}</strong>
-            {name !== action.label && <small title={action.label}>{action.windowLabel ?? action.label}</small>}
+            {item.clearedUntil && selected !== key
+              ? <small>可撤销清空</small>
+              : name !== action.label && <small title={action.label}>{action.windowLabel ?? action.label}</small>}
           </span>
         </button>
         <IconButton className="quick-rename" label={'重命名窗口 ' + number} icon={Pencil}
@@ -287,12 +293,16 @@ export default function QuickWindows({
             <IconButton label="收起窗口列表" icon={PanelLeft} run={() => setCollapsed(true)} />
           </div>
           <div className="quick-new-group">
-            <button className="quick-new" onClick={() => navigate(createOrResume)}
-              title={resume ? '回到尚未执行的输入' : newLabel} data-resume={resume || undefined}>
-              <NewIcon size={17} />{newLabel}
+            <button className="quick-new" onClick={start} title="新建窗口">
+              <Plus size={17} />新建窗口
             </button>
             {newMenu}
           </div>
+          {!!pending.length && (
+            <button className="quick-resume" aria-label="继续输入" title="回到尚未执行的输入" onClick={resume}>
+              <SquarePen size={16} />继续输入<small>{pending.length}</small>
+            </button>
+          )}
           <div ref={list} className="quick-list" aria-label="已打开的窗口" {...sort.list(0)}>
             {keys.map(windowRow)}
           </div>
@@ -309,12 +319,15 @@ export default function QuickWindows({
         {collapsed && !props.focused && (
           <header>
             <IconButton label="展开窗口列表" icon={PanelLeftOpen} run={() => setCollapsed(false)} />
-            <IconButton label={newLabel} className={resume ? 'quick-resume' : ''} icon={NewIcon} run={createOrResume} />
+            <IconButton label="新建窗口" icon={Plus} run={start} />
             {newMenu}
+            {!!pending.length && <IconButton label="继续输入" className="quick-resume" icon={SquarePen} run={resume} />}
             {temporaryLabel}
             <div className="spacer" />
             {shortcuts}
-            <button className="subtle" aria-label="返回工作区" onClick={onExit}><ArrowLeft size={15} />返回工作区</button>
+            <button className="subtle" aria-label="返回工作区" title="返回工作区" onClick={onExit}>
+              <ArrowLeft size={15} /><span>返回工作区</span>
+            </button>
             {charmShortcut}
             <IconButton label="设置" icon={Settings2} run={onSettings} />
           </header>
@@ -327,7 +340,7 @@ export default function QuickWindows({
                 launchOption={launch?.option} onGenerate={windows.generate}
                 submitted={!!submitted} onSubmit={submit} logo={logo} temporary={!!temporary}
                 notify={notify} onOpenFiles={files.choose}
-                openJson={(input) => windows.openFiles([{ input, label: 'JSON 格式化' }], !!temporary)}
+                openDraft={(next) => windows.openFiles([next], !!temporary)}
                 onSaved={windows.saved} onDraft={update} />
             </Activity>
           )

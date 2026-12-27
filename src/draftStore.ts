@@ -8,6 +8,7 @@ export type QuickStep = TreeView & {
   input: string
   filename?: string
   openedFilename?: string
+  bom?: boolean
   manual?: boolean
   edited?: boolean
   paused?: 'cancel' | 'choose'
@@ -119,8 +120,21 @@ function applyView(doc: DraftBody, view: TreeView | undefined, indexed: boolean)
   }
 }
 
-function sourceOf(entry: DraftBody) {
-  return 'draft' in entry ? entry.draft.input : entry.input
+function documentOf(entry: DraftBody) {
+  return 'draft' in entry ? entry.draft : entry
+}
+
+// A reopened window gets a fresh key. Carry the deletion with this revision
+// of its draft instead, never with the text shared by unrelated windows.
+// Weak keys keep this metadata out of IndexedDB and the closed-window budget.
+type Source = { input: string }
+const removedBy = new WeakMap<Source, symbol>()
+export function continueDraft<T extends Source>(previous: Source | undefined, next: T): T {
+  if (previous && previous.input === next.input) {
+    const owner = removedBy.get(previous)
+    if (owner) removedBy.set(next, owner)
+  }
+  return next
 }
 
 function request<T>(op: IDBRequest<T>) {
@@ -154,9 +168,7 @@ export class DraftStore {
   private id = ''
   private db?: IDBDatabase
   private previous = new Map<string, DraftBody>()
-  // Removing a live copy must not close its editor or let a view change
-  // immediately recreate the copy. Release this guard on the next edit.
-  private removed = new Map<string, string>()
+  private removalSession = Symbol()
 
   async open() {
     this.id = crypto.randomUUID()
@@ -189,7 +201,7 @@ export class DraftStore {
       for (const key of keys) {
         const doc: DraftBody | undefined = await request(docs.get([id, key]))
         if (!readable(key, doc)) continue
-        const input = sourceOf(doc)
+        const input = documentOf(doc).input
         rows.push({
           id, savedAt, key, live: id === this.id, name: doc.name,
           ...('draft' in doc ? { tool: doc.id, filename: doc.draft.filename }
@@ -207,11 +219,15 @@ export class DraftStore {
     if (id === this.id) {
       const entry = this.previous.get(key)
       if (!entry || recover) throw new Error(stale)
-      this.removed.set(key, sourceOf(entry))
+      // A view change may have replaced the draft object since the last flush.
+      const current = snapshot()
+      const doc = ('draft' in entry ? current.tabs : current.quick).find(item => item.key === key)?.draft
+      if (!doc || doc.input !== documentOf(entry).input) throw new Error(stale)
+      removedBy.set(doc, this.removalSession)
       try {
-        await this.write(snapshot())
+        await this.write(current)
       } catch (error) {
-        this.removed.delete(key)
+        removedBy.delete(doc)
         throw error
       }
       return
@@ -253,7 +269,7 @@ export class DraftStore {
     tx.objectStore(sessions).clear()
     tx.objectStore(bodies).clear()
     this.previous.clear()
-    this.removed.clear()
+    this.removalSession = Symbol()
     await complete(tx)
   }
 
@@ -293,15 +309,11 @@ export class DraftStore {
   async write({ tabs, quick, quickCurrent, current, minimal }: DraftSet, transaction?: IDBTransaction) {
     const entries = new Map<string, DraftBody>()
     for (const tab of tabs) {
-      if (eligible(tab)) entries.set(tab.key, tab)
+      if (eligible(tab) && removedBy.get(tab.draft) !== this.removalSession) entries.set(tab.key, tab)
     }
     for (const item of quick) {
-      if (!item.temporary && hasQuickInput(item.draft)) entries.set(item.key, item.draft)
-    }
-    for (const [key, original] of this.removed) {
-      const entry = entries.get(key)
-      if (entry && sourceOf(entry) === original) entries.delete(key)
-      else this.removed.delete(key)
+      if (!item.temporary && hasQuickInput(item.draft) && removedBy.get(item.draft) !== this.removalSession)
+        entries.set(item.key, item.draft)
     }
     if (!transaction && !entries.size && !this.previous.size) return
 

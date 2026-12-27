@@ -82,7 +82,7 @@ try {
   await click('返回工作区')
   const open = (name, text) => page.getByLabel('在工作区打开文件')
     .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
-  const xml = '<items>\n' + '  <item>test</item>\n'.repeat(500) + '</items>'
+  const xml = '<items>\r\n' + '  <item>test</item>\r\n'.repeat(500) + '</items>'
   await open('memo.xml', xml)
   const input = page.locator('.input-pane:visible .cm-content')
   const result = page.locator('.output-pane:visible .cm-content')
@@ -93,7 +93,7 @@ try {
   await result.press('ControlOrMeta+a')
   await result.locator('.cm-line').first().click({ button: 'right', position: { x: 12, y: 7 } })
   await item('复制').click()
-  assert.equal(await page.evaluate(() => window.copied), xml)
+  assert.equal(await page.evaluate(() => window.copied), xml.replaceAll('\r\n', '\n'))
   await button('memo.xml').click({ button: 'right' })
   await item('新建临时窗口').click()
   await input.click()
@@ -102,7 +102,7 @@ try {
   await context(input)
   assert.equal(await add.count(), 0)
   await button('memo.xml').click()
-  await open('memo.md', '# 示例\n\n**整理记录**')
+  await open('memo.md', '# 示例\r\n\n**整理记录**')
   const md = page.getByRole('textbox', { name: 'Markdown 源码' })
   await md.selectText()
   await context(md)
@@ -122,7 +122,7 @@ try {
     saved.push(await page.evaluate(() => window.copied))
   }
   assert.deepEqual(saved.sort(),
-    ['  摘录  ', '{\n  "key": "new"\n}', '$.key', xml, '# 示例\n\n**整理记录**', '整理记录'].sort())
+    ['  摘录  ', '{\n  "key": "new"\n}', '$.key', xml, '# 示例\r\n\n**整理记录**', '整理记录'].sort())
   const record = dialog.getByLabel('记录内容', { exact: true })
   await record.fill('正在编辑的笔记')
   await record.selectText()

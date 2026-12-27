@@ -1,5 +1,53 @@
 # 版本说明
 
+## [v0.13.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.13.0) · 极简多窗口、随手记恢复与 Markdown 待办提取
+
+2026-12-27
+
+在随手记里写下 `- [ ] 核对退款金额` 和 `- [x] 检查订单号`，每项一行。保存笔记后点「提取待办」，第一项会进入待办列表，第二项会归入「已完成」。原笔记保留，提取后的待办可以独立勾选和编辑。
+
+![随手记中的 Markdown 清单、提取待办入口和接口原文摘录](https://raw.githubusercontent.com/Aaronsound/Fxxkkit/v0.13.0/preview/fxxkkit-notes.png)
+
+### 随手记
+
+- **提取待办**　保留子项和勾选状态，跳过同名待办、空项和代码块中的示例。重复点击不会再添加相同内容。
+- **保留摘录原文**　右键摘录 `GET /orders/<id> 返回 **ERR**`，尖括号和星号都会原样显示。导出 Markdown 时，摘录自动放入代码块。手写笔记仍支持 Markdown 排版。
+- **查找长笔记**　搜索结果直接显示关键词附近的内容并高亮。点「展开全文」定位到匹配处，清空搜索即可回到原来的列表位置和展开状态。
+- **找回误删记录**　连续删除后，可在底部提示消失前多次点「撤销」，从最后一条开始恢复。也可以在 7 天内从右上角「… → 最近删除」恢复记录，保留原来的置顶和完成状态。已删除的记录不计入待办数量，也不会导出。
+- **接着编辑**　修改已有记录时，未保存的修改会单独暂存，退出前会有提醒。下次打开随手记可继续编辑，之前没写完的新记录也会保留。若另一窗口已更新原记录，可将本次修改另存为新记录。
+- **保存并导出**　有未保存的内容时，点「导出」可选择「保存并导出」或「继续编辑」。保存后会按当前搜索和筛选条件重新确定导出范围。
+
+### 极简模式与草稿箱
+
+- **同时保留多份输入**　点「新建窗口」或按 `⌥⌘N`（Windows 用 `Ctrl + Alt + N`）打开空白输入框。未执行的普通输入可从「继续输入」找回，有多份时可搜索选择。执行后才会出现在左侧窗口列表中。临时输入仍从「新建窗口」旁的箭头单独进入。
+- **另开文件**　在已命名或已打开文件的窗口中选择或拖入另一份文件，会另开窗口，文件同名时也能分别编辑。清空输入后的 5 秒内打开新文件，仍可在原来的期限内切回撤销清空。
+- **已删除的草稿不再出现**　从草稿箱删除正在编辑的副本后，重命名、切换视图、撤销清空或恢复刚关闭的窗口都不会重新生成这份副本。再次修改原文后才会重新自动保存。
+
+### Markdown、XML 与 JSON
+
+- **Markdown**　修复了用 Tab 缩进的子待办无法勾选的问题。极简模式和工作区打开 Markdown 文件后，保存或另存为都会保留原有的 UTF-8 BOM 和换行格式。
+- **XML**　树形视图按原文读取节点，保留有效空白、`xml:space` 和 CDATA。格式化和压缩后复制的节点值一致。右键可选「复制原始值」「复制节点 XML」或「复制 XPath」。原文或结果超过 2,097,152 个字符时使用分段代码视图。
+- **JSON**　两种模式下，嵌套超过 1,024 层或输出过大时会提示并保留原文。预计缩进后内容会大幅增加的任务转到后台执行，可随时取消。若格式化结果过大，可尝试改用「压缩」。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。随手记及其暂存内容以明文保存在本机，账号密码请存入密码库。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.13.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.13.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.13.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-Windows-x64-Setup.exe) |
+
+下载 [SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/SHA256SUMS-0.13.0.txt)，在安装包所在目录运行对应命令，将结果与同名文件的校验值核对。
+
+- macOS 终端运行 `shasum -a 256 Fxxkkit-0.13.0-*.dmg`。核对后打开 DMG，将 Fxxkkit 拖到「应用程序」。
+- Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.13.0-Windows-x64-Setup.exe -Algorithm SHA256`。核对后运行 EXE，按提示选择安装目录。
+
+72 组回归测试通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[查看 v0.12.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.12.0...v0.13.0)
+
 ## [v0.12.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.12.0) · 随手记、待办清单与右键摘录
 
 2026-12-27

@@ -53,15 +53,16 @@ type Item = {
   select: () => void
   active: boolean
 }
-type Props = { items: Item[]; close: () => void; reopen?: () => void }
+type Props = { items: Item[]; close: () => void; reopen?: () => void; pendingOnly?: boolean }
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase()
-export default function WindowPicker({ items, close, reopen }: Props) {
+export default function WindowPicker({ items, close, reopen, pendingOnly }: Props) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const terms = normalize(query).trim().split(/\s+/)
   const results = items.flatMap((item) => {
+    if (pendingOnly && !item.pending) return []
     const { name, filename, openedFilename, id } = item
     const visible = normalize([name, filename, tools[id].name, item.pending ? '继续输入 未执行 草稿' : ''].join(' '))
     const other = terms.filter((term) => !visible.includes(term))
@@ -77,7 +78,7 @@ export default function WindowPicker({ items, close, reopen }: Props) {
     list.current?.children[selected]?.scrollIntoView({ block: 'nearest' })
   }, [selected, query])
   return (
-    <Modal title="切换窗口" close={close} className="window-picker">
+    <Modal title={pendingOnly ? '继续输入' : '切换窗口'} close={close} className="window-picker">
       <label>
         <Search size={17} />
         <input ref={input} autoFocus aria-label="搜索窗口" placeholder="搜索窗口名、文件名或工具…"
@@ -106,9 +107,9 @@ export default function WindowPicker({ items, close, reopen }: Props) {
             <small>{pending ? '继续输入' : key.startsWith('tab-') ? '工作区' : '极简模式'}</small>
           </button>
         ))}
-        {!results.length && <p>{items.length ? '没有匹配的窗口' : '还没有打开的窗口'}</p>}
+        {!results.length && <p>{pendingOnly ? '没有匹配的未执行输入' : items.length ? '没有匹配的窗口' : '还没有打开的窗口'}</p>}
       </div>
-      {reopen && <button className="reopen-window" onClick={reopen}>
+      {!pendingOnly && reopen && <button className="reopen-window" onClick={reopen}>
         <RotateCcw size={15} />恢复上次关闭的窗口<kbd>{mod} Shift T</kbd>
       </button>}
     </Modal>

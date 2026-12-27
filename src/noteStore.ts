@@ -8,17 +8,24 @@ export type Note = {
   createdAt: number
   updatedAt: number
   completedAt?: number
+  excerpt?: boolean
+  deletedAt?: number
 }
+
+export const trashLifetime = 7 * 24 * 60 * 60 * 1000
+export type ExtractedTask = Pick<Note, 'text' | 'done'>
 
 const database = 'fxxkkit-notes'
 const entries = 'notes'
 const storageError = '随手记本地存储不可用，请检查存储权限和剩余空间。'
 
-function valid(note: Note) {
+export function validNote(note: Note) {
   return !!note && typeof note.id === 'string' && !!note.id &&
     (note.kind === 'note' || note.kind === 'task') && typeof note.text === 'string' &&
     typeof note.pinned === 'boolean' && typeof note.done === 'boolean' &&
     Number.isFinite(note.createdAt) && Number.isFinite(note.updatedAt) &&
+    (note.excerpt === undefined || typeof note.excerpt === 'boolean') &&
+    (note.deletedAt === undefined || Number.isFinite(note.deletedAt)) &&
     (note.completedAt === undefined || Number.isFinite(note.completedAt))
 }
 
@@ -29,7 +36,8 @@ function unchanged(stored?: Note, previous?: Note) {
   return stored.id === previous.id && stored.kind === previous.kind && stored.text === previous.text &&
     stored.done === previous.done && stored.pinned === previous.pinned &&
     stored.createdAt === previous.createdAt && stored.updatedAt === previous.updatedAt &&
-    stored.completedAt === previous.completedAt
+    stored.completedAt === previous.completedAt && stored.excerpt === previous.excerpt &&
+    stored.deletedAt === previous.deletedAt
 }
 
 export class NoteConflict extends Error {
@@ -73,24 +81,76 @@ export class NoteStore {
   async list(): Promise<Note[]> {
     const db = await this.open()
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(entries)
-      const request = tx.objectStore(entries).getAll()
+      // Expire and read in the same transaction. A concurrent restore must
+      // never be removed by a cleanup based on a stale in-memory snapshot.
+      const tx = db.transaction(entries, 'readwrite')
+      const records = tx.objectStore(entries)
+      const request = records.getAll()
+      let rows: Note[] | undefined
+      request.onsuccess = () => {
+        if (!request.result.every(validNote)) return
+        const cutoff = Date.now() - trashLifetime
+        rows = request.result.filter((note: Note) => {
+          if (note.deletedAt === undefined || note.deletedAt > cutoff) return true
+          records.delete(note.id)
+          return false
+        })
+      }
       tx.onabort = () => reject(new Error(storageError))
       tx.oncomplete = () => {
-        if (!request.result.every(valid)) reject(new Error('本机随手记数据异常，无法读取记录。'))
-        else resolve(request.result)
+        if (!rows) reject(new Error('本机随手记数据异常，无法读取记录。'))
+        else resolve(rows)
       }
     })
   }
 
   save(next: Note, previous?: Note) {
-    if (!valid(next) || !next.text.trim() || (previous && previous.id !== next.id))
+    if (!validNote(next) || !next.text.trim() || (previous && previous.id !== next.id))
       return Promise.reject(new Error('请检查随手记内容后重试。'))
     return this.commit(next.id, previous && { ...previous }, { ...next })
   }
 
   remove(note: Note) {
     return this.commit(note.id, { ...note })
+  }
+
+  // Two windows can extract from the same note at once. Resolve duplicates
+  // and insert all tasks in one transaction, leaving the source untouched.
+  async extract(source: Note, tasks: ExtractedTask[]) {
+    const db = await this.open()
+    const added: Note[] = []
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(entries, 'readwrite')
+      const records = tx.objectStore(entries)
+      const lookup = records.getAll()
+      let conflict = false
+      lookup.onsuccess = () => {
+        const rows: Note[] = lookup.result
+        if (source.deletedAt !== undefined || source.excerpt || source.kind !== 'note' ||
+            !unchanged(rows.find(row => row.id === source.id), source)) {
+          conflict = true
+          tx.abort()
+          return
+        }
+        const existing = new Set(rows.filter(row => row.kind === 'task' && row.deletedAt === undefined)
+          .map(row => row.text.trim()))
+        const now = Date.now()
+        for (const item of tasks) {
+          const text = item.text.trim()
+          if (!text || existing.has(text)) continue
+          existing.add(text)
+          const createdAt = now - added.length
+          const next: Note = { id: crypto.randomUUID(), kind: 'task', text, pinned: false, done: item.done,
+            createdAt, updatedAt: now, completedAt: item.done ? createdAt : undefined }
+          records.add(next)
+          added.push(next)
+        }
+      }
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(conflict ? new NoteConflict() : new Error(storageError))
+    })
+    if (added.length) this.changes()?.postMessage('changed')
+    return added
   }
 
   private async commit(id: string, previous: Note | undefined, next?: Note) {
@@ -101,7 +161,8 @@ export class NoteStore {
       const lookup = records.get(id)
       let conflict = false
       lookup.onsuccess = () => {
-        if (!unchanged(lookup.result, previous)) {
+        if (!unchanged(lookup.result, previous) ||
+            (previous?.deletedAt !== undefined && previous.deletedAt + trashLifetime <= Date.now())) {
           conflict = true
           tx.abort()
           return
@@ -154,14 +215,21 @@ export function noteFilename() {
 }
 
 export function notesMarkdown(notes: Note[]) {
-  const blocks = notes.map(note => {
+  const blocks = notes.filter(note => note.deletedAt === undefined).map(note => {
     const date = new Date(note.createdAt)
     const stamp = day(date) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
     const title = [note.pinned && '置顶', note.kind === 'task' ? '待办' : '笔记', stamp].filter(Boolean).join(' · ')
     const body = note.kind === 'task'
       ? (note.done ? '- [x] ' : '- [ ] ') + note.text.replace(/\r\n?|\n/g, '\n  ')
-      : note.text
+      : note.excerpt ? fencedExcerpt(note.text) : note.text
     return '## ' + title + '\n\n' + body
   })
   return ['# Fxxkkit 随手记', ...blocks].join('\n\n') + '\n'
+}
+
+function fencedExcerpt(text: string) {
+  let width = 3
+  for (const run of text.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1)
+  const fence = '`'.repeat(width)
+  return fence + '\n' + text + (/\r?\n$/.test(text) ? '' : '\n') + fence
 }

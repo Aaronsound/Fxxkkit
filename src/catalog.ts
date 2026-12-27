@@ -209,6 +209,7 @@ export type Draft = {
   to: number
   filename?: string
   openedFilename?: string
+  bom?: boolean
   touched?: boolean
   revealEnd?: boolean
 }

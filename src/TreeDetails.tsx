@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, PanelRightOpen, X } from 'lucide-react'
-import type { Branch } from './documentTree'
+import { xmlMarkup, xmlPreview, type Branch } from './documentTree'
 import type { positionOf } from './treeView'
 import './tree-details.css'
 
@@ -26,6 +26,7 @@ function Details({ item, copy, page: requestedPage, setPage }: Omit<Props, 'posi
     body.current?.scrollTo(0, 0)
   }, [item])
   const raw = useMemo(() => item?.xml?.textContent ?? item?.raw ?? item?.value ?? '', [item])
+  const markup = xmlMarkup(item)
   const total = Math.ceil(raw.length / pageSize)
   const container = item?.type === 'Object' || item?.type === 'Array'
   const summary = container ? (item.xml ? '元素' : item.type === 'Object' ? '对象' : '数组') + ' (' + item.children!.length + ')'
@@ -39,7 +40,7 @@ function Details({ item, copy, page: requestedPage, setPage }: Omit<Props, 'posi
       {!item ? <p>点击树形节点查看详情</p> : <>
         <div className="tree-details-row">
           <span>{item.path === '$' ? 'JSON' : item.name || '""'}</span>
-          <span>{summary}</span>
+          <span>{item.xml && !container ? xmlPreview(summary) : summary}</span>
         </div>
         <div className="tree-details-field">
           {item.xml ? 'XPath' : item.inner ? '内嵌 JSONPath' : 'JSONPath'}
@@ -51,9 +52,12 @@ function Details({ item, copy, page: requestedPage, setPage }: Omit<Props, 'posi
         <div className="tree-details-field">
           {canPreview ? (
             <button className="tree-details-preview" aria-expanded={page >= 0}
-              onClick={() => setPage(page < 0 ? 0 : -1)}>{page < 0 ? '查看完整值' : '收起完整值'}</button>
-          ) : '节点值'}
-          <button aria-label="复制详情值" title="复制完整值" onClick={() => copy(raw)}><Copy size={13} /></button>
+              onClick={() => setPage(page < 0 ? 0 : -1)}>
+              {page < 0 ? '查看' : '收起'}{item.xml ? '原始值' : '完整值'}
+            </button>
+          ) : item.xml ? '原始值' : '节点值'}
+          <button aria-label="复制详情值" title={item.xml ? '复制原始值' : '复制完整值'}
+            onClick={() => copy(raw)}><Copy size={13} /></button>
         </div>
         {page >= 0 && <>
           {total > 1 && <div className="tree-details-pages">
@@ -67,6 +71,12 @@ function Details({ item, copy, page: requestedPage, setPage }: Omit<Props, 'posi
           </div>}
           <pre key={page}>{raw.slice(boundary(raw, page * pageSize), boundary(raw, (page + 1) * pageSize))}</pre>
         </>}
+        {markup && <div className="tree-details-field">
+          节点 XML
+          <button aria-label="复制详情节点 XML" title="复制节点 XML" onClick={() => copy(markup())}>
+            <Copy size={13} />
+          </button>
+        </div>}
       </>}
     </div>
   )

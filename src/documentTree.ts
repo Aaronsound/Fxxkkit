@@ -1,6 +1,8 @@
 import { parser } from '@lezer/json'
 import type { SyntaxNode } from '@lezer/common'
 import { propertyPath } from './jsonCompare'
+import { xmlElements } from './largeTransforms'
+import { readXml } from './transforms'
 
 export type Branch = {
   name: string
@@ -176,7 +178,10 @@ function step(node: ChildNode) {
   return 'text()'
 }
 
-function xmlBranch(el: Element, path: string): Branch {
+function xmlBranch(el: Element, path: string, next: ReturnType<typeof xmlElements>, inherited = false): Branch {
+  const { markup, mixed } = next()
+  const space = el.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'space')
+  const preserve = space === 'preserve' || (space !== 'default' && inherited)
   const children: Branch[] = Array.from(el.attributes, (attr) => {
     const name = attr.namespaceURI === 'http://www.w3.org/2000/xmlns/'
       ? 'namespace::*[name()=' + xpathLiteral(attr.prefix ? attr.localName : '') + ']'
@@ -196,22 +201,47 @@ function xmlBranch(el: Element, path: string): Branch {
     const index = (positions.get(name) ?? 0) + 1
     positions.set(name, index)
     const childPath = path + '/' + name + (counts.get(name)! > 1 ? '[' + index + ']' : '')
-    if (!(node instanceof Element) && !node.textContent?.trim()) continue
-    const child = node instanceof Element ? xmlBranch(node, childPath) : {
-      name: node.nodeName, type: 'String', value: node.textContent!.trim(), path: childPath, xml: node,
+    // Match the formatter's source-based classification. DOM text alone
+    // cannot distinguish a literal &#10; from an indentation line.
+    if (!preserve && !mixed && node.nodeType === Node.TEXT_NODE) continue
+    const child = node instanceof Element ? xmlBranch(node, childPath, next, preserve) : {
+      name: node.nodeName, type: 'String', value: node.textContent ?? '', path: childPath, xml: node,
     }
     if (counts.get(name)! > 1) child.xmlIndex = index
     children.push(child)
   }
   if (children.length === 1 && children[0].name === '#text')
-    return { ...children[0], name: el.tagName, path, xml: el }
+    return { ...children[0], name: el.tagName, path, xml: el, raw: markup }
   return {
     name: el.tagName, type: 'Object', value: '{' + children.length + '}', path, xml: el,
-    children,
+    children, raw: markup,
   }
 }
 
 export function xmlTree(source: string) {
-  const root = new DOMParser().parseFromString(source, 'application/xml').documentElement
-  return xmlBranch(root, '/' + xpathName(root))
+  const root = readXml(source).documentElement
+  return xmlBranch(root, '/' + xpathName(root), xmlElements(source))
+}
+
+// Keep the tree to one visual line per row. Quotes delimit leading and
+// trailing spaces, control characters are escaped only for the preview.
+export function xmlPreview(value: string) {
+  return !value || /^ | $|[\r\n\t]/.test(value) ? JSON.stringify(value) : value
+}
+
+export function xmlMarkup(item?: Branch) {
+  const node = item?.xml
+  if (!node || node instanceof Attr || node.nodeType === Node.TEXT_NODE) return
+  return () => {
+    // Preserve quote style, character references and empty-tag spelling.
+    // On an inherited namespace, serialize a self-contained XML fragment.
+    if (item.raw !== undefined) {
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+        if (Array.from(parent.attributes).some(attr => attr.namespaceURI === 'http://www.w3.org/2000/xmlns/'))
+          return new XMLSerializer().serializeToString(node)
+      }
+      return item.raw
+    }
+    return new XMLSerializer().serializeToString(node)
+  }
 }

@@ -246,6 +246,10 @@ aside .local-tools .draft-shortcut {
   color: var(--muted);
 }
 .notes-footer span { gap: 6px; }
+.notes-footer .note-restored { color: var(--accent); font-weight: 500; }
+.notes-dialog .notes-export { width: min(425px, 94vw); }
+.notes-dialog .notes-export p { line-height: 1.8; }
+.notes-dialog .notes-export::backdrop { background: #15183530; backdrop-filter: blur(1px); }
 @media (max-width: 620px) {
   .note-row time { min-width: 46px; }
   .note-row:is(:hover, :focus-within) .note-body { padding-right: 66px; }
@@ -265,3 +269,34 @@ aside .local-tools .draft-shortcut {
   .notes-compose textarea { min-height: 24px; }
   .notes-filters button { height: 36px; }
 }
+
+.notes-options .trigger { width: 30px; height: 30px; color: var(--icon); border-radius: 7px; }
+.notes-options .trigger:is(:hover, [aria-expanded=true]) { background: var(--hover); color: var(--accent); }
+.notes-options .menu span { margin-left: auto; color: var(--muted); font-size: 12px; }
+.note-body mark {
+  background: color-mix(in srgb, #ffc738 47%, var(--panel));
+  color: var(--ink);
+  border-radius: 3px;
+  scroll-margin-block: 56px;
+}
+.note-body .note-more { display: inline-flex; gap: 5px; margin-top: 4px; align-items: center; }
+.note-more + .note-extract { margin-left: 16px; }
+.note-more:hover { text-decoration: underline; }
+.note-trash { width: min(490px, 94vw); }
+.note-trash::backdrop { background: #15183530; backdrop-filter: blur(1px); }
+.note-trash p { font-size: 13px; margin: 0 0 9px; }
+.note-trash ul { max-height: 54dvh; overflow-y: auto; padding: 0; margin: 0; overscroll-behavior: contain; }
+.note-trash li { display: flex; gap: 16px; align-items: center; padding-block: 14px; }
+.note-trash li + li { border-top: 1px solid var(--line); }
+.note-trash li > div { flex: 1; min-width: 0; }
+.note-trash li span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  line-height: 1.55;
+}
+.note-trash small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.note-trash .subtle { color: var(--accent); }

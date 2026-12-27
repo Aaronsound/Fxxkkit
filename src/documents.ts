@@ -40,6 +40,7 @@ export function resultFilename(action: Action, filename: string | undefined, ext
 type SaveJob = {
   name: string
   content: string
+  bom: boolean
   saveAs: boolean
   finish: (savedName?: string) => void
 }
@@ -49,25 +50,28 @@ type DocumentQueue = { owner?: symbol; target?: Destination; jobs: SaveJob[]; on
 async function writeMarkdown(job: SaveJob, target?: Destination): Promise<Destination | null | undefined> {
   const handle = job.saveAs ? undefined : target?.handle
   const suggestedName = target?.name || job.name
+  // Restore the source file's UTF-8 signature only at the write boundary.
+  // Equality checks, edits and queued snapshots operate on plain editor text.
+  const content = job.bom ? '\uFEFF' + job.content : job.content
   if (window.fxxkkit) {
     return window.fxxkkit.saveDocument(
-      suggestedName, job.content, typeof handle === 'string' ? handle : undefined,
+      suggestedName, content, typeof handle === 'string' ? handle : undefined,
     )
   }
   const picker = (window as Window & { showSaveFilePicker?: FilePicker }).showSaveFilePicker
   if (typeof handle === 'object' || (job.saveAs && picker)) {
     const file = typeof handle === 'object' ? handle : await picker!.call(window, { suggestedName })
     const writer = await file.createWritable()
-    await writer.write(job.content)
+    await writer.write(content)
     await writer.close()
     return { handle: file, name: file.name }
   }
   // A browser download can still be cancelled. Never mark it as a confirmed write.
-  download(job.content, suggestedName)
+  download(content, suggestedName)
 }
 
 // Only this editor can reuse its confirmed destination. Switching files starts a separate queue.
-export function useMarkdownSave(notify: (message: string) => void, currentText: string) {
+export function useMarkdownSave(notify: (message: string) => void, currentText: string, bom = false) {
   const queue = useRef<DocumentQueue>({ jobs: [] })
   const latest = useRef(currentText)
   latest.current = currentText
@@ -130,7 +134,7 @@ export function useMarkdownSave(notify: (message: string) => void, currentText: 
       // Keep the in-flight write and every Save As boundary. Consecutive unsent
       // saves to the same destination only need the latest explicit snapshot.
       if (!saveAs && doc.jobs.length > 1 && !doc.jobs.at(-1)!.saveAs) doc.jobs.pop()!.finish()
-      doc.jobs.push({ name, content, saveAs, finish })
+      doc.jobs.push({ name, content, bom, saveAs, finish })
       if (doc.jobs.length === 1) void drain(doc)
     })
   }

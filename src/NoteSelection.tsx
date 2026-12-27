@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view'
 import { ClipboardPaste, Copy, NotebookPen, Scissors, TextSelect } from 'lucide-react'
 import { mod } from './catalog'
 import { ContextMenu } from './TabMenu'
+import { selectedText } from './TextTools'
 
 type Selection = {
   surface: HTMLElement
@@ -18,14 +19,16 @@ function readSelection(target: Element): Selection | undefined {
   if (!quick && !target.closest('.workspace')) return
 
   if (target instanceof HTMLTextAreaElement && target.matches('.composer textarea, .md-pane textarea')) {
-    const text = target.value.slice(target.selectionStart, target.selectionEnd)
+    const { selectionStart, selectionEnd } = target
+    const text = selectedText(target, selectionStart, selectionEnd, () => target.value.slice(selectionStart, selectionEnd))
     return { surface: target, text, editable: !target.readOnly }
   }
   // CodeMirror renders only the visible lines. Read the full selection from its model.
   const editor = target.closest<HTMLElement>('.editor .cm-content')
   const view = editor && EditorView.findFromDOM(editor)
   if (view) {
-    const text = view.state.selection.ranges.map(r => view.state.sliceDoc(r.from, r.to)).join('\n')
+    const text = view.state.selection.ranges.map(r =>
+      selectedText(view.contentDOM, r.from, r.to, () => view.state.sliceDoc(r.from, r.to))).join('\n')
     return { surface: view.contentDOM, text, editable: !view.state.readOnly, view }
   }
   const surface = target.closest<HTMLElement>('.quick-output, .md-render, .tree-details-body, .tree-scroll')

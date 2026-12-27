@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { sample, tools, type Draft, type ToolId } from './catalog'
+import { continueDraft } from './draftStore'
 import { copyFolds, type TreeView } from './treeView'
 
 export type TabKey = `tab-${number}`
@@ -32,7 +33,7 @@ function openedDraft(draft: Draft, source?: Partial<Draft>) {
 }
 
 function editedDraft(previous: Draft, change: Partial<Draft>) {
-  const draft = { ...previous, ...change }
+  const draft = continueDraft(previous, { ...previous, ...change })
   const original = originals.get(previous)
   if (original !== undefined) {
     // Clear detaches the filename; undo can restore it. Both CodeMirror's
@@ -166,7 +167,7 @@ export function useTabs(defaults: EditorSettings) {
         while (state.tabs.some((item) => item !== tab && item.name === name)) name = filename + ' ' + ++n
       }
       const draft = withFileBaseline({ ...tab.draft, filename, touched: tab.draft.input !== content }, content)
-      const next = { ...tab, name, draft }
+      const next = { ...tab, name, draft: continueDraft(tab.draft, draft) }
       return { ...state, tabs: state.tabs.map((item) => item === tab ? next : item) }
     })
   }

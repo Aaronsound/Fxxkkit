@@ -39,8 +39,8 @@ try {
     const first = { name: '文档.md', handle: 'first' }
     const second = { name: '副本.md', handle: 'second' }
 
-    // The first save returns after the same window has loaded a different document.
-    // Neither its destination nor its dirty state can be applied to the new file.
+    // A save may finish after another document has opened. Quick mode
+    // retains the first file as an unsubmitted input with its own handle.
     if (quick) {
       await open('origin.md', '# 原文')
       await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 原文')
@@ -53,15 +53,23 @@ try {
     assert.equal((await writes()).length, 1)
     if (quick) assert.deepEqual((await writes())[0], ['origin.md', '# 原文修改', null])
     await open('demo.md', '# 示例')
-    if (quick) await page.getByRole('dialog').getByRole('button', { name: '打开文件' }).click()
     await page.waitForFunction(() => document.querySelector('textarea[aria-label]')?.value === '# 示例')
     await release({ name: 'origin.md', handle: 'original' })
-    await page.evaluate(() => { window.writes.length = 0 })
-    if (quick) await button('执行').click()
-    else {
+    if (quick) {
+      const next = page.locator('.quick-tab:visible').getByText('demo.md', { exact: true })
+      await next.waitFor()
+      await button('继续输入').click()
+      assert.equal(await input.inputValue(), '# 原文修改')
+      await save('# 再次修改原文')
+      assert.deepEqual((await writes()).at(-1), ['origin.md', '# 再次修改原文', 'original'])
+      await release({ name: 'origin.md', handle: 'original' })
+      await next.click()
+      assert.equal(await input.inputValue(), '# 示例')
+    } else {
       assert.equal(await page.locator('.opened-row:visible').count(), 1)
       assert.equal(await dirty.count(), 0)
     }
+    await page.evaluate(() => { window.writes.length = 0 })
 
     // Cancelling the initial picker must not approve the queued save.
     await save('# 取消')

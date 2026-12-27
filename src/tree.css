@@ -260,6 +260,9 @@
 .tree-panel .tree-colon + span {
   color: var(--syntax-key);
 }
+.xml-tree .tree-String {
+  white-space: pre;
+}
 .tree-panel .tree-line .tree-kind {
   width: 1lh;
   margin: 0 2px 0 0;

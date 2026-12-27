@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<order id="ORD-2026-001">
+  <customer>杭州专营店</customer>
+  <amount currency="CNY">158.00</amount>
+  <delivery>
+    <city>杭州</city>
+    <method>次日达</method>
+    <message xml:space="preserve">  前台代收  </message>
+  </delivery>
+  <memo><![CDATA[包装保留 <订单号>]]></memo>
+</order>

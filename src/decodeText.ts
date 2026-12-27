@@ -5,7 +5,8 @@ export async function decodeText(file: File): Promise<string> {
   // File.text() silently substitutes invalid bytes, which changes hashes and exports.
   let text: string
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    // Expose a leading BOM to the document reader, on both worker and UI paths.
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
   } catch {
     throw new Error('文件编码无法识别，请另存为 UTF-8 后再打开')
   }

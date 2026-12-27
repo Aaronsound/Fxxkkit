@@ -174,7 +174,7 @@ function showWindow() {
     const choice = dialog.showMessageBoxSync(win, {
       type: 'question',
       message: '还有未保存的内容，要关闭窗口吗？',
-      detail: '启用草稿恢复后，下次打开可恢复已暂存的内容。尚未暂存的更改会丢失。',
+      detail: '已暂存的随手记可在下次打开面板时继续编辑。其他已保存的草稿可从草稿箱恢复。未暂存的更改会丢失。',
       buttons: ['继续编辑', '关闭窗口'],
       defaultId: 0,
       cancelId: 0,

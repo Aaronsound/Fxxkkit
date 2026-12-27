@@ -1,5 +1,5 @@
 import { unescapeJson, jsonKeys } from './extraActions'
-import { largeJson } from './largeTransforms'
+import { largeJson, maxOutputLength } from './largeTransforms'
 import { sortJson } from './sortJson'
 import { csv } from './transforms'
 import type { Action } from './quickActions'
@@ -52,7 +52,7 @@ export function runJsonSteps(input: string, steps: JsonStep[], indent: string) {
       case '转 CSV': value = csv(value, false); break
       default: throw new Error('请重新选择 JSON 操作')
     }
-    if (value.length > 48 * 1024 * 1024) throw new Error('处理结果过大，请分段处理')
+    if (value.length > maxOutputLength) throw new Error('处理结果过大，请分段处理')
   }
   return value
 }

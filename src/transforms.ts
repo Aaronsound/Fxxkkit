@@ -26,32 +26,7 @@ function jsonTokens(text: string) {
   return text.match(/"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+/g) ?? []
 }
 
-export function formatJson(text: string, indent: string): string {
-  readJson(text)
-  // Reformat the source tokens so duplicate keys and numeric literals survive unchanged.
-  const tokens = jsonTokens(text)
-  let depth = 0
-  const newline = () => (indent ? '\n' + indent.repeat(depth) : '')
-  return tokens
-    .map((token, index) => {
-      if (token === '{' || token === '[') {
-        depth++
-        const next = tokens[index + 1]
-        return next === '}' || next === ']' ? token : token + newline()
-      }
-      if (token === '}' || token === ']') {
-        depth--
-        const last = tokens[index - 1]
-        return last === '{' || last === '[' ? token : newline() + token
-      }
-      if (token === ':') return indent ? ': ' : ':'
-      if (token === ',') return ',' + newline()
-      return token
-    })
-    .join('')
-}
-
-function readXml(text: string) {
+export function readXml(text: string) {
   const source = stripBom(text).replace(/^\s+(?=<\?xml\s)/, '')
   const doc = new DOMParser().parseFromString(source, 'application/xml')
   const error = doc.querySelector('parsererror')

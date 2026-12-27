@@ -1,12 +1,8 @@
 import { marked, Renderer, type Token } from 'marked'
 
-// Marked normalizes line endings and strips quote/list prefixes in nested
-// blocks. Walk its actual list items in render order, using the original
-// page's line starts so identical labels and code samples never shift a task.
-function taskOffsets(value: string, tokens: Token[], shift: number) {
-  const offsets: number[] = []
-  const starts = [0]
-  for (const line of value.matchAll(/\r\n?|\n/g)) starts.push(line.index + line[0].length)
+// Use the same list items for preview and task extraction. Fenced examples,
+// indented code, HTML and inline text that resemble tasks are not list items.
+function visitTasks(tokens: Token[], task: (row: number, done: boolean, first?: Token) => void) {
   function visit(blocks: Token[], row: number) {
     for (const block of blocks) {
       if (block.type === 'list') visit(block.items, row)
@@ -19,11 +15,7 @@ function taskOffsets(value: string, tokens: Token[], shift: number) {
           block.tokens = []
         }
         if (block.type === 'list_item' && block.task) {
-          const line = value.slice(starts[row], starts[row + 1]).trimEnd()
-          const head = block.raw.split('\n', 1)[0].trimEnd()
-          const marker = /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\]/.exec(head)
-          offsets.push(marker && line.endsWith(head)
-            ? starts[row] + line.length - head.length + marker[0].length - 2 + shift : -1)
+          task(row, !!block.checked, block.tokens?.[0])
         }
         if (block.tokens) visit(block.tokens, row)
       }
@@ -31,6 +23,37 @@ function taskOffsets(value: string, tokens: Token[], shift: number) {
     }
   }
   visit(tokens, 0)
+}
+
+export function markdownTasks(source: string) {
+  const tasks: { text: string; done: boolean }[] = []
+  if (/\[[ xX]\]/.test(source)) visitTasks(marked.lexer(source), (_, done, first) => {
+    // A wrapped description belongs to its own task. Child lists, code
+    // samples and empty checkboxes must not become part of the label.
+    if (!first || first.type === 'list' || first.type === 'code') return
+    const text = (first.type === 'text' || first.type === 'paragraph' ? first.raw : first.raw.split('\n', 1)[0]).trim()
+    if (text) tasks.push({ text, done })
+  })
+  return tasks
+}
+
+function taskOffsets(value: string, tokens: Token[], shift: number) {
+  const offsets: number[] = []
+  const starts = [0]
+  for (const line of value.matchAll(/\r\n?|\n/g)) starts.push(line.index + line[0].length)
+  // Marked expands tabs and removes quote/list prefixes in sublists. Match
+  // the marker on the original row, never the length of its normalized label.
+  // A nested list may begin on the same line as its parent.
+  const marker = /[ \t]*(?:(?:>|(?:[-+*]|\d{1,9}[.)])[ \t])[ \t]*)+\[([ xX])\]/y
+  let next = 0
+  visitTasks(tokens, (row, done) => {
+    marker.lastIndex = Math.max(next, starts[row] ?? value.length)
+    const match = marker.exec(value)
+    if (match && (match[1] !== ' ') === done) {
+      next = marker.lastIndex
+      offsets.push(next - 2 + shift)
+    } else offsets.push(-1)
+  })
   return offsets
 }
 

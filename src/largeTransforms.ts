@@ -1,6 +1,6 @@
 import { SaxesParser } from 'saxes'
 
-const maxLength = 48 * 1024 * 1024
+export const maxOutputLength = 48 * 1024 * 1024
 const maxDepth = 1024
 
 // Join small runs as we go instead of retaining millions of tokens until the end.
@@ -12,7 +12,7 @@ class Output {
 
   append(value: string) {
     this.size += value.length
-    if (this.size > maxLength) throw new Error('输出内容过大，请减少缩进或分段处理')
+    if (this.size > maxOutputLength) throw new Error('输出内容过大，请减少缩进或分段处理')
     this.pieces.push(value)
     if (this.pieces.length === 4096) {
       this.chunks.push(this.pieces.join(''))
@@ -151,7 +151,7 @@ const close = 4
 // newline written explicitly as &#10; remains part of the content.
 const xmlIndentation = /^[\t ]*[\r\n][\t\r\n ]*$/
 
-function xmlBoundaries(source: string) {
+function xmlBoundaries(source: string, ranges?: Map<number, number>) {
   const marks = new Uint8Array(source.length)
   const stack: number[] = []
   const parser = new SaxesParser({ xmlns: true })
@@ -192,18 +192,39 @@ function xmlBoundaries(source: string) {
     checkDepth(stack.length + 1)
     if (tag.isSelfClosing) mark(single)
     else stack.push(mark(tag.attributes['xml:space']?.value === 'preserve' ? preserve : open))
+    ranges?.set(previousStart, parser.position)
   })
   parser.on('closetag', (tag) => {
     if (tag.isSelfClosing) return
     mark(close)
-    stack.pop()
+    const start = stack.pop()!
+    ranges?.set(start, parser.position)
   })
   parser.write(source).close()
   return marks
 }
 
+function xmlSource(text: string) {
+  return text.replace(/^\s*\uFEFF/, '').replace(/^\s+(?=<\?xml\s)/, '')
+}
+
+// Only the bounded tree view needs element ranges. Updating an existing key
+// at its end tag preserves opening-tag order, matching a DOM preorder walk.
+export function xmlElements(text: string) {
+  const source = xmlSource(text)
+  const ranges = new Map<number, number>()
+  const marks = xmlBoundaries(source, ranges)
+  const entries = ranges.entries()
+  return () => {
+    const span = entries.next().value
+    if (!span) throw new Error('XML 节点与原文不一致')
+    const [start, end] = span
+    return { markup: source.slice(start, end), mixed: marks[start] === preserve }
+  }
+}
+
 export function largeXml(text: string, indent: string): string {
-  const source = text.replace(/^\s*\uFEFF/, '').replace(/^\s+(?=<\?xml\s)/, '')
+  const source = xmlSource(text)
   const marks = xmlBoundaries(source)
   const out = new Output()
   let depth = 0

@@ -45,7 +45,7 @@ import { errorOffset, localOffset, type Jump } from './errorLocation'
 import { Editor, Tree } from './Editor'
 import type { TreeView } from './treeView'
 import { usePaneSplit } from './PaneDivider'
-import { background, isLargeText, processText } from './background'
+import { background, isLargeText, needsConversionWorker, processText } from './background'
 import { detectPaste, looksLikeEscapedJson } from './detectPaste'
 import { restoreJson } from './quickActions'
 import { useTextSearch } from './TextTools'
@@ -112,7 +112,7 @@ export default function Workspace(props: Props) {
   const tree = !!props.tab.tree
   const setTree = (tree: boolean) => props.updateTree({ tree })
   const [comparing, setComparing] = useState(false)
-  const mdSave = useMarkdownSave(toast, input)
+  const mdSave = useMarkdownSave(toast, input, draft.bom)
   const mdBaseline = useRef(id === 'md' && !draft.touched ? input : undefined)
   const [mdMode, setMdMode] = useState<MarkdownMode>('split')
   const [jump, setJump] = useState<Jump>()
@@ -125,13 +125,15 @@ export default function Workspace(props: Props) {
   const [busy, setBusy] = useState(false)
   const task = useRef<AbortController | null>(null)
   const large = isLargeText(input)
-  const treeLimited = output.length > 2 * 1024 * 1024
+  const worker = useMemo(() => needsConversionWorker(id, input, indent, jsonSteps), [id, input, indent, jsonSteps])
   const manual = useRef(false)
   const choseJsonMode = useRef(mode !== 0)
   const pasteRequest = useRef(0)
   const detecting = useRef<AbortController | null>(null)
   const [readingPaste, setReadingPaste] = useState(false)
   const converted = useRef<{ draft: Draft; indent: string } | null>(null)
+  const treeSource = id === 'xml' ? converted.current?.draft.input ?? output : output
+  const treeLimited = Math.max(output.length, treeSource.length) > 2 * 1024 * 1024
   const inputSize = useMemo(() => bytes(input), [input])
   const outputSize = useMemo(() => bytes(output), [output])
   const outputLines = useMemo(() => {
@@ -213,7 +215,8 @@ export default function Workspace(props: Props) {
       mdSave.reset()
       if (id === 'md') mdBaseline.current = sample(id).input
       if (isFormat) props.updateTree({ treeFolds: undefined })
-      update({ ...sample(id), jsonSteps: undefined, filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
+      update({ ...sample(id), jsonSteps: undefined, filename: undefined, openedFilename: undefined, bom: undefined,
+        touched: false, revealEnd: false })
     })
   function clear() {
     const { openedFilename, touched } = draft
@@ -232,7 +235,7 @@ export default function Workspace(props: Props) {
     if (!requested && converted.current?.draft === draft && converted.current.indent === indent) return
     const controller = new AbortController()
     task.current = controller
-    if (large) {
+    if (worker) {
       setError('')
       setOutput(emptyOutput)
     }
@@ -240,7 +243,7 @@ export default function Workspace(props: Props) {
     const timer = window.setTimeout(
       async () => {
         try {
-          const result = await processText(id, draft, indent, controller.signal)
+          const result = await processText(id, draft, indent, controller.signal, worker)
           if (cancelled) return
           const extension = await resultExtension(id, mode, result, controller.signal)
           if (cancelled) return
@@ -267,14 +270,14 @@ export default function Workspace(props: Props) {
           }
         }
       },
-      requested || !input ? 0 : large && draft.touched ? 400 : 120,
+      requested || !input ? 0 : worker && draft.touched ? 400 : 120,
     )
     return () => {
       cancelled = true
       controller.abort()
       clearTimeout(timer)
     }
-  }, [id, draft, indent, runNumber])
+  }, [id, draft, indent, runNumber, worker])
   useEffect(() => {
     return () => {
       pasteRequest.current++
@@ -723,7 +726,7 @@ export default function Workspace(props: Props) {
                 )}
               </div>
             ) : tree && !treeLimited && !plainResult && output ? (
-              <Tree source={output} language={id} copy={copy}
+              <Tree source={treeSource} language={id} copy={copy}
                 treeFolds={props.tab.treeFolds}
                 onTreeFolds={isFormat ? treeFolds => props.updateTree({ treeFolds }) : undefined}
                 onOpenJson={unavailable ? undefined : props.openJson}
@@ -737,7 +740,7 @@ export default function Workspace(props: Props) {
               </TextPages>
             )}
             <div className="pane-footer">
-              {readingPaste ? <span role="status">正在识别粘贴内容…</span> : busy && large ? (
+              {readingPaste ? <span role="status">正在识别粘贴内容…</span> : busy && worker ? (
                 <span className="worker-status" role="status">
                   <LoaderCircle size={14} /> 后台处理中
                   <button onClick={() => task.current?.abort()}>取消</button>

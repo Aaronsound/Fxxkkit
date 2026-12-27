@@ -106,18 +106,21 @@ try {
   await press('Shift+t')
   assert.equal(await input.inputValue(), '{"keep":1}')
 
-  // Opening a different clean file replaces the empty editor immediately.
-  // Its earlier clear must neither delay closing nor replace the new file.
+  // A new file is independent. The earlier clear still protects the source
+  // window but must not block a clean close of the file just opened.
   await clear()
   const file = '{"clean":true}'
   await page.locator('.quick-mode:visible').getByLabel('在极简模式打开文件').setInputFiles({
     name: 'clean.json', mimeType: 'application/json', buffer: Buffer.from(file),
   })
   await page.locator('.quick-filename:visible').getByText('clean.json').waitFor()
-  assert.deepEqual(await shutdownState(), { dirty: false, drafts: 0 })
+  assert.deepEqual(await shutdownState(), { dirty: true, drafts: 0 })
   await press('w')
+  await button('撤销').waitFor()
   await press('Shift+t')
   assert.equal(await input.inputValue(), file)
+  await page.clock.fastForward(5100)
+  assert.deepEqual(await shutdownState(), { dirty: false, drafts: 0 })
   assert.deepEqual(errors, [])
   console.log('极简模式清空后关闭保护、确认超时、批量关闭、重新输入、临时窗口与过期隔离测试通过')
 } finally {

@@ -82,6 +82,24 @@ try {
   assert.deepEqual(await list(fresh), [winner, note])
   assert.deepEqual(await fresh.evaluate(async () => (await indexedDB.databases()).map(db => db.name)), ['fxxkkit-notes'])
   assert.equal(await b.evaluate(() => window.changes), 1)
+  const extract = (page, original) => page.evaluate(note => window.store.extract(note, [
+    { text: '复查签名', done: true }, { text: '复查签名', done: false }, { text: '同步结果', done: false },
+  ]), original)
+  const extracted = await Promise.all([extract(b, note), extract(fresh, note)])
+  assert.equal(extracted.flat().length, 2)
+  assert.equal(extracted.flat()[0].done, true)
+  assert.equal((await list(fresh)).length, 4)
+  const deleted = { ...note, deletedAt: Date.now() }
+  await save(b, deleted, note)
+  await assert.rejects(extract(fresh, note), /其他窗口/)
+  await assert.rejects(save(fresh, { ...note, text: '旧版本' }, note), /其他窗口/)
+  await save(fresh, note, deleted)
+  await assert.rejects(save(b, note, deleted), /其他窗口/)
+  const expired = { ...note, deletedAt: Date.now() - 7 * 86400000 }
+  await save(b, expired, note)
+  await assert.rejects(save(fresh, note, expired), /其他窗口/)
+  assert.equal((await list(fresh)).length, 3)
+  await save(b, note)
   const blocked = await openStore(true)
   await assert.rejects(list(blocked), /本地存储不可用/)
   await assert.rejects(save(blocked, finished), /本地存储不可用/)

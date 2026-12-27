@@ -3,7 +3,7 @@ import {
   Braces, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, CodeXml,
   Box, Brackets, Copy, Diamond, Ellipsis, FileJson, Pencil, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, X,
 } from 'lucide-react'
-import { branchAt, jsonEdit, jsonTree, routeTo, xmlTree, type Branch } from './documentTree'
+import { branchAt, jsonEdit, jsonTree, routeTo, xmlMarkup, xmlPreview, xmlTree, type Branch } from './documentTree'
 import { matches } from './treeSearch'
 import { changeFolds, positionOf, type Expansion, type TreeFolds } from './treeView'
 import TreeDetails from './TreeDetails'
@@ -117,6 +117,7 @@ function NodeMenu({ selection, copy, close, onOpenJson, edit }: {
   close: () => void
 }) {
   const { item, target, point } = selection
+  const markup = xmlMarkup(item)
   const menu = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const popup = menu.current!
@@ -143,7 +144,7 @@ function NodeMenu({ selection, copy, close, onOpenJson, edit }: {
         <Braces size={15} />{item.xml ? '复制 XPath' : '复制 JSONPath'}
       </button>
       <button onClick={() => pick(item.xml?.textContent ?? item.raw ?? '')}>
-        <Copy size={15} />{item.xml ? '复制节点值' : '复制字段值'}
+        <Copy size={15} />{item.xml ? '复制原始值' : '复制字段值'}
       </button>
       {!item.xml && <>
         <button onClick={() => pick(item.rawKey ? '{' + item.rawKey + ': ' + item.raw + '}' : item.raw!)}>
@@ -159,8 +160,8 @@ function NodeMenu({ selection, copy, close, onOpenJson, edit }: {
           <Pencil size={15} />编辑节点值
         </button>}
       </>}
-      {item.xml instanceof Element && (
-        <button onClick={() => pick(new XMLSerializer().serializeToString(item.xml!))}>
+      {markup && (
+        <button onClick={() => pick(markup())}>
           <CodeXml size={15} />复制节点 XML
         </button>
       )}
@@ -524,7 +525,8 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
                 {collection ? (!open || !folder) && <span className="tree-size">({item.value.slice(1, -1)})</span>
                   : !item.embedded && <>
                     <span className="tree-colon">:</span>
-                    <span className={'tree-' + item.type}>{item.children ? item.value : highlight(item.value, term)}</span>
+                    <span className={'tree-' + item.type}>{item.children ? item.value :
+                      highlight(item.xml ? xmlPreview(item.value) : item.value, term)}</span>
                   </>}</>
               return (
                 <div key={start + index} className={'tree-line' + (folder ? '' : ' leaf')}

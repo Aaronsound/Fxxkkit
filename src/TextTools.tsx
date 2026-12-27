@@ -10,6 +10,19 @@ import './text-tools.css'
 export const ShowWhitespace = createContext(false)
 export type Match = { offset: number; length: number }
 
+// Editor views normalize line endings. Keep only the visible page's source
+// for context-menu selections, without putting user text in DOM attributes.
+const pages = new WeakMap<HTMLElement, string>()
+export function rememberPage(element: HTMLElement, value: string) {
+  if (value.includes('\r')) pages.set(element, value)
+  else pages.delete(element)
+  return () => { pages.delete(element) }
+}
+export function selectedText(element: HTMLElement, from: number, to: number, fallback: () => string) {
+  const page = pages.get(element)
+  return page ? page.slice(fileOffset(page, from), fileOffset(page, to)) : fallback()
+}
+
 // The textarea reports LF for every separator. Splice just the edited range
 // into the original page. The caret disambiguates edits among blank lines.
 export function editedText(source: string, part: string, area: HTMLTextAreaElement) {
@@ -236,6 +249,9 @@ type MirrorProps = {
 // A transparent, non-interactive mirror preserves native selection, wrapping,
 // IME and copy behaviour. Only build its content when the user needs it.
 export function TextMirror({ area, value, start, match, caret }: MirrorProps) {
+  useLayoutEffect(() => {
+    if (area.current) return rememberPage(area.current, value)
+  }, [area, value])
   const whitespace = useContext(ShowWhitespace)
   const ref = useRef<HTMLDivElement>(null)
   const offset = match && match.offset < start + value.length ? localOffset(value, start, match.offset) : undefined

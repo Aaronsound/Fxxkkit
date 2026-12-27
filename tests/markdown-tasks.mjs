@@ -32,7 +32,6 @@ try {
       await page.getByLabel(quick ? '在极简模式打开文件' : '在工作区打开文件')
         .setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(text) })
       await source.waitFor()
-      if (quick) await click('执行')
     }
     if (!quick) await click('返回工作区')
 
@@ -44,6 +43,8 @@ try {
     const changed = original.replace('- [ ] 重复项\r\n\r\n>', '- [x] 重复项\r\n\r\n>')
     const normal = text => text.replace(/\r\n?/g, '\n')
     await open('tasks.md', original)
+    // Opening a second file from this named document creates its own submitted tab.
+    if (quick) await click('执行')
     await tasks.nth(4).waitFor()
     assert.equal(await tasks.count(), 5)
     assert.equal(await dirty(), false)

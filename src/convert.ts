@@ -1,8 +1,7 @@
-import { largeJson, largeXml } from './largeTransforms'
-import { sortJson } from './sortJson'
+import { largeXml } from './largeTransforms'
 import { jsonModes, runJsonSteps } from './jsonChain'
 import type { Draft, ToolId } from './catalog'
-import { base64, csv, formatJson, unicode } from './transforms'
+import { base64, csv, unicode } from './transforms'
 import { changeLines } from './textLines'
 import { queryJson, stats, unescapeHtml } from './extraActions'
 
@@ -37,16 +36,8 @@ export async function convert(id: ToolId, draft: Draft, indent: string): Promise
       // loses the distinction between a character reference and indentation.
       return largeXml(input, mode ? '' : indent)
     case 'json':
-      // Older saved drafts can have a selected operation but no recipe.
-      if (jsonModes[mode] === '转义' || jsonModes[mode] === '还原')
-        return runJsonSteps(input, [jsonModes[mode]], indent)
-      try {
-        return mode === 2 ? sortJson(input, indent) : formatJson(input, mode ? '' : indent)
-      } catch (error) {
-        // Native parser messages vary by engine. Get consistent line/column diagnostics.
-        largeJson(input, '')
-        throw error
-      }
+      // Initial previews and drafts without a recipe use the same bounded parser as later steps.
+      return runJsonSteps(input, [jsonModes[mode]], indent)
     case 'base64':
       return base64(input, decode)
     case 'unicode':

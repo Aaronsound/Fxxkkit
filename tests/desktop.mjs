@@ -229,21 +229,25 @@ try {
   reopened.setDefaultTimeout(20000)
   await reopened.getByRole('button', { name: '恢复草稿' }).click()
   await reopened.getByRole('dialog').waitFor({ state: 'detached' })
-  assert.equal(await reopened.getByLabel('输入内容').inputValue(), '{"test":123}')
+  // Opening a file within clear-undo now preserves the previous editor in
+  // a hidden Activity. Only the active window owns this input and picker.
+  const activeQuick = reopened.locator('.quick-mode[data-active="true"]:visible')
+  const quickInput = activeQuick.getByLabel('输入内容')
+  assert.equal(await quickInput.inputValue(), '{"test":123}')
   await reopened.getByRole('button', { name: '上一步', exact: true }).click()
   await reopened.getByRole('button', { name: '选择操作' }).getByText('JSON 压缩', { exact: true }).waitFor()
   await reopened.getByRole('button', { name: '清空输入' }).click()
   const payload = JSON.stringify({ note: 'a'.repeat(3 * 1024 * 1024), id: 123 })
-  await reopened.getByLabel('在极简模式打开文件').setInputFiles({
+  await activeQuick.getByLabel('在极简模式打开文件').setInputFiles({
     name: 'desktop.json',
     mimeType: 'application/json',
     buffer: Buffer.from(payload),
   })
-  await reopened.getByLabel('输入所在段').waitFor()
+  await activeQuick.getByLabel('输入所在段').waitFor()
   await reopened.getByRole('button', { name: '执行', exact: true }).click()
-  await reopened.getByLabel('输出所在段').waitFor()
-  assert.ok((await reopened.getByLabel('处理结果').textContent()).startsWith('{\n  "note":'))
-  await reopened.getByLabel('输入内容').waitFor()
+  await activeQuick.getByLabel('输出所在段').waitFor()
+  assert.ok((await activeQuick.getByLabel('处理结果').textContent()).startsWith('{\n  "note":'))
+  await quickInput.waitFor()
   await reopened.getByRole('button', { name: '清空输入' }).click()
 
   // A five-second undo restores only this document's approved destination.
@@ -259,11 +263,11 @@ try {
       return { canceled: globalThis.savePickers.length > 1, filePath }
     }
   }, notePath)
-  await reopened.getByLabel('在极简模式打开文件').setInputFiles({
+  await activeQuick.getByLabel('在极简模式打开文件').setInputFiles({
     name: 'note.md', mimeType: 'text/markdown', buffer: Buffer.from('# 日志'),
   })
-  const quickInput = reopened.getByLabel('输入内容')
   await reopened.locator('.md-render:visible').getByText('日志', { exact: true }).waitFor()
+  assert.equal(await quickInput.inputValue(), '# 日志')
   await quickInput.press('ControlOrMeta+s')
   const confirmed = reopened.locator('.toast').getByText('已保存 quick-note.md', { exact: true })
   await confirmed.waitFor()

@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { NoteConflict, NoteStore, type Note, type NoteKind } from './noteStore'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { NoteConflict, NoteStore, trashLifetime, type ExtractedTask, type Note, type NoteKind } from './noteStore'
+
+function protectWrite(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = true
+}
 
 export function noteError(error: unknown) {
   return error instanceof Error && !(error instanceof DOMException)
@@ -8,17 +13,18 @@ export function noteError(error: unknown) {
 
 export function useNotes() {
   const [store] = useState(() => new NoteStore())
-  const [notes, setNotes] = useState<Note[]>([])
+  const [records, setRecords] = useState<Note[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const version = useRef(0)
+  const writes = useRef(0)
 
   const refresh = useCallback(async () => {
     const request = ++version.current
     try {
       const rows = await store.list()
       if (request !== version.current) return
-      setNotes(rows)
+      setRecords(rows)
       setReady(true)
       setError('')
     } catch (err) {
@@ -35,24 +41,44 @@ export function useNotes() {
     }
   }, [refresh, store])
 
-  async function commit(next: Note | undefined, previous?: Note) {
+  const notes = useMemo(() => records.filter(n => n.deletedAt === undefined), [records])
+  const trash = useMemo(() => records.filter((n): n is Note & { deletedAt: number } => n.deletedAt !== undefined)
+    .sort((a, b) => b.deletedAt - a.deletedAt), [records])
+  const oldest = trash.at(-1)?.deletedAt
+  useEffect(() => {
+    if (oldest === undefined) return
+    const timer = window.setTimeout(refresh, Math.max(0, oldest + trashLifetime - Date.now()))
+    return () => clearTimeout(timer)
+  }, [oldest, refresh])
+
+  async function write(action: () => Promise<Note[]>) {
+    if (++writes.current === 1) window.addEventListener('beforeunload', protectWrite)
     try {
-      if (next) await store.save(next, previous)
-      else if (previous) await store.remove(previous)
-      const id = (next ?? previous)!.id
-      setNotes(rows => {
-        const others = rows.filter(row => row.id !== id)
-        return next ? [...others, next] : others
-      })
+      const saved = await action()
+      if (saved.length) {
+        const ids = new Set(saved.map(n => n.id))
+        setRecords(rows => [...rows.filter(n => !ids.has(n.id)), ...saved])
+      }
+      return saved
     } catch (err) {
       if (err instanceof NoteConflict) void refresh()
       throw err
+    } finally {
+      if (--writes.current === 0) window.removeEventListener('beforeunload', protectWrite)
     }
   }
 
-  function add(text: string, kind: NoteKind) {
+  async function commit(next: Note, previous?: Note) {
+    await write(async () => {
+      await store.save(next, previous)
+      return [next]
+    })
+    return next
+  }
+  function add(text: string, kind: NoteKind, excerpt = false) {
     const now = Date.now()
-    return commit({ id: crypto.randomUUID(), text, kind, createdAt: now, updatedAt: now, pinned: false, done: false })
+    const next = { id: crypto.randomUUID(), text, kind, excerpt, createdAt: now, updatedAt: now, pinned: false, done: false }
+    return commit(next)
   }
   function change(previous: Note, fields: Partial<Pick<Note, 'text' | 'kind' | 'pinned' | 'done'>>) {
     const next = { ...previous, ...fields, updatedAt: Date.now() }
@@ -60,6 +86,9 @@ export function useNotes() {
     if (next.done !== previous.done) next.completedAt = next.done ? next.updatedAt : undefined
     return commit(next, previous)
   }
-  return { notes, ready, error, refresh, add, change,
-    remove: (note: Note) => commit(undefined, note), undoRemove: (note: Note) => commit(note) }
+  return { notes, trash, ready, error, refresh, add, change,
+    remove: (note: Note) => commit({ ...note, deletedAt: Date.now() }, note),
+    restore: (note: Note) => commit({ ...note, deletedAt: undefined }, note),
+    extract: (note: Note, tasks: ExtractedTask[]) => write(() => store.extract(note, tasks)),
+  }
 }

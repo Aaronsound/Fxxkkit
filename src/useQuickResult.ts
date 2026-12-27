@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { background, isLargeText, processText } from './background'
+import { useEffect, useMemo, useState } from 'react'
+import { background, needsConversionWorker, processText } from './background'
 import { sample } from './catalog'
 import type { Action } from './quickActions'
 import type { JsonStep } from './jsonChain'
@@ -24,6 +24,7 @@ export function useQuickResult(input: string, action: Action, indent: string, en
   const [outcome, setOutcome] = useState<Outcome>()
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'password' || id === 'uuid'
+  const worker = useMemo(() => needsConversionWorker(id, input, indent, jsonSteps), [id, input, indent, jsonSteps])
   const requested = command?.type === 'run'
   const current = outcome?.input === input && outcome.action === action &&
     outcome.indent === indent && outcome.command === command && outcome.jsonSteps === jsonSteps
@@ -39,24 +40,23 @@ export function useQuickResult(input: string, action: Action, indent: string, en
       try {
         let value: string
         if (id === 'md') value = input
-        else if (jsonSteps?.length) value = await processText(id, draft, indent, signal)
-        else if (action.transform) {
-          value = isLargeText(input) && !generator && id !== 'time'
+        else if (action.transform && !jsonSteps?.length) {
+          value = worker && !generator && id !== 'time'
             ? await background({ kind: 'convert', id, draft, indent, extra: action.label }, signal)
             : action.transform(input, indent)
-        } else value = await processText(id, draft, indent, signal)
+        } else value = await processText(id, draft, indent, signal, worker)
         if (!signal.aborted) setOutcome({ ...job, value })
       } catch (err) {
         if (!signal.aborted)
           setOutcome({ ...job, error: err instanceof Error ? err.message : '处理失败，请检查输入内容' })
       }
     }
-    const timer = window.setTimeout(convert, requested ? 0 : isLargeText(input) ? 400 : 180)
+    const timer = window.setTimeout(convert, requested ? 0 : worker ? 400 : 180)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [busy, command, requested, input, action, indent, id, mode, from, to, generator, jsonSteps])
+  }, [busy, command, requested, input, action, indent, id, mode, from, to, generator, jsonSteps, worker])
 
   function reset(clear: boolean) {
     setCommand(null)
@@ -70,10 +70,12 @@ export function useQuickResult(input: string, action: Action, indent: string, en
   return {
     // Keep the preview in place during typing. Only a matching result can be acted on.
     sourceChanged: !!outcome && outcome.input !== input,
+    resultInput: outcome?.input,
     result: current || (busy && !generator && outcome?.action === action) ? outcome?.value : undefined,
     error: current ? outcome.error : undefined,
     paused: command?.type === 'cancel' || command?.type === 'choose' ? command.type : undefined,
     busy,
+    worker,
     reset,
     pause,
     // Preview task clicks are already parsed Markdown edits. Apply them

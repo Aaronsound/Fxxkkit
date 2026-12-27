@@ -38,12 +38,13 @@ import WindowPicker, { adjacent, useClosedWindows } from './WindowPicker'
 import QuickWindows, { windowInfo } from './QuickWindows'
 import { useQuickWindows } from './useQuickWindows'
 import { fileAction, textSummary } from './useQuickFiles'
-import { readTextFile } from './readTextFile'
+import { readDocumentFile } from './readTextFile'
 import TabMenu from './TabMenu'
 import JsonPair from './JsonPair'
 import Notes from './Notes'
 import NoteSelection from './NoteSelection'
 import { noteError, useNotes } from './useNotes'
+import { useNoteDraftKey } from './noteDrafts'
 
 const settingsKey = 'workkit.preferences'
 const favicon = document.createElement('link')
@@ -80,7 +81,7 @@ function readPreferences(): typeof defaults {
     return defaults
   }
 }
-type WindowName = 'windows' | 'settings' | 'shortcuts' | 'confirm' | 'charm' | 'notes'
+type WindowName = 'windows' | 'pending' | 'settings' | 'shortcuts' | 'confirm' | 'charm' | 'notes'
 type Prompt = { title: string; description: string; action: string; run: () => void }
 
 function Logo({ children }: { children?: React.ReactNode }) {
@@ -158,6 +159,7 @@ function App() {
     toast,
   )
   const notebook = useNotes()
+  const noteDraftKey = useNoteDraftKey()
   const outstanding = useMemo(() => notebook.notes.filter(n => n.kind === 'task' && !n.done).length, [notebook.notes])
   const currentQuick = quick.items.find(item => item.key === quick.current)
   const privateSelection = minimal
@@ -170,7 +172,7 @@ function App() {
   async function addNote(text: string) {
     if (privateSelection || !text.trim()) return
     try {
-      await notebook.add(text, 'note')
+      await notebook.add(text, 'note', true)
       toast('已添加到随手记')
     } catch (err) {
       toast(noteError(err))
@@ -297,9 +299,9 @@ function App() {
       quick.openFiles([entry.quick.draft], false)
     }
   }
-  function pickWindow() {
+  function pickWindow(pendingOnly = false) {
     finishNavigation()
-    setDialog('windows')
+    setDialog(pendingOnly ? 'pending' : 'windows')
   }
   function closeTab(tab: ToolTab) {
     const close = () => {
@@ -402,7 +404,7 @@ function App() {
     if (!file) return
     const fallback = tool && !['password', 'time', 'uuid', 'vault'].includes(tool) ? active : undefined
     try {
-      const text = await readTextFile(file)
+      const { text, bom } = await readDocumentFile(file)
       const action = await fileAction(file.name, text, prefs.autoDetectPaste)
       // Honor a selected text tool on inconclusive input. A directory has
       // no such selection, so use the same neutral summary as quick mode.
@@ -412,6 +414,7 @@ function App() {
       const operation = action ?? fallback?.draft ?? textSummary
       const draft = {
         input: text,
+        bom: id === 'md' && bom,
         jsonSteps: operation.jsonSteps,
         filename: file.name,
         openedFilename: file.name,
@@ -784,7 +787,7 @@ function App() {
                   <Layers size={18} />
                   <span>已打开</span>
                 </button>
-                <IconButton label={'切换窗口 (' + mod + ' P)'} icon={Search} run={pickWindow} size={15} />
+                <IconButton label={'切换窗口 (' + mod + ' P)'} icon={Search} run={() => pickWindow()} size={15} />
                 <IconButton label="打开工具" icon={Plus} run={search} size={16} />
               </div>
               <div className="opened-list" {...tabSort.list(0)}>
@@ -1000,9 +1003,10 @@ function App() {
       )}
       {drafts.prompt}
       <NoteSelection add={addNote} copy={copy} disabled={privateSelection} notify={toast} />
-      {dialog === 'notes' && <Notes notebook={notebook} copy={copy} close={closeDialog} />}
-      {dialog === 'windows' && (
-        <WindowPicker close={closeDialog} reopen={closed.last ? reopen : undefined} items={[
+      {dialog === 'notes' && noteDraftKey &&
+        <Notes notebook={notebook} draftKey={noteDraftKey} copy={copy} close={closeDialog} />}
+      {(dialog === 'windows' || dialog === 'pending') && (
+        <WindowPicker close={closeDialog} pendingOnly={dialog === 'pending'} reopen={closed.last ? reopen : undefined} items={[
           ...quick.items.filter((item) => item.submitted || (quick.pending.includes(item) &&
             (!minimal || quick.current !== item.key || quick.vault === 'active'))).map((item) => {
             const { action, name } = windowInfo(item)

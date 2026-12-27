@@ -32,7 +32,7 @@ import {
   undo,
   undoDepth,
 } from '@codemirror/commands'
-import { ShowWhitespace, type Match } from './TextTools'
+import { rememberPage, ShowWhitespace, type Match } from './TextTools'
 import { isLargeText } from './background'
 import { PageEditorContext } from './TextPages'
 import { fileOffset } from './textLines'
@@ -378,6 +378,7 @@ export function Editor(props: EditorProps) {
       ref.current = null
     }
   }, [extensions, readOnly])
+  useLayoutEffect(() => rememberPage(ref.current!.contentDOM, value), [extensions, readOnly, value])
 
   // CSV swaps change the source language. Retain the editor and its undo stack.
   useLayoutEffect(() => {
