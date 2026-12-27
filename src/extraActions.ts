@@ -30,11 +30,27 @@ export function unescapeJson(input: string) {
 
 export function jsonKeys(input: string) {
   const message = '请输入 JSON 对象或由对象组成的数组'
-  const value = parseJson(input, message)
-  const keys = new Set<string>()
+  const value = parseJson(input.replace(/^\s*\uFEFF/, ''), message)
   for (const row of Array.isArray(value) ? value : [value]) {
     if (typeof row !== 'object' || !row || Array.isArray(row)) throw new Error(message)
-    for (const key of Object.keys(row)) keys.add(key)
+  }
+
+  // Object.keys sorts integer names. In validated JSON a colon at this depth
+  // always follows a row key. Skip strings without tokenizing large values.
+  const rowDepth = Array.isArray(value) ? 2 : 1
+  const keys = new Set<string>()
+  let depth = 0
+  let stringStart = 0
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i]
+    if (char === '"') {
+      stringStart = i
+      for (i++; i < input.length && input[i] !== '"'; i++) {
+        if (input[i] === '\\') i++
+      }
+    } else if (char === '{' || char === '[') depth++
+    else if (char === '}' || char === ']') depth--
+    else if (char === ':' && depth === rowDepth) keys.add(JSON.parse(input.slice(stringStart, i)))
   }
   return JSON.stringify([...keys], null, 2)
 }

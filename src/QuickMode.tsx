@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react'
-import type { QuickDraft, QuickStep } from './draftStore'
+import { hasQuickInput, type QuickDraft, type QuickStep, type QuickWindow } from './draftStore'
 import {
   ArrowRight,
   ChevronLeft,
@@ -28,6 +28,7 @@ import TextPages, { type PageLayout } from './TextPages'
 import { editedText, pasteText, TextMirror, useScrollPair, useTextSearch } from './TextTools'
 import { fileOffset } from './textLines'
 import { useTextHistory } from './useTextHistory'
+import { withFileBaseline } from './useTabs'
 import QuickTextarea from './QuickTextarea'
 import { TimeCorrection } from './Generators'
 import { usePaneSplit } from './PaneDivider'
@@ -69,6 +70,7 @@ type PasteState = {
 }
 type Cleared = {
   input: string
+  clearUndo?: QuickWindow['clearUndo']
   treeFolds?: QuickStep['treeFolds']
   jsonSteps?: JsonStep[]
   filename?: string
@@ -104,7 +106,7 @@ type Props = {
   copy: (text: string) => Promise<boolean>
   initialDraft?: QuickDraft
   onSaved: (key: string, filename: string, content: string) => void
-  onDraft: (key: string, draft: QuickDraft, generator?: string) => void
+  onDraft: (key: string, draft: QuickDraft, generator?: string, clearUndo?: QuickWindow['clearUndo']) => void
   temporary: boolean
   notify: (message: string) => void
   openJson: (input: string) => void
@@ -209,7 +211,8 @@ export default function QuickMode({
   const markdown = action.id === 'md'
   // A completed Markdown save belongs to one document. An opened file stays
   // comparable to its original contents across tool changes and undo.
-  const saved = baseline && (!baseline.owner || baseline.owner === documentKey.current) && baseline.text === sourceText
+  const baselineText = !baseline?.owner || baseline.owner === documentKey.current ? baseline?.text : undefined
+  const saved = baseline && baselineText === sourceText
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'uuid' || id === 'password'
   const input = generator ? options[id] : sourceText
@@ -332,9 +335,9 @@ export default function QuickMode({
     if (preparing) return
     const draft = { input: sourceText, label: action.label, steps, future, edited, filename, openedFilename,
       saved, jsonSteps, manual: manualChoice, tree, treeFolds, paused, folded, detecting }
-    onDraft(windowKey, draft, generator ? action.label : undefined)
+    onDraft(windowKey, draft, generator ? action.label : undefined, cleared?.clearUndo)
   }, [sourceText, action, generator, onDraft, windowKey, steps, future, edited, filename, openedFilename,
-    saved, preparing, jsonSteps, manualChoice, tree, treeFolds, paused, folded, detecting])
+    saved, preparing, jsonSteps, manualChoice, tree, treeFolds, paused, folded, detecting, cleared?.clearUndo])
   useEffect(() => {
     if (!showing && !find.bar) area.current?.focus()
     return () => {
@@ -565,7 +568,11 @@ export default function QuickMode({
     const restoreDocument = generator ? undefined : mdSave.detach()
     edit('')
     const expiresAt = Date.now() + 5000
-    setCleared({ input, filename, openedFilename, documentKey: documentKey.current, baseline, steps, future, edited, jsonSteps, expiresAt, detection: detecting, treeFolds,
+    // Only the previous unsaved draft can cross the close/reopen boundary.
+    // The active draft is empty immediately. Keep file handles and edit history local.
+    const clearUndo = !generator && hasQuickInput(initialDraft) ? { draft: initialDraft, expiresAt } : undefined
+    setCleared({ input, clearUndo, filename, openedFilename, documentKey: documentKey.current, baseline,
+      steps, future, edited, jsonSteps, expiresAt, detection: detecting, treeFolds,
       paused, view, restoreEdits, restoreDocument })
     if (!generator) {
       setSteps([])
@@ -901,22 +908,29 @@ export default function QuickMode({
                   <div className="quick-preview" inert={busy} aria-busy={busy}>
                     {showTree ? (
                       <Tree source={result} language={id === 'xml' ? 'xml' : 'json'} copy={copy}
-                        treeFolds={id === 'json' ? treeFolds : undefined}
-                        onTreeFolds={id === 'json' ? setTreeFolds : undefined}
+                        treeFolds={treeFolds}
+                        onTreeFolds={setTreeFolds}
                         onOpenJson={busy ? undefined : openJson}
                         originalJson={editableTree ? input : undefined}
                         onEditJson={editableTree ? history.change : undefined} />
                     ) : (
                       <TextPages name={markdown ? '文档' : '输出'} value={result}
                         layout={markdown ? editedPages : undefined}
+                        onLayout={markdown ? setEditedPages : undefined}
+                        onChange={markdown && !busy && result === input ? (next, slice) => {
+                          history.change(next, slice)
+                          conversion.commitMarkdown(next)
+                        } : undefined}
                         jump={linked && !busy ? targetPage : undefined} onNavigate={navigatePage}>
-                        {(part, _replace, start) =>
+                        {(part, replace, start) =>
                           markdown ? (
                             <MarkdownPreview
                               source={result}
                               value={part}
                               start={start}
                               ref={preview}
+                              editor={area}
+                              onChange={replace}
                               onScroll={(e) => syncScroll(e.currentTarget, area.current)}
                               className="quick-output md-render"
                             />
@@ -932,8 +946,8 @@ export default function QuickMode({
                   <div className="quick-tools">
                     {!generator && (!action.transform || id === 'time' || jsonMode >= 0) && (
                       <button className="subtle open-workspace" disabled={busy} aria-label="在工作区打开"
-                        title="在工作区打开" onClick={() => onOpen(action.id, draft, temporary,
-                          id === 'json' ? { view: { tree: showTree, treeFolds } } : undefined)}>
+                        title="在工作区打开" onClick={() => onOpen(action.id, withFileBaseline(draft, baselineText), temporary,
+                          id === 'json' || id === 'xml' ? { view: { tree: showTree, treeFolds } } : undefined)}>
                         <ArrowUpRight size={16} /><span>在工作区打开</span>
                       </button>
                     )}

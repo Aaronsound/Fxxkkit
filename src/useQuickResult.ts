@@ -76,6 +76,11 @@ export function useQuickResult(input: string, action: Action, indent: string, en
     busy,
     reset,
     pause,
+    // Preview task clicks are already parsed Markdown edits. Apply them
+    // immediately so the debounce for typing doesn't swallow the next click.
+    commitMarkdown(next: string) {
+      if (id === 'md') setOutcome({ input: next, value: next, action, indent, command: null })
+    },
     run: () => setCommand({ type: 'run' }),
   }
 }

@@ -49,6 +49,9 @@ try {
     await tasks.first().waitFor()
     assert.deepEqual(await tasks.evaluateAll(els => els.map(el => el.ariaChecked)), ['true', 'false', 'true'])
     await tasks.first().click()
+    assert.equal(await tasks.first().getAttribute('aria-checked'), 'false')
+    assert.equal(await source.inputValue(), sample.replaceAll('\r\n', '\n').replace('[x]', '[ ]'))
+    await tasks.first().click()
     assert.equal(await tasks.first().getAttribute('aria-checked'), 'true')
     assert.equal(await source.inputValue(), sample.replaceAll('\r\n', '\n'))
     assert.deepEqual(await preview.getByRole('img').allTextContents(),

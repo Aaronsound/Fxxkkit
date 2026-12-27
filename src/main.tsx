@@ -9,6 +9,7 @@ import {
   RectangleEllipsis,
   Plus,
   FolderOpen,
+  FolderClock,
   Keyboard,
   Moon,
   PanelLeft,
@@ -140,9 +141,26 @@ function App() {
       switchMode(saved.quick.length > 0 && (saved.minimal || !saved.tabs.length))
       toast('已恢复草稿')
     },
+    (doc) => {
+      if ('draft' in doc) session.reopen(doc)
+      else quick.recover(doc)
+      switchMode(!('draft' in doc))
+    },
+    (row) => {
+      if (row.tool) select(row.key as TabKey)
+      else quick.select(row.key)
+      switchMode(!row.tool)
+    },
     toast,
   )
+  const draftShortcut = (
+    <button className="draft-shortcut" aria-label="草稿箱" title="草稿箱"
+      onClick={() => { finishNavigation(); drafts.openManager() }}>
+      <FolderClock size={17} /><span>草稿箱</span>
+    </button>
+  )
   const dirtyCount = drafts.dirtyCount
+  const undoUntil = quick.items.reduce((last, item) => Math.max(last, item.clearUndo?.expiresAt ?? 0), 0)
   const tool = active?.id
   function search() {
     setHint(undefined)
@@ -481,12 +499,13 @@ function App() {
   })
   useEffect(() => {
     function closing(e: BeforeUnloadEvent) {
+      if (!dirtyCount && Date.now() >= undoUntil) return
       e.preventDefault()
       e.returnValue = true
     }
-    if (dirtyCount) window.addEventListener('beforeunload', closing)
+    if (dirtyCount || undoUntil) window.addEventListener('beforeunload', closing)
     return () => window.removeEventListener('beforeunload', closing)
-  }, [dirtyCount])
+  }, [dirtyCount, undoUntil])
   function showHint(target: EventTarget) {
     if (!(target instanceof Element)) return
     const control = target.closest('button')
@@ -739,6 +758,7 @@ function App() {
             </>
           )}
         </nav>
+        {!searching && draftShortcut}
         <div className="side-bottom" onClick={endSearch}>
           <button aria-label="设置" title="设置" onClick={() => setDialog('settings')}>
             <Settings2 size={17} />
@@ -870,6 +890,7 @@ function App() {
           notify={toast}
           logo={<Logo />}
           charmShortcut={charmShortcut}
+          draftShortcut={draftShortcut}
           charm={minimal && <Charm value={charm} onChange={changeCharm} />}
           autoDetectPaste={prefs.autoDetectPaste}
           manualFirst={prefs.manualFirst}
@@ -944,9 +965,10 @@ function App() {
       {drafts.prompt}
       {dialog === 'windows' && (
         <WindowPicker close={closeDialog} reopen={closed.last ? reopen : undefined} items={[
-          ...quick.items.filter((item) => item.submitted).map((item) => {
+          ...quick.items.filter((item) => item.submitted || (quick.pending.includes(item) &&
+            (!minimal || quick.current !== item.key || quick.vault === 'active'))).map((item) => {
             const { action, name } = windowInfo(item)
-            return { key: item.key, name, id: action.id,
+            return { key: item.key, name, id: action.id, pending: !item.submitted,
               filename: item.temporary || item.generator ? undefined : item.draft?.filename,
               openedFilename: item.temporary || item.generator ? undefined : item.draft?.openedFilename,
               active: minimal && quick.current === item.key && quick.vault !== 'active',

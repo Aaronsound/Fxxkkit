@@ -1,3 +1,5 @@
+import type { routeTo } from './documentTree'
+
 export type Expansion = 'initial' | 'all' | 'none'
 export type TreeFolds = { mode: Expansion; toggles: ReadonlyMap<string, boolean> }
 export type TreeView = { tree?: boolean; treeFolds?: TreeFolds }
@@ -7,6 +9,9 @@ type Navigation = {
   id: number
   detailsOpen?: boolean
   detailsWidth?: number
+  detailsPage?: number
+  selected?: ReturnType<typeof routeTo>
+  inspected?: ReturnType<typeof routeTo>
   browse?: Offset
   match?: Offset
   search?: string

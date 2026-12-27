@@ -6,32 +6,14 @@ export type Branch = {
   name: string
   type: string
   value: string
-  path?: string
+  path: string
   raw?: string
   rawKey?: string
   xml?: Node
+  xmlIndex?: number
   children?: Branch[]
   embedded?: string
   inner?: boolean
-}
-
-// Only XML uses range nodes. JSON rows are virtualized in the view without
-// introducing extra levels into the document or its paths.
-function groupXml(children: Branch[]): Branch[] {
-  const size = 100
-  if (children.length <= size) return children
-  const ranges: Branch[] = []
-  for (let start = 0; start < children.length; start += size) {
-    const end = Math.min(start + size, children.length)
-    if (end === start + 1) ranges.push(children[start])
-    else ranges.push({
-      name: '第 ' + (start + 1) + '–' + end + ' 项',
-      type: 'Range',
-      value: '',
-      children: children.slice(start, end),
-    })
-  }
-  return ranges
 }
 
 function jsonBranch(source: string, node: SyntaxNode, name: string, path: string, inner: boolean): Branch {
@@ -82,7 +64,7 @@ export function jsonTree(source: string, inner = false): Branch {
 }
 
 // Duplicate keys keep their relative order even when other keys move during sorting.
-function routeTo(root: Branch, target: Branch) {
+export function routeTo(root: Branch, target: Branch) {
   const route: { name: string; occurrence: number }[] = []
   function find(parent: Branch): boolean {
     if (parent === target) return true
@@ -101,6 +83,18 @@ function routeTo(root: Branch, target: Branch) {
   }
   if (!find(root)) throw new Error('节点已变化，请重新选择')
   return route.reverse()
+}
+
+// Rebind a remembered selection to the new parse, never to an old document's
+// values. A plain JSONPath cannot distinguish duplicates or embedded documents.
+export function branchAt(root: Branch, route: ReturnType<typeof routeTo>) {
+  let node: Branch | undefined = root
+  for (const step of route) {
+    let n = step.occurrence
+    node = node.children?.find(child => child.name === step.name && n-- === 0)
+    if (!node) return
+  }
+  return node
 }
 
 function childAt(source: string, node: SyntaxNode, name: string, occurrence: number) {
@@ -202,17 +196,18 @@ function xmlBranch(el: Element, path: string): Branch {
     const index = (positions.get(name) ?? 0) + 1
     positions.set(name, index)
     const childPath = path + '/' + name + (counts.get(name)! > 1 ? '[' + index + ']' : '')
-    if (node instanceof Element) children.push(xmlBranch(node, childPath))
-    else if (node.textContent?.trim())
-      children.push({
-        name: node.nodeName, type: 'String', value: node.textContent.trim(), path: childPath, xml: node,
-      })
+    if (!(node instanceof Element) && !node.textContent?.trim()) continue
+    const child = node instanceof Element ? xmlBranch(node, childPath) : {
+      name: node.nodeName, type: 'String', value: node.textContent!.trim(), path: childPath, xml: node,
+    }
+    if (counts.get(name)! > 1) child.xmlIndex = index
+    children.push(child)
   }
   if (children.length === 1 && children[0].name === '#text')
     return { ...children[0], name: el.tagName, path, xml: el }
   return {
     name: el.tagName, type: 'Object', value: '{' + children.length + '}', path, xml: el,
-    children: groupXml(children),
+    children,
   }
 }
 

@@ -274,6 +274,14 @@
   border: 1.5px solid var(--muted);
   border-radius: 4px;
 }
+.md-render [role='checkbox'][tabindex='0'] {
+  cursor: pointer;
+  user-select: none;
+}
+.md-render [role='checkbox'][tabindex='0']:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--tint);
+}
 .md-render [role='checkbox'][aria-checked='true'] {
   background: var(--accent);
   border-color: var(--accent);

@@ -212,7 +212,7 @@ export default function Workspace(props: Props) {
       history.reset()
       mdSave.reset()
       if (id === 'md') mdBaseline.current = sample(id).input
-      if (id === 'json') props.updateTree({ treeFolds: undefined })
+      if (isFormat) props.updateTree({ treeFolds: undefined })
       update({ ...sample(id), jsonSteps: undefined, filename: undefined, openedFilename: undefined, touched: false, revealEnd: false })
     })
   function clear() {
@@ -417,9 +417,9 @@ export default function Workspace(props: Props) {
       </>
     )
 
-  function pasteJson(text: string) {
-    if (id !== 'json') return false
-    const detect = props.autoDetectPaste && !(props.manualFirst && choseJsonMode.current)
+  function pasteDocument(text: string) {
+    if (!isFormat) return false
+    const detect = id === 'json' && props.autoDetectPaste && !(props.manualFirst && choseJsonMode.current)
     const wasRestored = detect && jsonSteps?.length === 2 && jsonSteps[0] === '还原' && jsonSteps[1] === '格式化'
     const candidate = detect && looksLikeEscapedJson(text)
     const { treeFolds } = props.tab
@@ -457,7 +457,7 @@ export default function Workspace(props: Props) {
       if (request !== pasteRequest.current) return
       if (!value) return toast('剪贴板中没有文本')
       if (value !== input) confirmReplace(() => {
-        if (!pasteJson(value)) history.change(value, undefined, {
+        if (!pasteDocument(value)) history.change(value, undefined, {
           before: { offset: cursorOffset.current, fields: { touched: draft.touched } },
           after: { offset: 0, fields: { touched: true } },
         })
@@ -603,7 +603,7 @@ export default function Workspace(props: Props) {
                   managed={history.managed}
                   nativeHistory={history.nativeHistory}
                   command={history.managed ? undefined : history.codeCommand}
-                  onPasteDocument={pasteJson}
+                  onPasteDocument={pasteDocument}
                   file={large ? undefined : { input, filename, openedFilename: draft.openedFilename, touched: draft.touched }}
                   restoreFile={applyEdit}
                   onReplaceSelection={props.tab.treeFolds ? () => props.updateTree({ treeFolds: undefined }) : undefined}
@@ -725,7 +725,7 @@ export default function Workspace(props: Props) {
             ) : tree && !treeLimited && !plainResult && output ? (
               <Tree source={output} language={id} copy={copy}
                 treeFolds={props.tab.treeFolds}
-                onTreeFolds={id === 'json' ? treeFolds => props.updateTree({ treeFolds }) : undefined}
+                onTreeFolds={isFormat ? treeFolds => props.updateTree({ treeFolds }) : undefined}
                 onOpenJson={unavailable ? undefined : props.openJson}
                 originalJson={editableTree ? input : undefined}
                 onEditJson={editableTree ? history.change : undefined} />

@@ -1,0 +1,20 @@
+<shop region="华东">
+  <orders>
+    <order id="ORD-001">
+      <product>机械键盘</product>
+      <amount>349</amount>
+      <shipping>
+        <city>杭州</city>
+        <status>已发货</status>
+      </shipping>
+    </order>
+    <order id="ORD-002">
+      <product>无线鼠标</product>
+      <amount>128</amount>
+      <shipping>
+        <city>广州</city>
+        <status>待发货</status>
+      </shipping>
+    </order>
+  </orders>
+</shop>

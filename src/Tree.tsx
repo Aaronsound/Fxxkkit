@@ -1,9 +1,9 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Braces, ChevronDown, ChevronRight, ChevronUp, ChevronsDownUp, ChevronsUpDown, CodeXml,
+  Braces, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, CodeXml,
   Box, Brackets, Copy, Diamond, Ellipsis, FileJson, Pencil, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, X,
 } from 'lucide-react'
-import { jsonEdit, jsonTree, xmlTree, type Branch } from './documentTree'
+import { branchAt, jsonEdit, jsonTree, routeTo, xmlTree, type Branch } from './documentTree'
 import { matches } from './treeSearch'
 import { changeFolds, positionOf, type Expansion, type TreeFolds } from './treeView'
 import TreeDetails from './TreeDetails'
@@ -52,38 +52,34 @@ function rowsOf(
   root: Branch,
   included: Set<Branch> | undefined,
   { mode, toggles }: TreeFolds,
-  json: boolean,
   ancestors?: Set<Branch>,
 ) {
   const rows: Row[] = []
-  function visit(item: Branch, depth: number, index: number, parent?: Row, occurrence = 0) {
+  function visit(item: Branch, depth: number, parent?: Row, occurrence = 0) {
     if (included && !included.has(item)) return
     const prefix = parent?.id ?? ''
     // JSON keys survive edits and sorting. The occurrence distinguishes duplicate
     // keys, and the parent route disambiguates identical embedded documents.
-    const id = !item.children ? '' : json
-      ? prefix + JSON.stringify([item.name, item.type, occurrence])
-      : prefix + index + '/'
-    const show = ancestors ? ancestors.has(item) :
-      json ? depth === 0 : depth <= 3 && (item.type !== 'Range' || index === 0)
+    const id = !item.children ? '' : item.xml ? item.path : prefix + JSON.stringify([item.name, item.type, occurrence])
+    const show = ancestors ? ancestors.has(item) : depth === 0
     const defaultOpen = mode === 'all' || (mode === 'initial' && show)
     const open = toggles.get(id) ?? defaultOpen
     const row: Row = { item, depth, open, id, defaultOpen, parent, last: false }
     rows.push(row)
     if (!open || !item.children?.length) return
-    const seen = json && item.children.some(child => child.rawKey && child.children)
+    const seen = !item.xml && item.children.some(child => child.rawKey && child.children)
       ? new Map<string, number>() : undefined
     let last: Row | undefined
-    item.children.forEach((child, i) => {
+    item.children.forEach(child => {
       const n = seen?.get(child.name) ?? 0
       seen?.set(child.name, n + 1)
       const at = rows.length
-      visit(child, depth + 1, i, row, n)
+      visit(child, depth + 1, row, n)
       if (rows.length > at) last = rows[at]
     })
     if (last) last.last = true
   }
-  visit(root, 0, 0)
+  visit(root, 0)
   return rows
 }
 
@@ -96,7 +92,7 @@ function Guides({ row }: { row: Row }) {
   for (let p = row.parent; p?.depth; p = p.parent) {
     if (!p.last) path += 'M' + (p.depth * 18 + 9) + ' 0v18'
   }
-  return <svg className="json-guides" viewBox={'0 0 ' + width + ' 18'} aria-hidden="true"
+  return <svg className="tree-guides" viewBox={'0 0 ' + width + ' 18'} aria-hidden="true"
     style={{ width: row.depth + 1 + 'lh' }}>
     <path d={path} fill="none" stroke="currentColor" strokeDasharray="1 2" />
   </svg>
@@ -143,7 +139,7 @@ function NodeMenu({ selection, copy, close, onOpenJson, edit }: {
     <div ref={menu} className="menu node-menu" popover="auto"
       onToggle={(e) => { if (!e.currentTarget.matches(':popover-open')) close() }}>
       {item.inner && <small>相对于内嵌 JSON</small>}
-      <button onClick={() => pick(item.path!)}>
+      <button onClick={() => pick(item.path)}>
         <Braces size={15} />{item.xml ? '复制 XPath' : '复制 JSONPath'}
       </button>
       <button onClick={() => pick(item.xml?.textContent ?? item.raw ?? '')}>
@@ -252,15 +248,19 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   const [search, setSearchText] = useState(position.search ?? '')
   const [embeddedOnly, setEmbeddedOnly] = useState(!!position.embeddedOnly)
   function setSearch(text: string) {
+    if (!query && text.trim() && scroller.current) remember(scroller.current)
+    setInspected(undefined)
     position.search = text
     setEmbeddedOnly(false)
     setSearchText(text)
   }
   function switchScope(embedded: boolean) {
+    setInspected(undefined)
     setEmbeddedOnly(embedded)
     input.current?.focus()
   }
-  const query = useDeferredValue(search.trim())
+  const requested = search.trim()
+  const query = useDeferredValue(requested)
   const [cursor, setCursor] = useState(position.cursor ?? 0)
   const [editing, setEditing] = useState<{ item: Branch; original: string; root: Branch }>()
   const pendingEdit = useRef<{ text: string; hit: number } | undefined>(undefined)
@@ -275,7 +275,8 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     else setLocal(next)
   }
   const [selection, setSelection] = useState<Selection>()
-  const [selected, setSelected] = useState<Branch>()
+  const [browseRoute, setBrowseRoute] = useState(position.selected)
+  const [inspected, setInspected] = useState(position.inspected)
   const input = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [first, setFirst] = useState(() => Math.floor((query ? position.match : position.browse)?.row ?? 0))
@@ -290,16 +291,35 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   const focus = useMemo(() => tree && focusPath ? locate(tree, focusPath) : undefined, [tree, focusPath])
   const hits = filtered?.hits
   const current = focus?.target ?? hits?.[cursor]
+  // Search owns the detail pane until Esc. A click on a non-hit (e.g. its
+  // parent) overrides it only until the next navigation or search.
+  const route = query ? inspected : browseRoute
+  const remembered = useMemo(() => {
+    const item = tree && route ? branchAt(tree, route) : undefined
+    return item && (!filtered || filtered.included.has(item)) ? item : undefined
+  }, [tree, route, filtered])
+  const selected = focusPath || requested !== query ? undefined :
+    query ? current && (remembered ?? current) : remembered
+  function select(item: Branch) {
+    if (!tree) return
+    if (!query) return setBrowseRoute(routeTo(tree, item))
+    const index = hits?.indexOf(item) ?? -1
+    if (index >= 0) setCursor(index)
+    setInspected(index < 0 ? routeTo(tree, item) : undefined)
+  }
   const term = filtered?.query ?? ''
   const rows = useMemo(
-    () => tree ? rowsOf(tree, filtered?.included, folds, json, focus?.ancestors) : [],
-    [tree, filtered, folds, json, focus],
+    () => tree ? rowsOf(tree, filtered?.included, folds, focus?.ancestors) : [],
+    [tree, filtered, folds, focus],
   )
   useLayoutEffect(() => {
     setLocal(old => old.toggles.size ? { ...old, toggles: new Map() } : old)
   }, [tree, focus])
   useLayoutEffect(() => setEditing(undefined), [tree, originalJson])
-  useLayoutEffect(() => setSelected(undefined), [tree])
+  useLayoutEffect(() => {
+    position.selected = browseRoute
+    position.inspected = inspected
+  }, [position, browseRoute, inspected])
   function remember(el: HTMLDivElement) {
     if (!el.clientHeight) return
     const row = el.scrollTop / parseFloat(getComputedStyle(el).lineHeight)
@@ -307,6 +327,25 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     position[query ? 'match' : 'browse'] = { row, left: el.scrollLeft, bottom }
     if (virtual) setFirst(Math.floor(row))
   }
+  const pendingMark = useRef<Branch | null>(null)
+  function revealMark() {
+    const el = scroller.current
+    if (!el || !pendingMark.current || pendingMark.current !== current) return
+    const line = el.querySelector('.tree-line[aria-current=true]')
+    if (!line) return
+    pendingMark.current = null
+    const mark = line.querySelector('mark')
+    if (!mark) return
+    const box = mark.getBoundingClientRect()
+    const left = box.left - el.getBoundingClientRect().left
+    if (left < 0 || left + box.width > el.clientWidth) {
+      el.scrollLeft += left - Math.max(0, (el.clientWidth - box.width) / 2)
+      remember(el)
+    }
+  }
+  // A jump can land outside the mounted virtual range. Measure only after
+  // the correct row is mounted, never on an ordinary user scroll.
+  useLayoutEffect(revealMark, [current, first])
   function reveal(target = current) {
     const el = scroller.current
     if (!el || !target) return
@@ -314,9 +353,10 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     if (index < 0) return
     const height = parseFloat(getComputedStyle(el).lineHeight)
     el.scrollTop = index * height - (el.clientHeight - height) / 2
-    const indent = json ? height : parseFloat(getComputedStyle(el).fontSize) * 1.5
-    el.scrollLeft = Math.max(0, (rows[index].depth + 3) * indent - el.clientWidth / 2)
+    el.scrollLeft = Math.max(0, (rows[index].depth + 3) * height - el.clientWidth / 2)
     remember(el)
+    pendingMark.current = term ? target : null
+    revealMark()
   }
   // Activity resumes layout effects when switching windows. A resume is not
   // a new search: restore the user's viewport, even if they scrolled away
@@ -349,6 +389,15 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     el.scrollTop = offset?.bottom ? el.scrollHeight : (offset?.row ?? 0) * parseFloat(getComputedStyle(el).lineHeight)
     el.scrollLeft = offset?.left ?? 0
     remember(el)
+    // On remount the details pane measures its width in a layout effect.
+    // Retry a clamped horizontal offset once the final viewport is known.
+    if (offset && el.scrollLeft < offset.left) {
+      const frame = requestAnimationFrame(() => {
+        el.scrollLeft = offset.left
+        remember(el)
+      })
+      return () => cancelAnimationFrame(frame)
+    }
   }, [tree, query, embeddedOnly, focus])
   useLayoutEffect(() => {
     position.cursor = cursor
@@ -360,6 +409,7 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   }, [cursor, results])
   function move(by: number) {
     if (!hits?.length) return
+    setInspected(undefined)
     const next = (cursor + by + hits.length) % hits.length
     moving.current = true
     if (!rows.some(({ item }) => item === hits[next])) setResults(expanded)
@@ -395,12 +445,13 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     setFirst(0)
   }
   if (!tree) return <div className="error">无法展开当前结构，请切换到代码视图。</div>
+  const searchHint = json ? '搜索键名、值或 JSONPath' : '搜索节点名、值或完整 XPath'
   return (
-    <div className={'tree tree-panel' + (json ? ' json-tree' : '')}>
+    <div className={'tree tree-panel ' + (json ? 'json-tree' : 'xml-tree')}>
       {!focusPath && <div className="tree-bar">
-        <div className="tree-search" title={(language === 'xml' ? '搜索键名或值' : '搜索键名或值，或输入 JSONPath，如 $.items[0].id') + ' (' + mod + ' F)'}>
+        <div className="tree-search" title={searchHint + (json ? '，如 $.items[0].id' : '，如 /orders/order[1]/@id') + ' (' + mod + ' F)'}>
           <Search size={14} />
-          <input ref={input} aria-label="搜索键名或值" placeholder={language === 'xml' ? '搜索键名或值' : '搜索键名、值或 JSONPath'} value={search}
+          <input ref={input} aria-label="搜索键名或值" placeholder={searchHint} value={search}
             spellCheck={false} onChange={(event) => setSearch(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
@@ -457,8 +508,9 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
               const { item, depth, open, id, defaultOpen } = row
               // Keep the internal root key stable for existing draft fold paths.
               const name = json && !depth ? 'JSON' : item.name || '""'
+              const ordinal = item.xmlIndex ? '[' + item.xmlIndex + ']' : ''
               const folder = !!item.children?.length
-              const collection = json && (item.type === 'Object' || item.type === 'Array')
+              const collection = item.type === 'Object' || item.type === 'Array'
               const toggle = () => {
                 const toggles = new Map(folds.toggles)
                 if (open === defaultOpen) toggles.set(id, !open)
@@ -466,51 +518,49 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
                 setFolds({ mode: folds.mode, toggles })
               }
               const Kind = item.type === 'Array' ? Brackets : item.type === 'Object' ? Box : Diamond
-              const ToggleIcon = json ? open ? SquareMinus : SquarePlus : ChevronRight
-              const label = <><b>{highlight(name, term)}</b>
+              const ToggleIcon = open ? SquareMinus : SquarePlus
+              const label = <><b>{json && !depth ? name : highlight(name, term)}</b>
+                {ordinal && <span className="tree-index">{ordinal}</span>}
                 {collection ? (!open || !folder) && <span className="tree-size">({item.value.slice(1, -1)})</span>
                   : !item.embedded && <>
-                    {json && <span className="json-colon">:</span>}
+                    <span className="tree-colon">:</span>
                     <span className={'tree-' + item.type}>{item.children ? item.value : highlight(item.value, term)}</span>
                   </>}</>
               return (
                 <div key={start + index} className={'tree-line' + (folder ? '' : ' leaf')}
                   aria-current={current === item ? 'true' : undefined}
                   data-selected={selected === item || undefined}
-                  onClick={json && !focusPath ? () => setSelected(item) : undefined}
-                  onDoubleClick={json && folder ? event => {
+                  onClick={!focusPath ? () => select(item) : undefined}
+                  onDoubleClick={folder ? event => {
                     if (!(event.target as Element).closest('button')) toggle()
                   } : undefined}
                   onContextMenu={(event) => {
-                    if (!item.path) return
                     event.preventDefault()
                     event.stopPropagation()
-                    if (json && !focusPath) setSelected(item)
+                    if (!focusPath) select(item)
                     const target = event.currentTarget.querySelector<HTMLButtonElement>('.node-label')!
                     setSelection({ item, target, point: { x: event.clientX, y: event.clientY } })
                   }}>
-                  {json ? <Guides row={row} /> : <span className="tree-guides" style={{ width: depth * 1.5 + 'em' }} />}
+                  <Guides row={row} />
                   {folder && (
                     <button className="tree-arrow" aria-expanded={open} onClick={event => { event.stopPropagation(); toggle() }}
-                      aria-label={(open ? '折叠 ' : '展开 ') + name}>
+                      aria-label={(open ? '折叠 ' : '展开 ') + name + ordinal}>
                       <ToggleIcon size={14} />
                     </button>
                   )}
-                  {item.path ? (
-                    <button className="node-label" title={collection && folder ? '点击展开或折叠，右键查看节点操作' :
-                      item.xml ? '复制 XPath 或节点值' : focusPath ? '查看节点操作' : '点击查看节点详情，右键查看操作'}
-                      aria-expanded={collection && folder ? open : undefined}
-                      onClick={(event) => {
-                        if (collection && folder) {
-                          if (event.detail < 2) toggle()
-                        } else if (!json || focusPath) setSelection({ item, target: event.currentTarget })
-                      }}>
-                      {json && <Kind size={collection ? 14 : 11} className={'tree-kind kind-' + item.type} aria-hidden="true" />}
-                      {label}
-                    </button>
-                  ) : <button className="tree-range" onClick={toggle}>{label}</button>}
-                  {json && <button className="tree-more" title="节点操作" aria-label={'节点操作 ' + name}
-                    onClick={(event) => setSelection({ item, target: event.currentTarget })}><Ellipsis size={15} /></button>}
+                  <button className="node-label" title={collection && folder ? '点击展开或折叠，右键查看节点操作' :
+                    focusPath ? '查看节点操作' : '点击查看节点详情，右键查看操作'}
+                    aria-expanded={collection && folder ? open : undefined}
+                    onClick={(event) => {
+                      if (collection && folder) {
+                        if (event.detail < 2) toggle()
+                      } else if (focusPath) setSelection({ item, target: event.currentTarget })
+                    }}>
+                    <Kind size={collection ? 14 : 11} className={'tree-kind kind-' + item.type} aria-hidden="true" />
+                    {label}
+                  </button>
+                  <button className="tree-more" title="节点操作" aria-label={'节点操作 ' + name + ordinal}
+                    onClick={(event) => setSelection({ item, target: event.currentTarget })}><Ellipsis size={15} /></button>
                   {item.embedded && (folder ? (
                     <button className="tree-embedded" aria-expanded={open} title={open ? '折叠内嵌 JSON' : '展开内嵌 JSON'}
                       onClick={toggle}>{item.value}</button>
@@ -520,7 +570,7 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
             })}
           </div>
         </div>
-        {json && !focusPath && <TreeDetails item={selected} copy={copy} position={position} />}
+        {!focusPath && <TreeDetails item={selected} copy={copy} position={position} />}
       </div>
       {selection && <NodeMenu selection={selection} copy={copy} onOpenJson={onOpenJson}
         edit={onEditJson && originalJson !== undefined

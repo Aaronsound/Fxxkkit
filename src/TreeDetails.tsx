@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, PanelRightOpen, X } from 'lucide-react'
 import type { Branch } from './documentTree'
 import type { positionOf } from './treeView'
@@ -17,18 +17,22 @@ function boundary(text: string, offset: number) {
   return /[\uDC00-\uDFFF]/.test(text[offset]) ? offset - 1 : offset
 }
 
-function Details({ item, copy }: Omit<Props, 'position'>) {
-  const [page, setPage] = useState(-1)
+function Details({ item, copy, page: requestedPage, setPage }: Omit<Props, 'position'> & {
+  page: number
+  setPage: (page: number) => void
+}) {
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    setPage(-1)
     body.current?.scrollTo(0, 0)
   }, [item])
-  const raw = item?.raw ?? item?.value ?? ''
+  const raw = useMemo(() => item?.xml?.textContent ?? item?.raw ?? item?.value ?? '', [item])
   const total = Math.ceil(raw.length / pageSize)
   const container = item?.type === 'Object' || item?.type === 'Array'
-  const summary = container ? (item.type === 'Object' ? '对象' : '数组') + ' (' + item.children!.length + ')'
+  const summary = container ? (item.xml ? '元素' : item.type === 'Object' ? '对象' : '数组') + ' (' + item.children!.length + ')'
     : raw.length > 96 ? raw.slice(0, boundary(raw, 96)) + '…' : raw
+  const canPreview = container || summary !== raw
+  // The source may have become shorter while the code view was visible.
+  const page = canPreview ? Math.min(requestedPage, Math.max(0, total - 1)) : -1
   return (
     <div className="tree-details-body" ref={body}>
       <div className="tree-details-row tree-details-columns"><span>Key</span><span>Value</span></div>
@@ -38,14 +42,14 @@ function Details({ item, copy }: Omit<Props, 'position'>) {
           <span>{summary}</span>
         </div>
         <div className="tree-details-field">
-          {item.inner ? '内嵌 JSONPath' : 'JSONPath'}
-          <button aria-label="复制详情路径" title="复制 JSONPath" onClick={() => copy(item.path!)}>
+          {item.xml ? 'XPath' : item.inner ? '内嵌 JSONPath' : 'JSONPath'}
+          <button aria-label="复制详情路径" title={item.xml ? '复制 XPath' : '复制 JSONPath'} onClick={() => copy(item.path)}>
             <Copy size={13} />
           </button>
         </div>
         <code>{item.path}</code>
         <div className="tree-details-field">
-          {container || summary !== raw ? (
+          {canPreview ? (
             <button className="tree-details-preview" aria-expanded={page >= 0}
               onClick={() => setPage(page < 0 ? 0 : -1)}>{page < 0 ? '查看完整值' : '收起完整值'}</button>
           ) : '节点值'}
@@ -70,6 +74,16 @@ function Details({ item, copy }: Omit<Props, 'position'>) {
 
 export default function TreeDetails({ item, copy, position }: Props) {
   const root = useRef<HTMLDivElement>(null)
+  const previous = useRef(item)
+  const [page, setPage] = useState(position.detailsPage ?? -1)
+  function preview(n: number) {
+    position.detailsPage = n
+    setPage(n)
+  }
+  useLayoutEffect(() => {
+    if (previous.current !== item) preview(-1)
+    previous.current = item
+  }, [item])
   const [space, setSpace] = useState(0)
   const [open, setOpen] = useState(position.detailsOpen ?? true)
   const [preferred, setPreferred] = useState(position.detailsWidth)
@@ -118,7 +132,7 @@ export default function TreeDetails({ item, copy, position }: Props) {
         <div className="tree-details-heading">节点详情
           <button aria-label="关闭节点详情" title="关闭节点详情" onClick={() => toggle(false)}><X size={14} /></button>
         </div>
-        <Details item={item} copy={copy} />
+        <Details item={item} copy={copy} page={page} setPage={preview} />
       </>}
     </div>
   )

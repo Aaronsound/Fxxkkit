@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import type { QuickDraft, QuickWindow } from './draftStore'
+import { useCallback, useEffect, useState } from 'react'
+import { hasQuickInput, type QuickDraft, type QuickWindow } from './draftStore'
 import { copyFolds, type TreeView } from './treeView'
 
 function copyStep<T extends TreeView>(step: T) {
@@ -7,6 +7,10 @@ function copyStep<T extends TreeView>(step: T) {
 }
 
 const first = { key: 'quick-1' }
+function unfinished(item: QuickWindow) {
+  return !item.submitted && !item.temporary && !item.generator &&
+    !!(item.draft?.filename || hasQuickInput(item.draft))
+}
 // Only used when mounting a generator. Neither its parameters nor its output
 // belong in the document draft, recovery history or a duplicated generator.
 type WindowItem = QuickWindow & { launch?: { origin: string; option: string } }
@@ -25,10 +29,22 @@ export function useQuickWindows() {
     setVault((old) => old === 'active' ? 'locked' : old)
     setState((old) => {
       // An unfinished input stays accessible via 新建窗口 without becoming a tab.
-      const pending = old.items.find((item) => !item.submitted && !!item.temporary === temporary)
+      const pending = (!temporary && old.items.find(unfinished)) ||
+        old.items.find((item) => !item.submitted && !!item.temporary === temporary)
       if (pending) return { ...old, current: pending.key }
       const key = 'quick-' + old.next
       return { items: [...old.items, { key, temporary }], current: key, next: old.next + 1 }
+    })
+  }
+
+  function recover(draft: QuickDraft) {
+    setVault(old => old === 'active' ? 'locked' : old)
+    setState(old => {
+      const current = 'quick-' + old.next
+      // A recovered input may never have been run. Keep any other unfinished
+      // input intact and let the window picker reach both without executing.
+      const submitted = draft.submitted ?? !!draft.name
+      return { current, next: old.next + 1, items: [...old.items, { key: current, draft, submitted }] }
     })
   }
 
@@ -84,7 +100,7 @@ export function useQuickWindows() {
       const draft = { ...copyStep(source), steps: source.steps?.map(copyStep), future: source.future?.map(copyStep),
         name, submitted: true }
       const items = [...old.items]
-      items.splice(at + 1, 0, { ...original, key: current, draft, launch: undefined })
+      items.splice(at + 1, 0, { ...original, key: current, draft, launch: undefined, clearUndo: undefined })
       return { items, current, next: old.next + 1 }
     })
   }
@@ -130,7 +146,20 @@ export function useQuickWindows() {
     })
   }
 
-  const update = useCallback((key: string, draft: QuickDraft, generator?: string) => {
+  // Hidden editors suspend their effects. Retire their close snapshots even
+  // when the user never switches back to the cleared tab.
+  const deadline = state.items.reduce((at, item) => Math.min(at, item.clearUndo?.expiresAt ?? Infinity), Infinity)
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return
+    const timer = window.setTimeout(() => {
+      const now = Math.max(Date.now(), deadline)
+      setState(old => ({ ...old, items: old.items.map(item => item.clearUndo && item.clearUndo.expiresAt <= now
+        ? { ...item, clearUndo: undefined } : item) }))
+    }, Math.max(0, deadline - Date.now()))
+    return () => clearTimeout(timer)
+  }, [deadline])
+
+  const update = useCallback((key: string, draft: QuickDraft, generator?: string, clearUndo?: QuickWindow['clearUndo']) => {
     setState((old) => {
       const item = old.items.find((item) => item.key === key)
       if (!item) return old
@@ -140,11 +169,12 @@ export function useQuickWindows() {
         item.draft?.tree === draft.tree && item.draft?.treeFolds === draft.treeFolds && item.draft?.paused === draft.paused &&
         item.draft?.folded === draft.folded && item.draft?.detecting === draft.detecting &&
         item.draft?.saved === draft.saved && item.draft?.future === draft.future && item.draft?.edited === draft.edited
-      if (item.generator === generator && (generator || unchanged)) return old
+      if (item.generator === generator && item.clearUndo === clearUndo && (generator || unchanged)) return old
       const next = {
         ...item,
         draft: generator ? item.draft : { ...draft, name: item.draft?.name, submitted: item.submitted },
         generator,
+        clearUndo,
         launch: generator ? item.launch : undefined,
       }
       return { ...old, items: old.items.map((item) => item.key === key ? next : item) }
@@ -195,8 +225,9 @@ export function useQuickWindows() {
     setState({ items, current, next })
   }
 
+  const pending = state.items.filter(unfinished)
   return {
-    ...state, vault, setVault, select, create, close, update, saved, submit, rename, restore,
+    ...state, pending, vault, setVault, select, create, close, update, saved, submit, rename, restore, recover,
     openFiles, duplicate, reorder, closeOthers, generate,
   }
 }

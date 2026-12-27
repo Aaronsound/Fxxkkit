@@ -17,6 +17,32 @@ export type ToolTab = EditorSettings & TreeView & {
 
 type Session = { tabs: ToolTab[]; current: Destination; nextKey: number }
 
+// The original text is session-only. Keep it off the object written to
+// IndexedDB, even when an edited file is duplicated or brought from quick mode.
+const originals = new WeakMap<Partial<Draft>, string>()
+export function withFileBaseline<T extends Partial<Draft>>(draft: T, text?: string) {
+  if (draft.filename && text !== undefined) originals.set(draft, text)
+  return draft
+}
+
+function openedDraft(draft: Draft, source?: Partial<Draft>) {
+  // A restored, edited draft has no known original. Never treat its current
+  // text as clean merely because it has a filename.
+  return withFileBaseline(draft, draft.touched ? source && originals.get(source) : draft.input)
+}
+
+function editedDraft(previous: Draft, change: Partial<Draft>) {
+  const draft = { ...previous, ...change }
+  const original = originals.get(previous)
+  if (original !== undefined) {
+    // Clear detaches the filename; undo can restore it. Both CodeMirror's
+    // native undo and paged history come through this update.
+    originals.set(draft, original)
+    if (draft.filename && change.input !== undefined) draft.touched = draft.input !== original
+  }
+  return draft
+}
+
 export function numbered(tab: ToolTab) {
   return tab.number > 1 && tab.name === tools[tab.id].name + ' ' + tab.number
 }
@@ -49,7 +75,7 @@ export function useTabs(defaults: EditorSettings) {
       // Reuse the sidebar position, never the previous editor or its pending saves.
       // If the tab changed while the file was being read, open a separate one.
       if (placeholder && state.current === placeholder.key && state.tabs.includes(placeholder)) {
-        const next = { ...placeholder, key, treeFolds: undefined, draft: { ...placeholder.draft, ...initial } }
+        const next = { ...placeholder, key, treeFolds: undefined, draft: openedDraft({ ...placeholder.draft, ...initial }, initial) }
         return {
           tabs: state.tabs.map((tab) => tab === placeholder ? next : tab),
           current: key,
@@ -72,7 +98,7 @@ export function useTabs(defaults: EditorSettings) {
         id,
         number,
         name,
-        draft: { ...draft, ...initial },
+        draft: openedDraft({ ...draft, ...initial }, original?.draft ?? initial),
         temporary,
         indent: original?.indent ?? defaults.indent,
         wrap: original?.wrap ?? defaults.wrap,
@@ -121,7 +147,7 @@ export function useTabs(defaults: EditorSettings) {
       ...state,
       tabs: state.tabs.map((tab) =>
         tab.key === key
-          ? { ...tab, ...change, draft: change.draft ? { ...tab.draft, ...change.draft } : tab.draft }
+          ? { ...tab, ...change, draft: change.draft ? editedDraft(tab.draft, change.draft) : tab.draft }
           : tab,
       ),
     }))
@@ -139,7 +165,8 @@ export function useTabs(defaults: EditorSettings) {
         let n = 1
         while (state.tabs.some((item) => item !== tab && item.name === name)) name = filename + ' ' + ++n
       }
-      const next = { ...tab, name, draft: { ...tab.draft, filename, touched: tab.draft.input !== content } }
+      const draft = withFileBaseline({ ...tab.draft, filename, touched: tab.draft.input !== content }, content)
+      const next = { ...tab, name, draft }
       return { ...state, tabs: state.tabs.map((item) => item === tab ? next : item) }
     })
   }

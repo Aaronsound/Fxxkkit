@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Files } from 'lucide-react'
-import { DraftStore, hasQuickInput, type DraftInfo, type DraftSet } from './draftStore'
+import { DraftStore, hasQuickInput, type DraftBody, type DraftInfo, type DraftRow, type DraftSet } from './draftStore'
+import DraftManager from './DraftManager'
 import { Modal } from './ui'
 
 function count({ tabs, quick }: DraftSet) {
@@ -13,6 +15,8 @@ export function useDrafts(
   enabled: boolean,
   snapshot: DraftSet,
   restore: (data: DraftSet) => void,
+  recover: (doc: DraftBody) => void,
+  visit: (row: DraftRow) => void,
   notify: (message: string) => void,
 ) {
   const [store] = useState(() => new DraftStore())
@@ -20,6 +24,8 @@ export function useDrafts(
   const [pending, setPending] = useState<DraftInfo[]>([])
   const [failed, setFailed] = useState(false)
   const [restored, setRestored] = useState('')
+  const [manager, setManager] = useState(false)
+  const moving = useRef(false)
   const latest = useRef(snapshot)
   const timer = useRef(0)
   const active = useRef(false)
@@ -27,7 +33,7 @@ export function useDrafts(
   const flush = useCallback(() => {
     clearTimeout(timer.current)
     timer.current = 0
-    if (active.current) store.write(latest.current).catch(() => setFailed(true))
+    if (active.current && !moving.current) store.write(latest.current).catch(() => setFailed(true))
   }, [store])
   const schedule = useCallback(
     (immediate: boolean) => {
@@ -112,12 +118,51 @@ export function useDrafts(
     }
   }
 
+  const openManager = () => {
+    setPending([])
+    setManager(true)
+  }
+  const inspect = useCallback(async () => {
+    if (!active.current) return []
+    if (timer.current) {
+      clearTimeout(timer.current)
+      timer.current = 0
+      await store.write(latest.current)
+    }
+    return store.inspect()
+  }, [store])
+  async function manage(row: DraftRow, discard: boolean) {
+    if (!active.current) throw new Error('自动保存已关闭')
+    if (!discard && row.live) {
+      setManager(false)
+      visit(row)
+      return
+    }
+    await store.manage(row, () => latest.current, discard ? undefined : doc => {
+      // Let the existing window reducers assign fresh IDs. The store writes
+      // their merged snapshot in the same transaction that removes the old copy.
+      moving.current = true
+      try {
+        flushSync(() => recover(doc))
+      } finally {
+        moving.current = false
+      }
+    })
+    if (!discard) {
+      setManager(false)
+      notify('已恢复草稿')
+    }
+  }
+
   return {
     dirtyCount: count(snapshot),
     restored,
     failed,
-    prompt: enabled && pending.length > 0 && (
-      <Recovery key={pending[0].id} pending={pending} choose={choose} defer={() => setPending([])} />
+    openManager,
+    prompt: manager ? (
+      <DraftManager enabled={enabled} ready={ready} failed={failed} inspect={inspect} manage={manage} close={() => setManager(false)} />
+    ) : enabled && pending.length > 0 && (
+      <Recovery key={pending[0].id} pending={pending} choose={choose} defer={() => setPending([])} openManager={openManager} />
     ),
   }
 }
@@ -126,10 +171,12 @@ function Recovery({
   pending,
   choose,
   defer,
+  openManager,
 }: {
   pending: DraftInfo[]
   choose: (info: DraftInfo, discard: boolean) => Promise<void>
   defer: () => void
+  openManager: () => void
 }) {
   const [index, setIndex] = useState(0)
   const [discard, setDiscard] = useState(false)
@@ -173,9 +220,10 @@ function Recovery({
         </div>
       </div>
       <p>
-        {discard ? '本机的这些草稿将被删除，无法撤销。' : '恢复后可以继续编辑。按 Esc 可留到下次恢复。'}
+        {discard ? '本机的这些草稿将被删除，无法撤销。' : '可全部恢复，也可在草稿箱里逐份查看。按 Esc 稍后处理。'}
       </p>
       <footer>
+        {!discard && <button className="subtle" disabled={busy} onClick={openManager}>草稿箱</button>}
         <button className="button" disabled={busy} onClick={() => setDiscard(!discard)}>
           {discard ? '取消' : '丢弃草稿'}
         </button>

@@ -1,5 +1,5 @@
 import { Activity, useEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, Search, PanelLeft, PanelLeftOpen, Pencil, Plus, Settings2, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, Search, PanelLeft, PanelLeftOpen, Pencil, Plus, Settings2, SquarePen, X, XCircle } from 'lucide-react'
 import { adjacent } from './WindowPicker'
 import { mod } from './catalog'
 import QuickMode from './QuickMode'
@@ -18,6 +18,7 @@ type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualF
   windows: ReturnType<typeof useQuickWindows>
   logo: ReactNode
   charmShortcut: ReactNode
+  draftShortcut: ReactNode
   visible: boolean
   onExit: () => void
   onSettings: () => void
@@ -41,8 +42,17 @@ function needsConfirmation(item: QuickWindow) {
   return hasQuickInput(item.draft) || !!(item.submitted && item.generator)
 }
 
+// Capture before the prompt opens. A slow confirmation should still reopen
+// the original input, without transferring any write handle or editor history.
+function snapshotForClose(item: QuickWindow): QuickWindow {
+  const undo = item.clearUndo
+  if (!undo) return item
+  if (undo.expiresAt <= Date.now()) return { ...item, clearUndo: undefined }
+  return { ...item, clearUndo: undefined, draft: { ...undo.draft, name: item.draft?.name, submitted: item.submitted } }
+}
+
 export default function QuickWindows({
-  windows, visible, logo, charmShortcut, onExit, onSettings, notify, ask, remember, onPick, ...props
+  windows, visible, logo, charmShortcut, draftShortcut, onExit, onSettings, notify, ask, remember, onPick, ...props
 }: Props) {
   const { items, current, vault, setVault, select, create, close, update, submit, rename } = windows
   const [renaming, setRenaming] = useState<string>()
@@ -58,6 +68,10 @@ export default function QuickWindows({
   const selected = inVault ? 'vault' : current
   const activeWindow = items.find((item) => item.key === selected)
   const temporary = !!activeWindow?.temporary
+  const resume = windows.pending.some(item => item.key !== selected)
+  const createOrResume = () => windows.pending.length > 1 ? onPick() : create()
+  const newLabel = resume ? '继续输入' : '新建窗口'
+  const NewIcon = resume ? SquarePen : Plus
   const pendingTemp = items.find((item) => item.temporary && !item.submitted)
   const tempAction = pendingTemp?.draft?.filename || hasQuickInput(pendingTemp?.draft) ? '继续临时输入' : '新建临时窗口'
   const openTemp = () => navigate(() => create(true))
@@ -96,8 +110,9 @@ export default function QuickWindows({
 
   function closeWindow(key: string) {
     if (key === 'vault') return setVault('closed')
-    const item = items.find((item) => item.key === key)
-    if (!item) return
+    const source = items.find((item) => item.key === key)
+    if (!source) return
+    const item = snapshotForClose(source)
     const run = () => {
       remember([item])
       close(key)
@@ -109,13 +124,15 @@ export default function QuickWindows({
         ? '临时窗口不保存草稿。关闭后，输入和结果无法恢复。'
         : item.generator
           ? '生成结果不会保存，关闭后无法恢复。'
-          : '关闭后会清除本地草稿。本次运行期间可按 ' + mod + ' Shift T 恢复最近关闭的普通窗口。',
+          : item !== source
+            ? '刚刚清空了输入。关闭后，本次运行期间可按 ' + mod + ' Shift T 恢复清空前的内容。'
+            : '关闭后会清除本地草稿。本次运行期间可按 ' + mod + ' Shift T 恢复最近关闭的普通窗口。',
       action: '关闭窗口',
       run,
     })
   }
   function closeOthers(key: string) {
-    const others = opened.filter((item) => item.key !== key)
+    const others = opened.filter((item) => item.key !== key).map(snapshotForClose)
     const run = () => {
       remember(others)
       windows.closeOthers(key)
@@ -144,10 +161,11 @@ export default function QuickWindows({
     function shortcut(event: KeyboardEvent) {
       if (!visible || renaming || event.defaultPrevented || event.isComposing || event.altKey ||
         document.querySelector('dialog[open]')) return
-      if (event.ctrlKey && event.key === 'Tab' && keys.length) {
+      if (event.ctrlKey && event.key === 'Tab' && (keys.length || windows.pending.length > 1)) {
         event.preventDefault()
         setContext(undefined)
-        const next = adjacent(keys, selected, event.shiftKey)
+        const cycle = [...keys, ...windows.pending.map(item => item.key)]
+        const next = adjacent(cycle, selected, event.shiftKey)
         navigate(() => next === 'vault' ? setVault('active') : select(next))
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyW') {
         event.preventDefault()
@@ -269,14 +287,16 @@ export default function QuickWindows({
             <IconButton label="收起窗口列表" icon={PanelLeft} run={() => setCollapsed(true)} />
           </div>
           <div className="quick-new-group">
-            <button className="quick-new" onClick={() => navigate(() => create())} title="新建窗口">
-              <Plus size={17} />新建窗口
+            <button className="quick-new" onClick={() => navigate(createOrResume)}
+              title={resume ? '回到尚未执行的输入' : newLabel} data-resume={resume || undefined}>
+              <NewIcon size={17} />{newLabel}
             </button>
             {newMenu}
           </div>
           <div ref={list} className="quick-list" aria-label="已打开的窗口" {...sort.list(0)}>
             {keys.map(windowRow)}
           </div>
+          {draftShortcut}
           <div className="side-bottom">
             <button onClick={onSettings}><Settings2 size={17} />设置</button>
             {charmShortcut}
@@ -289,10 +309,11 @@ export default function QuickWindows({
         {collapsed && !props.focused && (
           <header>
             <IconButton label="展开窗口列表" icon={PanelLeftOpen} run={() => setCollapsed(false)} />
-            <IconButton label="新建窗口" icon={Plus} run={() => create()} />
+            <IconButton label={newLabel} className={resume ? 'quick-resume' : ''} icon={NewIcon} run={createOrResume} />
             {newMenu}
             {temporaryLabel}
             <div className="spacer" />
+            {draftShortcut}
             <button className="subtle" aria-label="返回工作区" onClick={onExit}><ArrowLeft size={15} />返回工作区</button>
             {charmShortcut}
             <IconButton label="设置" icon={Settings2} run={onSettings} />

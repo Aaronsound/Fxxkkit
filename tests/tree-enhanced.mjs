@@ -95,6 +95,8 @@ try {
   await button('选择操作').getByText('XML 格式化').waitFor()
   await button('执行').click()
   await page.getByRole('group', { name: 'XML 视图' }).getByText('树形').click()
+  assert.equal(await label('@id').count(), 0)
+  await label('order').last().click()
   assert.equal(await copy(label('@id').last(), '复制 XPath'), '/orders/order[2]/@id')
 
   await button('返回工作区').click()
@@ -110,6 +112,8 @@ try {
   await button('orders.xml').waitFor()
   await page.locator('.output-pane:visible .valid').waitFor()
   await button('树形').click()
+  assert.equal(await label('@id').count(), 0)
+  await label('order').last().click()
   assert.equal(await copy(label('@id').last(), '复制 XPath'), '/orders/order[2]/@id')
   assert.equal(await copy(label('@id').last(), '复制节点值'), '11')
   await search.fill('bob')

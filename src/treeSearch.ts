@@ -9,15 +9,21 @@ function containsIdentity(object: Branch, key: string, identity: string): boolea
 export function matches(root: Branch, search: string, embeddedOnly = false) {
   if (!search) return
   const byPath = !root.xml && /^\$(?:$|\.|\[)/.test(search)
-  const query = byPath ? '' : search.toLowerCase()
+  // Accept the absolute XPath shown by the details pane as a literal address.
+  // Other slash-prefixed text (URLs, file paths) still searches node values.
+  const xpath = root.xml && (search === root.path || search.startsWith(root.path + '/'))
+  const query = byPath || xpath ? '' : search.toLowerCase()
   const steps = byPath ? selectors(search) : undefined
   const hits: Branch[] = []
   const included = new Set<Branch>()
   let outerCount = 0
   let innerCount = 0
   function find(item: Branch, parentMatched: boolean, depth: number) {
-    const match = item.type !== 'Range' && (byPath ? depth === steps?.length :
-      item.name.toLowerCase().includes(query) || (!item.children && item.value.toLowerCase().includes(query)))
+    // The internal JSON root name is not a field. Its scalar value, a real
+    // key named "root" and the actual XML document element remain searchable.
+    const match = byPath ? depth === steps?.length : xpath ? item.path === search :
+      ((item !== root || !!root.xml) && item.name.toLowerCase().includes(query)) ||
+      (!item.children && item.value.toLowerCase().includes(query))
     // An encoded JSON string has its own root. Count matching relative
     // paths separately, never implicitly navigate into a different document.
     if (match && byPath) {
@@ -42,7 +48,7 @@ export function matches(root: Branch, search: string, embeddedOnly = false) {
     return keep
   }
   if (!byPath || steps) find(root, false, 0)
-  const empty = !byPath ? '没有匹配的键名或值' :
+  const empty = xpath ? '没有匹配的 XPath' : !byPath ? '没有匹配的键名或值' :
     !steps ? '请输入有效的 JSONPath，如 $.items[0].id' :
     embeddedOnly ? '内嵌 JSON 中没有匹配的路径' :
     innerCount ? '当前文档无匹配，可切换到「内嵌 JSON」查看' : '没有匹配的 JSONPath'

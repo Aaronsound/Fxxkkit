@@ -203,7 +203,7 @@ try {
   await page.keyboard.press('ControlOrMeta+Shift+t')
   await active.getByText('right.JSON').waitFor()
   assert.equal(await input.inputValue(), pair[1][1])
-  await button('新建窗口').click()
+  await button('继续输入').click()
   assert.equal(await input.inputValue(), '{"ordinary":"pending"}')
   await checkPrivacy()
   assert.deepEqual(errors, [])

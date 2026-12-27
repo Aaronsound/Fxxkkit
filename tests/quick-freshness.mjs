@@ -96,7 +96,7 @@ try {
   await page.locator('.quick-tab:visible').click()
   await button('选择操作').getByText('JSON 压缩', { exact: true }).waitFor()
   await page.evaluate(() => window.releaseJob())
-  await button('新建窗口').click()
+  await button('继续输入').click()
   await button('选择操作').getByText('XML 格式化', { exact: true }).waitFor()
   await button('执行').click()
   assert.ok((await copyResult()) === '<root>\n  <item>' + body + '</item>\n</root>', '切回窗口应能处理整份 XML')

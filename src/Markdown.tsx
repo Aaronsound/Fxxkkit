@@ -4,7 +4,7 @@ import {
 } from 'react'
 import { Bold, CodeXml, Heading2, Italic, Link2, List, ListOrdered, Quote } from 'lucide-react'
 import DOMPurify from 'dompurify'
-import { markdownContext, markdownHtml } from './markdownPage'
+import { markdownContext, markdownHtml, taskPrefix } from './markdownPage'
 import { mac, mod } from './catalog'
 import { formatMarkdown } from './markdownFormat'
 import { usePageTextarea, type ReplacePage } from './TextPages'
@@ -105,31 +105,79 @@ function sanitize(html: string) {
   })
 }
 
-type PreviewProps = Pick<ComponentProps<'article'>, 'ref' | 'onScroll' | 'className'> & {
+type PreviewProps = Pick<ComponentProps<'article'>, 'onScroll' | 'className'> & {
+  ref: RefObject<HTMLElement | null>
+  editor: RefObject<HTMLTextAreaElement | null>
+  onChange: ReplacePage
   source: string
   value: string
   start: number
 }
 
-export function MarkdownPreview({ source, value, start, ...props }: PreviewProps) {
+export function MarkdownPreview({ source, value, start, ref, editor, onChange, ...props }: PreviewProps) {
   const before = source.slice(0, start)
   // Edits in the current slice don't invalidate its preceding block context.
   const context = useMemo(() => markdownContext(before), [before])
   const midLine = !!start && !/[\r\n]/.test(source[start - 1])
   const continues = start + value.length < source.length && !/[\r\n]$/.test(value)
-  const html = useMemo(() => sanitize(markdownHtml(value, context, midLine, continues)),
+  const html = useMemo(() => ({ __html: sanitize(markdownHtml(value, context, midLine, continues)) }),
     [value, context, midLine, continues])
+  const restore = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    const controls = ref.current?.querySelectorAll<HTMLElement>(`span[data-task^="${taskPrefix}"]`)
+    controls?.forEach(control => {
+      control.tabIndex = 0
+      control.title = control.ariaChecked === 'true' ? '标为未完成' : '标为完成'
+      const text = control.parentElement?.textContent?.trim().split('\n', 1)[0]
+      if (text) control.ariaLabel = text
+    })
+    restore.current?.()
+    restore.current = null
+  }, [html, ref])
+
+  function toggle(target: HTMLElement) {
+    const id = target.dataset.task
+    if (!id?.startsWith(taskPrefix)) return
+    const offset = Number(id.slice(taskPrefix.length))
+    if (!/^\[[ xX]\]$/.test(value.slice(offset - 1, offset + 2))) return
+    // The marker is exactly one character. Keep the editor selection and
+    // position while replacing the preview DOM, including keyboard focus.
+    const area = editor.current
+    const range = area && [area.selectionStart, area.selectionEnd, area.selectionDirection] as const
+    const scroll = area?.scrollTop ?? 0
+    restore.current = () => {
+      if (area && range) {
+        area.setSelectionRange(...range)
+        area.scrollTop = scroll
+      }
+      ref.current?.querySelector<HTMLElement>(`[data-task="${id}"]`)?.focus({ preventScroll: true })
+    }
+    onChange(value.slice(0, offset) + (value[offset] === ' ' ? 'x' : ' ') + value.slice(offset + 1))
+  }
   return (
     <article
       {...props}
+      ref={ref}
       aria-label="Markdown 预览"
+      onKeyDown={event => {
+        if (event.key !== ' ' && event.key !== 'Enter') return
+        const target = event.target as HTMLElement
+        if (!target.dataset.task?.startsWith(taskPrefix)) return
+        event.preventDefault()
+        if (!event.repeat) toggle(target)
+      }}
       onClick={(event) => {
-        const anchor = (event.target as Element).closest('a')
+        const target = event.target as HTMLElement
+        if (target.dataset.task?.startsWith(taskPrefix)) {
+          event.preventDefault()
+          return toggle(target)
+        }
+        const anchor = target.closest('a')
         if (!anchor) return
         event.preventDefault()
         if (anchor.href) window.open(anchor.href, '_blank', 'noopener,noreferrer')
       }}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={html}
     />
   )
 }
@@ -322,6 +370,8 @@ export default function Markdown({
               value={value}
               start={start}
               ref={preview}
+              editor={editor}
+              onChange={onChange}
               onScroll={(event) => scrollPane(event.currentTarget, editor.current)}
               className="md-render"
             />

@@ -13,6 +13,10 @@
   border: 0;
   background: transparent;
 }
+.quick-new-group .quick-new[data-resume],
+.quick-shell header .quick-resume {
+  color: var(--accent);
+}
 .quick-new-group:has(button:hover),
 .quick-new-group:focus-within {
   border-color: var(--accent);

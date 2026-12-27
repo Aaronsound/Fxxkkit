@@ -1,32 +1,54 @@
 <div align="center">
   <img alt="Fxxkkit" src="src/brand.png" width="88" />
   <h1>Fxxkkit</h1>
-  <p>macOS 和 Windows 离线开发工具箱 · JSON 查看与对比、数据转换、文档编辑和账号管理</p>
+  <p>macOS 和 Windows 离线开发工具箱 · JSON 与 XML 树形查看、数据转换、Markdown 待办和本地密码库</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.10.0">下载 v0.10.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.11.0">下载 v0.11.0</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
 </div>
 
-**Fxxkkit** 是一款面向 macOS 和 Windows 的离线开发工具箱。把接口响应粘贴到极简模式，按 Enter 就能在左侧保留原文、右侧查看结果。需要对照多份数据时，可以开多个窗口，分别查看 JSON 树、搜索字段，或直接对比两份响应。工具箱还支持 XML 格式化、Base64 编解码、CSV 转换、时间戳换算、Markdown 编辑和本地加密密码库。
+**Fxxkkit** 把接口联调时常用的工具放在一个离线桌面应用里。粘贴一段响应，按 Enter，左侧保留原文，右侧显示结果。可以打开多个窗口，分别查看 JSON、XML 或对比两次请求的返回值。工具箱还支持 Base64、URL、CSV、时间戳转换、Markdown 编辑和本地加密密码库。
 
-**v0.10.0** 让长数组更容易浏览。展开 `orders (300)` 即可连续查看 300 笔订单，点一个字段就能复制完整值或 JSONPath。每个窗口独立记住浏览位置，退出搜索后回到原来的行。[查看本版更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.10.0)
+**v0.11.0** 支持在 Markdown 预览里直接勾选待办，在 XML 树里按完整 XPath 找到节点，还能从草稿箱单独恢复一份文档。[查看本版更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.11.0)
 
 ## 下载与安装
 
-| 平台 | 下载 v0.10.0 | 安装方式 |
+| 平台 | 下载 v0.11.0 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/Fxxkkit-0.10.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/Fxxkkit-0.10.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/Fxxkkit-0.10.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.10.0/SHA256SUMS-0.10.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/SHA256SUMS-0.11.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.10.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.10.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.11.0-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.11.0-Windows-x64-Setup.exe -Algorithm SHA256`
+
+## 用 Markdown 记录待办
+
+在极简模式打开[订单联调清单](examples/tasks.md)，或直接粘贴下面的内容。默认开启智能识别，按 Enter 即可分栏预览。
+
+```markdown
+- [x] 确认测试环境的回调地址
+- [ ] 验证重复通知只扣款一次
+- [ ] 核对退款后的订单状态
+```
+
+勾选右侧第二项，左侧原文中的 `[ ]` 会变成 `[x]`。再次点击可取消，也可以用 Tab 选中复选框后按空格。两种模式都支持撤销和重做，代码块里的示例保持原样。
+
+![勾选第二条待办后，左侧 Markdown 标记同步更新](preview/fxxkkit-tasks.png)
+
+## 用 XPath 定位 XML 节点
+
+在极简模式打开[发货清单](examples/shop.xml)，按 Enter 格式化，切换到「树形」。默认只展开根节点 `shop`。展开 `orders` 和 `order[2]`，点 `@id` 即可查看第二笔订单的编号 `ORD-002`，也可以从右侧复制属性值或完整 XPath。
+
+![XML 树形视图中第二笔订单的编号与 XPath](preview/fxxkkit-xml.png)
+
+将 `/shop/orders/order[2]/shipping/city` 粘贴到树形搜索框，即可定位到「广州」。这里支持详情栏显示的完整路径，也可以直接搜索节点名称或值。切换窗口后，展开状态和选中节点分别保留。
 
 ## 从 300 笔订单里找到一条记录
 
@@ -44,7 +66,11 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 2. 右键点击左侧窗口，选择「复制窗口」。在副本的搜索框里按 Esc，回到搜索前的位置，再展开第一笔订单的 `address`，可以看到收货城市是杭州。
 3. 切回原窗口，搜索仍停在第 300 项。点「在工作区打开」也会带上当前搜索和展开状态，之后可在两个视图中分别浏览。
 
-如果接口返回的字符串中还嵌了一份 JSON，在搜索框输入 JSONPath 后可以选择「当前文档」或「内嵌 JSON」，分别查看同名字段。
+如果接口返回的字符串中还嵌了一份 JSON，在搜索框输入 JSONPath 后可以选择「当前文档」或「内嵌 JSON」，分别查看同名字段。切换匹配项时，树形视图会滚到高亮处，右侧详情和复制内容也会跟着切换。输入 `root` 只匹配实际的字段或值，输入 `$` 可选中根节点。
+
+### 提取 JSON 键名
+
+打开[带 BOM 的商品示例](examples/columns.json)，按 Enter，然后在「JSON 操作」中选择「JSON 键名列表」。结果为 `["商品", "10", "2", "0", "规格"]`。键名按首次出现的顺序排列，重复键只列一次，嵌套对象里的「尺寸」不会混入结果。
 
 ## 从日志里还原 JSON
 
@@ -115,13 +141,13 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | --- | --- |
 | JSON 和 XML | 格式化、压缩、校验、定位错误。树形视图可搜索键名或值，复制字段值、JSONPath 或 XPath。在 JSON 树搜索框输入 `$.orders[*].status` 可逐项定位订单状态，右键可编辑节点或在新窗口打开。 |
 | JSON 整理 | 递归排序键名、展开内嵌 JSON、转义与还原字符串、提取键名、与 CSV 互转。 |
-| Markdown 和文本 | [Markdown 分栏](preview/fxxkkit-markdown.png)支持双向同步滚动。再次点击格式按钮可取消格式。预览显示任务勾选状态和图片说明，不加载外部图片。长文档翻段时保留预览模式，跨段显示代码块、重复表头并延续有序列表编号。文本支持逐行去重、排序和大小写转换。 |
+| Markdown 和文本 | [Markdown 分栏](preview/fxxkkit-markdown.png)支持双向同步滚动。再次点击格式按钮可取消格式。可直接勾选待办。预览仅显示图片说明，不加载外部图片。长文档翻段时保留预览模式，跨段显示代码块、重复表头并延续有序列表编号。文本支持逐行去重、排序和大小写转换。 |
 | 全文编辑 | 工作区可以跨段查找和替换，保留 CRLF 换行。每个窗口单独撤销和重做，包括批量替换、修改树节点和应用 Markdown 格式。 |
 | 编码和实用工具 | Base64、URL、Unicode、HTML 实体、时间戳和进制转换，生成 UUID、密码或计算 SHA 摘要。 |
 | 同时处理多份内容 | 多次打开同一工具，拖动侧栏排序，双击重命名，右键复制窗口或关闭其他窗口。拖入多个文件可分别打开。 |
 | 大文件 | 支持单个文件最大 20 MiB，建议使用 UTF-8。长文本分段编辑，复制和保存使用全文。JSON、XML 结果超过 2,097,152 个字符时使用分段代码视图。JSON 对比中，超过该限制的一侧仍可定位源码和复制路径。 |
 
-可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。在极简模式中，首次执行后输入才会出现在左侧列表。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
+可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。在极简模式中，首次执行后输入才会出现在左侧列表。切走后如果还没执行，点左上角「继续输入」或在窗口搜索中输入「草稿」即可找回。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
 
 ## 窗口与快捷键
 
@@ -152,15 +178,21 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 - 默认按扩展名打开 JSON、XML、CSV 和 Markdown。开启智能识别后，两种模式也会根据内容识别日志中的日期、转义 JSON、URL 参数和 HTML 实体。从「全部工具」打开无法识别的文本时，默认显示文本统计。
 - 两种模式都会根据解码结果选择扩展名。普通日志保存为 `.txt`，有效的 JSON 对象、数组和 XML 文档分别保存为 `.json` 和 `.xml`。极简模式沿用原文件主名。
 - 桌面版 Markdown 首次保存时选择位置，之后在同一窗口直接保存。若其他程序已修改目标文件，会重新确认位置。
-- 在极简模式误点清空后，5 秒内撤销可恢复原文、选区、编辑记录和已确认的 Markdown 保存位置。
+- 在极简模式误点清空后，5 秒内撤销可恢复原文、选区、编辑记录和已确认的 Markdown 保存位置。清空未保存的内容后，在这 5 秒内发起关闭会先提醒。确认关闭普通窗口后，本次运行期间可用 `⇧⌘T` 或 `Ctrl+Shift+T` 恢复清空前的原文。
 - 在工作区撤销清空时，文件名和换行格式也会恢复。大文件会回到之前编辑的段落。把结果插入已有 Markdown 时，原文末尾的空格和换行会保留，撤销一次即可移除追加的代码块。
 - Markdown 确认写入后会清除对应的独立草稿。保存期间的新修改、其他处理步骤和无法确认下载是否完成的网页草稿会保留。
 
 ## 草稿与临时窗口
 
-- **查看文件**　仅打开、格式化、搜索或复制窗口不会为原文件创建草稿。启用自动保存后，编辑原文才会创建草稿。展开和折叠节点只更新视图信息。树形搜索词与滚动位置仅在本次使用中保留。
+点左下角「草稿箱」或启动提示里的同名按钮，可按名称、工具或预览内容查找。选中一份草稿可预览原文前 4,096 个字符，点「恢复草稿」会打开完整内容，保留正在编辑的窗口和其他草稿。
+
+![草稿箱中逐份预览提测备忘，选择恢复或删除](preview/fxxkkit-drafts.png)
+
+标有「编辑中」的草稿可以直接跳转到对应窗口。删除时会要求确认。删除正在编辑的本机副本会保留窗口里的文字，下一次修改原文后再自动保存。
+
+- **查看文件**　仅打开、格式化、搜索或复制窗口不会为原文件创建草稿。启用自动保存后，编辑原文才会创建草稿。展开和折叠节点只更新视图信息。树形搜索词、选中节点与滚动位置仅在本次运行中保留。文件改回原文后会移除修改标记和对应草稿。重启后恢复的草稿没有原文件可供比较，会保留修改标记。
 - **关闭后恢复**只在本次运行内有效，最多保留最近 8 个普通窗口，大文本会减少保留数量。恢复时不复用原文件的写入权限。密码库、临时窗口和生成结果均排除在外。
-- **普通窗口**默认在本机明文保存草稿和处理步骤。重启时选择「恢复草稿」，可一并恢复已保存草稿的 JSON 树展开状态。极简模式还会保留收起的结果、等待选择的操作和已取消的任务。可以在[设置](preview/fxxkkit-settings.png)中关闭「自动保存草稿」并清除已有副本。重要文档请另存为文件。
+- **普通窗口**默认在本机明文保存草稿和处理步骤。重启时选择「恢复草稿」，可一并恢复已保存草稿的 JSON 和 XML 树展开状态。极简模式还会保留收起的结果、等待选择的操作和已取消的任务。可以在[设置](preview/fxxkkit-settings.png)中关闭「自动保存草稿」并清除已有副本。重要文档请另存为文件。
 - **临时窗口**适合处理敏感文本。在粘贴前点“新建窗口”旁的箭头，选择“新建临时窗口”。侧栏隐藏原文和文件名，关闭后无法恢复内容，其他窗口的草稿不受影响。
 
 ## 密码库

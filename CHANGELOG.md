@@ -1,5 +1,51 @@
 # 版本说明
 
+## [v0.11.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.11.0) · Markdown 待办、XML 树形与草稿箱
+
+2026-12-27
+
+打开[订单联调清单](https://github.com/Aaronsound/Fxxkkit/blob/v0.11.0/examples/tasks.md)，在右侧预览中勾选「验证重复通知只扣款一次」，左侧原文会同步从 `- [ ]` 变成 `- [x]`。再点一次即可取消，也能用撤销和重做。极简模式和工作区都支持这项操作。
+
+![在 Markdown 预览中勾选待办，左侧原文同步更新](https://raw.githubusercontent.com/Aaronsound/Fxxkkit/v0.11.0/preview/fxxkkit-tasks.png)
+
+### Markdown 与草稿箱
+
+- **识别待办清单**　开启智能识别后，直接粘贴 `- [ ] 核对退款金额` 这样的清单即可选中「Markdown 预览」。用 Tab 移到复选框后，按空格或 Enter 也能切换状态。勾选只改对应的标记，保留原有换行和编辑位置，代码块里的示例不会变成待办。
+- **逐份恢复草稿**　从左下角或启动提示打开[草稿箱](https://github.com/Aaronsound/Fxxkkit/blob/v0.11.0/preview/fxxkkit-drafts.png)。按名称、工具或预览内容搜索，选中一份即可查看原文前 4,096 个字符。点「恢复草稿」会打开完整内容，保留其他草稿和正在编辑的窗口。标有「编辑中」的草稿可直接前往对应窗口。
+- **单独删除副本**　删除前需要确认。删除正在编辑的草稿只会移除本机副本，窗口内容仍然保留。再次修改原文后会重新自动保存。临时窗口、密码库和生成结果不进入草稿箱。
+- **继续未执行的输入**　极简模式下，输入后切到其他窗口，点左上角「继续输入」，或按 `⌘/Ctrl + P` 搜索「草稿」，就能回到原文。未执行的内容不会提前出现在已打开列表里。
+
+### JSON 与 XML
+
+- **逐层查看 XML**　打开[发货清单](https://github.com/Aaronsound/Fxxkkit/blob/v0.11.0/examples/shop.xml)，切到「树形」时只展开根节点。依次展开 `orders → order[2] → shipping`，点 `city` 即可查看「广州」。从详情复制完整 XPath `/shop/orders/order[2]/shipping/city`，粘贴到树形搜索框便能直接定位。各窗口独立记住展开状态，恢复草稿时也会还原。[查看 XML 树形截图](https://github.com/Aaronsound/Fxxkkit/blob/v0.11.0/preview/fxxkkit-xml.png)
+- **保留选中节点**　在本次运行中，从其他窗口或代码视图切回树形视图，仍能看到刚才选中的节点和长值详情所在的分段。搜索时切换匹配项或内嵌 JSON 范围，右侧详情、复制路径和复制值会同步更新。没有匹配时会清除旧详情。
+- **定位长字段**　匹配词藏在很长的键名、日志或大数组中时，树形视图会自动滚动到高亮位置。搜索 `root` 只匹配实际键名或值。要选中 JSON 根节点，输入 `$`。
+- **按原序提取键名**　「JSON 键名列表」支持带 BOM 的内容。对[商品示例](https://github.com/Aaronsound/Fxxkkit/blob/v0.11.0/examples/columns.json)执行提取，会按首次出现的顺序得到 `["商品", "10", "2", "0", "规格"]`，重复字段只列一次，嵌套的「尺寸」不会混入列表。
+
+### 编辑与恢复
+
+- **防止清空后误关**　极简模式清空未保存内容后，5 秒内发起关闭会先提醒。在本次运行中，确认关闭后按 `⌘/Ctrl + Shift + T` 可恢复最近关闭的普通窗口和清空前的原文。临时窗口关闭后无法恢复。
+- **撤销到文件原文**　工作区文件撤销或手动改回原文后，会移除修改标记和对应草稿。极简模式中改过的文件带入工作区后也能正确比对。原文仅在本次运行中保留，重启后若只剩修改过的草稿，会保留修改标记。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。普通窗口默认在本机明文保存草稿，敏感内容建议使用临时窗口。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.11.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.11.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.11.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/Fxxkkit-0.11.0-Windows-x64-Setup.exe) |
+
+下载 [SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.11.0/SHA256SUMS-0.11.0.txt)，在安装包所在目录运行对应命令，将结果与同名文件的校验值核对。
+
+- macOS 终端运行 `shasum -a 256 Fxxkkit-0.11.0-*.dmg`。核对后打开 DMG，将 Fxxkkit 拖到「应用程序」。
+- Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.11.0-Windows-x64-Setup.exe -Algorithm SHA256`。核对后运行 EXE，按提示选择安装目录。
+
+61 组回归测试通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[查看 v0.10.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.10.0...v0.11.0)
+
 ## [v0.10.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.10.0) · JSON 大数组逐层查看、节点详情与搜索定位
 
 2026-12-27

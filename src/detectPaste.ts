@@ -46,7 +46,8 @@ export function detectPaste(text: string) {
     if (restoredJson(source)) return 'escapedJson'
     if (!source.startsWith('"')) return
   }
-  if (/^#{1,6}[ \t]+\S/.test(source) || /^(```|~~~)[^\r\n]*\r?\n[\s\S]*\n\1$/.test(source)) {
+  if (/^#{1,6}[ \t]+\S/.test(source) || /^(```|~~~)[^\r\n]*\r?\n[\s\S]*\n\1$/.test(source) ||
+      /^(?: {0,3}>)* {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\](?=[ \t]|$)/m.test(source)) {
     return 'markdown'
   }
   if (/^\d+$/.test(source)) return timestampUnit(source)?.stamp

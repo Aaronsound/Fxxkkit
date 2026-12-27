@@ -49,6 +49,7 @@ type Item = {
   filename?: string
   openedFilename?: string
   id: ToolId
+  pending?: boolean
   select: () => void
   active: boolean
 }
@@ -62,7 +63,7 @@ export default function WindowPicker({ items, close, reopen }: Props) {
   const terms = normalize(query).trim().split(/\s+/)
   const results = items.flatMap((item) => {
     const { name, filename, openedFilename, id } = item
-    const visible = normalize([name, filename, tools[id].name].join(' '))
+    const visible = normalize([name, filename, tools[id].name, item.pending ? '继续输入 未执行 草稿' : ''].join(' '))
     const other = terms.filter((term) => !visible.includes(term))
     if (!other.every((term) => normalize(openedFilename ?? '').includes(term))) return []
     // Only show the previous filename when it explains a search result.
@@ -83,22 +84,26 @@ export default function WindowPicker({ items, close, reopen }: Props) {
           value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0) }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || !results.length) return
-            if (event.key === 'Enter') results[selected]?.select()
-            else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (event.key === 'Enter') {
+              // A resumed textarea receives focus immediately. Don't deliver
+              // the picker's Enter as a newline in that document.
+              event.preventDefault()
+              results[selected]?.select()
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
               setIndex((selected + results.length + (event.key === 'ArrowUp' ? -1 : 1)) % results.length)
             }
           }} />
       </label>
       <div className="window-matches" ref={list}>
-        {results.map(({ key, name, detail, id, select, active }, i) => (
+        {results.map(({ key, name, detail, id, select, active, pending }, i) => (
           <button key={key} onClick={select} aria-current={active || undefined}
             className={i === selected ? 'highlight' : ''}>
             <ToolIcon id={id} />
             <span title={name}>{name}</span>
             {detail && name !== detail && <em title={detail}>{detail}</em>}
             {active && <Check size={15} />}
-            <small>{key.startsWith('tab-') ? '工作区' : '极简模式'}</small>
+            <small>{pending ? '继续输入' : key.startsWith('tab-') ? '工作区' : '极简模式'}</small>
           </button>
         ))}
         {!results.length && <p>{items.length ? '没有匹配的窗口' : '还没有打开的窗口'}</p>}
