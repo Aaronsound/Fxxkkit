@@ -75,12 +75,12 @@ export function useNotes() {
     })
     return next
   }
-  function add(text: string, kind: NoteKind, excerpt = false) {
+  function add(text: string, kind: NoteKind, excerpt = false, format?: Note['format']) {
     const now = Date.now()
-    const next = { id: crypto.randomUUID(), text, kind, excerpt, createdAt: now, updatedAt: now, pinned: false, done: false }
+    const next = { id: crypto.randomUUID(), text, kind, excerpt, format, createdAt: now, updatedAt: now, pinned: false, done: false }
     return commit(next)
   }
-  function change(previous: Note, fields: Partial<Pick<Note, 'text' | 'kind' | 'pinned' | 'done'>>) {
+  function change(previous: Note, fields: Partial<Pick<Note, 'text' | 'kind' | 'pinned' | 'done' | 'format'>>) {
     const next = { ...previous, ...fields, updatedAt: Date.now() }
     if (next.kind === 'note') next.done = false
     if (next.done !== previous.done) next.completedAt = next.done ? next.updatedAt : undefined

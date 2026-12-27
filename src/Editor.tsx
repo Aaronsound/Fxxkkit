@@ -41,15 +41,36 @@ import { localOffset, type Jump } from './errorLocation'
 import { openSearchPanel, searchKeymap } from '@codemirror/search'
 import { json } from '@codemirror/lang-json'
 import { xml } from '@codemirror/lang-xml'
-import { tags } from '@lezer/highlight'
+import { MSSQL, MySQL, PostgreSQL, StandardSQL } from '@codemirror/lang-sql'
+import { highlightTree, tagHighlighter, tags } from '@lezer/highlight'
 
-const highlighting = HighlightStyle.define([
-  { tag: [tags.propertyName, tags.tagName, tags.attributeName], color: 'var(--syntax-key)' },
-  { tag: [tags.string, tags.attributeValue], color: 'var(--syntax-string)' },
-  { tag: tags.number, color: 'var(--syntax-num)' },
-  { tag: [tags.bool, tags.null, tags.processingInstruction], color: 'var(--syntax-value)' },
-  { tag: tags.comment, color: 'var(--muted)' },
-])
+const colors = [
+  { tag: [tags.propertyName, tags.tagName, tags.attributeName, tags.keyword], class: 'syntax-key' },
+  { tag: [tags.string, tags.attributeValue], class: 'syntax-string' },
+  { tag: tags.number, class: 'syntax-num' },
+  { tag: [tags.bool, tags.null, tags.processingInstruction, tags.typeName], class: 'syntax-value' },
+  { tag: tags.comment, class: 'muted' },
+]
+const highlighting = HighlightStyle.define(colors.map(rule => ({ tag: rule.tag, color: 'var(--' + rule.class + ')' })))
+const sqlDialects = [StandardSQL, MySQL, PostgreSQL, MSSQL]
+const sqlColors = tagHighlighter(colors)
+
+// Keep quick previews selectable as plain text. Use the same grammar and
+// theme as the editor without mounting CodeMirror in a second pane.
+export function SqlPreview({ text, mode }: { text: string; mode: number }) {
+  return useMemo(() => {
+    if (text.length > 16384) return text
+    const parts = []
+    let i = 0
+    const dialect = sqlDialects[mode] ?? StandardSQL
+    highlightTree(dialect.language.parser.parse(text), sqlColors, (from, to, color) => {
+      parts.push(text.slice(i, from), <span key={from} style={{ color: 'var(--' + color + ')' }}>{text.slice(from, to)}</span>)
+      i = to
+    })
+    parts.push(text.slice(i))
+    return parts
+  }, [text, mode])
+}
 
 const guide = Decoration.mark({ class: 'indent-guide' })
 function guides(view: EditorView) {
@@ -150,6 +171,7 @@ function previousEdits(state: EditorState): NativeUndo<Fields> {
 type EditorProps = {
   value: string
   language?: string
+  sqlMode?: number
   readOnly?: boolean
   wrap: boolean
   indent: string
@@ -383,9 +405,10 @@ export function Editor(props: EditorProps) {
   // CSV swaps change the source language. Retain the editor and its undo stack.
   useLayoutEffect(() => {
     ref.current!.dispatch({
-      effects: syntax.reconfigure(language === 'json' ? json() : language === 'xml' ? xml() : []),
+      effects: syntax.reconfigure(language === 'json' ? json() : language === 'xml' ? xml() :
+        language === 'sql' ? (sqlDialects[props.sqlMode ?? 0] ?? StandardSQL).extension : []),
     })
-  }, [language, syntax, extensions])
+  }, [language, props.sqlMode, syntax, extensions])
 
   useLayoutEffect(() => {
     const view = ref.current!

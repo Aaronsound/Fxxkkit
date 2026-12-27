@@ -13,7 +13,8 @@ export const textSummary = actions.find(item => item.label === '文本统计')!
 export async function fileAction(name: string, input: string, detect: boolean, signal?: AbortSignal, manual?: Action) {
   const suffix = name.split('.').pop()?.toLowerCase()
   const id = suffix === 'markdown' ? 'md' : suffix
-  const known = actions.find((item) => item.id === id && ['json', 'xml', 'csv', 'md'].includes(item.id))
+  if (id === 'sql' && manual?.id === 'sql') return manual
+  const known = actions.find((item) => item.id === id && ['json', 'xml', 'csv', 'md', 'sql'].includes(item.id))
   // A .json file may be a quoted API payload. Only inspect candidates for
   // decoding and never select another file type over a known extension.
   if (!detect) return known

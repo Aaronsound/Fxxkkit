@@ -1,5 +1,26 @@
 import { marked, Renderer, type Token } from 'marked'
 
+// Marked parses "- [ ] 1. Pay" as an empty checkbox followed by a nested
+// <ol>. Keep the typed number (including "1)" and leading zeros) in the
+// checkbox label while leaving its inline formatting and children intact.
+function numberedTask(tokens: Token[], loose: boolean): Token[] {
+  const first = tokens[0]
+  if (first?.type !== 'list' || !first.ordered) return tokens
+  const item = first.items[0]
+  const line = item?.tokens[0]
+  const prefix = /^[ \t]*\d{1,9}[.)][ \t]+/.exec(first.raw)?.[0]
+  if (!prefix || item.task || (line?.type !== 'text' && line?.type !== 'paragraph')) return tokens
+  const label = {
+    type: loose ? 'paragraph' : 'text',
+    raw: prefix + line.raw,
+    text: prefix + line.text,
+    tokens: [{ type: 'text', text: prefix, raw: prefix }, ...(line.tokens ?? [line])],
+  }
+  const rest = first.items.slice(1)
+  const following = rest.length ? [{ ...first, items: rest, start: Number(first.start) + 1 }] : []
+  return [label, ...item.tokens.slice(1), ...following, ...tokens.slice(1)]
+}
+
 // Use the same list items for preview and task extraction. Fenced examples,
 // indented code, HTML and inline text that resemble tasks are not list items.
 function visitTasks(tokens: Token[], task: (row: number, done: boolean, first?: Token) => void) {
@@ -14,10 +35,13 @@ function visitTasks(tokens: Token[], task: (row: number, done: boolean, first?: 
           block.checked = block.text[1] !== ' '
           block.tokens = []
         }
-        if (block.type === 'list_item' && block.task) {
+        // Traverse the original block boundaries for source row offsets.
+        const children = block.tokens
+        if (block.type === 'list_item' && block.task && children) {
+          block.tokens = numberedTask(children, block.loose)
           task(row, !!block.checked, block.tokens?.[0])
         }
-        if (block.tokens) visit(block.tokens, row)
+        if (children) visit(children, row)
       }
       for (let i = block.raw.indexOf('\n'); i >= 0; i = block.raw.indexOf('\n', i + 1)) row++
     }
@@ -30,7 +54,7 @@ export function markdownTasks(source: string) {
   if (/\[[ xX]\]/.test(source)) visitTasks(marked.lexer(source), (_, done, first) => {
     // A wrapped description belongs to its own task. Child lists, code
     // samples and empty checkboxes must not become part of the label.
-    if (!first || first.type === 'list' || first.type === 'code') return
+    if (!first || first.type === 'code' || first.type === 'list') return
     const text = (first.type === 'text' || first.type === 'paragraph' ? first.raw : first.raw.split('\n', 1)[0]).trim()
     if (text) tasks.push({ text, done })
   })

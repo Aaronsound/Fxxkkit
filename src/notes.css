@@ -121,6 +121,15 @@ aside .local-tools .draft-shortcut {
 .notes-compose button[aria-pressed=true] { color: var(--accent); background: var(--tint); font-weight: 550; }
 .notes-compose span { margin-left: auto; margin-right: 8px; color: var(--muted); font-size: 12px; }
 .notes-compose .primary { min-width: fit-content; }
+.note-format {
+  display: flex;
+  gap: 2px;
+  margin-left: 5px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.note-format button[aria-pressed] { font-size: 12px; padding-inline: 8px; }
+.note-limit { display: block; margin: 6px 3px 0; color: var(--muted); font-size: 12px; }
 .notes-list {
   flex: 1;
   overflow: auto;
@@ -156,6 +165,8 @@ aside .local-tools .draft-shortcut {
 }
 .note-row:is(:hover, :focus-within, .is-editing) { background: var(--soft); }
 .note-symbol, .note-row > input { flex: none; margin: 3px 0 0; color: var(--syntax-key); }
+.note-symbol { border-radius: 4px; }
+.note-symbol:hover:enabled { color: var(--accent); box-shadow: 0 0 0 4px var(--tint); background: var(--tint); }
 .note-row > input {
   appearance: none;
   cursor: pointer;
@@ -261,6 +272,11 @@ aside .local-tools .draft-shortcut {
   .notes-compose .subtle { margin-left: auto; }
   .notes-compose .subtle + .primary { margin-left: 0; }
   .notes-compose button[aria-pressed] { padding: 0 6px; }
+}
+@media (max-width: 500px) {
+  .notes-compose > div { flex-wrap: wrap; }
+  .notes-compose button[aria-pressed] svg { display: none; }
+  .notes-compose .note-format { padding-left: 4px; margin-left: 0; }
 }
 @media (max-height: 520px) {
   .notes-dialog { height: 98dvh; }

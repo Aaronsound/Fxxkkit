@@ -66,7 +66,9 @@ export function useTabs(defaults: EditorSettings) {
     id: ToolId,
     initial?: Partial<Draft>,
     temporary = false,
-    { original, placeholder, view = original }: { original?: ToolTab; placeholder?: ToolTab; view?: TreeView } = {},
+    { original, placeholder, view = original, background }: {
+      original?: ToolTab; placeholder?: ToolTab; view?: TreeView; background?: boolean
+    } = {},
   ) {
     setSession((state) => {
       const same = state.tabs.filter((tab) => tab.id === id)
@@ -75,7 +77,7 @@ export function useTabs(defaults: EditorSettings) {
       const key: TabKey = `tab-${state.nextKey}`
       // Reuse the sidebar position, never the previous editor or its pending saves.
       // If the tab changed while the file was being read, open a separate one.
-      if (placeholder && state.current === placeholder.key && state.tabs.includes(placeholder)) {
+      if (!background && placeholder && state.current === placeholder.key && state.tabs.includes(placeholder)) {
         const next = { ...placeholder, key, treeFolds: undefined, draft: openedDraft({ ...placeholder.draft, ...initial }, initial) }
         return {
           tabs: state.tabs.map((tab) => tab === placeholder ? next : tab),
@@ -106,7 +108,7 @@ export function useTabs(defaults: EditorSettings) {
         tree: view?.tree,
         treeFolds: copyFolds(view?.treeFolds),
       }
-      return { tabs: [...state.tabs, tab], current: key, nextKey: state.nextKey + 1 }
+      return { tabs: [...state.tabs, tab], current: background ? state.current : key, nextKey: state.nextKey + 1 }
     })
   }
 

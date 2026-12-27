@@ -1,13 +1,13 @@
 {
   "name": "fxxkkit",
   "productName": "Fxxkkit",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "npm run build && node tests/csv.mjs && node tests/editor.mjs && node tests/workspace.mjs && node tests/quick-paste.mjs && node tests/quick-freshness.mjs && node tests/quick-selection.mjs && node tests/recognition.mjs && node tests/quick-reuse.mjs && node tests/quick-undo.mjs && node tests/vault.mjs && node tests/drafts.mjs && node tests/large-transforms.mjs && node tests/large-files.mjs && node tests/tree-enhanced.mjs && node tests/vault-enhanced.mjs && node tests/quick-windows.mjs && node tests/flow.mjs && node tests/url-flow.mjs && node tests/markdown-queue.mjs && node tests/markdown-insert.mjs && node tests/markdown-state.mjs && node tests/quick-history.mjs && node tests/locate-export.mjs && node tests/mode-sync.mjs && node tests/time-zones.mjs && node tests/compare-enhanced.mjs && node tests/json-chain.mjs && node tests/tree-actions.mjs && node tests/vault-tools.mjs && node tests/vault-single.mjs && node tests/window-keys.mjs && node tests/editor-enhanced.mjs && node tests/edit-history.mjs && node tests/document-state.mjs && node tests/swap-history.mjs && node tests/line-endings.mjs && node tests/json-smart.mjs && node tests/markdown-format.mjs && node tests/file-operation.mjs && node tests/page-transition.mjs && node tests/quick-search.mjs && node tests/quick-resume.mjs && node tests/tree-windows.mjs && node tests/tree-direct.mjs && node tests/tree-details.mjs && node tests/clean-files.mjs && node tests/tree-scope.mjs && node tests/compare-replace.mjs && node tests/markdown-fences.mjs && node tests/history-boundary.mjs && node tests/tree-navigation.mjs && node tests/tree-replace.mjs && node tests/draft-views.mjs && node tests/tree-results.mjs && node tests/quick-clear-close.mjs && node tests/workspace-clean.mjs && node tests/pending-input.mjs && node tests/tree-p1.mjs && node tests/json-keys.mjs && node tests/markdown-tasks.mjs && node tests/draft-manager.mjs && node tests/note-store.mjs && node tests/note-selection.mjs && node tests/notes.mjs && node tests/note-protection.mjs && node tests/json-limits.mjs && node tests/quick-clear-file.mjs && node tests/removed-drafts.mjs && node tests/quick-new-input.mjs && node tests/md-roundtrip.mjs && node tests/xml-original.mjs && node tests/note-workflow.mjs",
+    "test": "npm run build && node tests/csv.mjs && node tests/editor.mjs && node tests/workspace.mjs && node tests/quick-paste.mjs && node tests/quick-freshness.mjs && node tests/quick-selection.mjs && node tests/recognition.mjs && node tests/quick-reuse.mjs && node tests/quick-undo.mjs && node tests/vault.mjs && node tests/drafts.mjs && node tests/large-transforms.mjs && node tests/large-files.mjs && node tests/tree-enhanced.mjs && node tests/vault-enhanced.mjs && node tests/quick-windows.mjs && node tests/flow.mjs && node tests/url-flow.mjs && node tests/markdown-queue.mjs && node tests/markdown-insert.mjs && node tests/markdown-state.mjs && node tests/quick-history.mjs && node tests/locate-export.mjs && node tests/mode-sync.mjs && node tests/time-zones.mjs && node tests/compare-enhanced.mjs && node tests/json-chain.mjs && node tests/tree-actions.mjs && node tests/vault-tools.mjs && node tests/vault-single.mjs && node tests/window-keys.mjs && node tests/editor-enhanced.mjs && node tests/edit-history.mjs && node tests/document-state.mjs && node tests/swap-history.mjs && node tests/line-endings.mjs && node tests/json-smart.mjs && node tests/markdown-format.mjs && node tests/file-operation.mjs && node tests/page-transition.mjs && node tests/quick-search.mjs && node tests/quick-resume.mjs && node tests/tree-windows.mjs && node tests/tree-direct.mjs && node tests/tree-details.mjs && node tests/clean-files.mjs && node tests/tree-scope.mjs && node tests/compare-replace.mjs && node tests/markdown-fences.mjs && node tests/history-boundary.mjs && node tests/tree-navigation.mjs && node tests/tree-replace.mjs && node tests/draft-views.mjs && node tests/tree-results.mjs && node tests/quick-clear-close.mjs && node tests/workspace-clean.mjs && node tests/pending-input.mjs && node tests/tree-p1.mjs && node tests/json-keys.mjs && node tests/markdown-tasks.mjs && node tests/draft-manager.mjs && node tests/note-store.mjs && node tests/note-selection.mjs && node tests/notes.mjs && node tests/note-protection.mjs && node tests/json-limits.mjs && node tests/quick-clear-file.mjs && node tests/removed-drafts.mjs && node tests/quick-new-input.mjs && node tests/md-roundtrip.mjs && node tests/xml-original.mjs && node tests/note-workflow.mjs && node tests/file-navigation.mjs && node tests/quick-input-lifecycle.mjs && node tests/note-markdown.mjs && node tests/conversion-workload.mjs && node tests/tree-integrity.mjs && node tests/text-compare.mjs && node tests/jwt.mjs && node tests/sql.mjs && node tests/sql-editor.mjs",
     "desktop": "npm run build && electron .",
     "icons": "node scripts/app-icon.mjs",
     "pack:mac": "npm run build && node scripts/package-desktop.mjs mac",
@@ -18,6 +18,7 @@
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/lang-xml": "^6.1.0",
     "@codemirror/language": "^6.13.1",
     "@codemirror/search": "^6.7.3",
@@ -27,12 +28,14 @@
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
     "@lezer/json": "^1.0.3",
+    "diff": "^10.0.1",
     "dompurify": "^3.5.2",
     "lucide-react": "^0.577.0",
     "marked": "^16.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "saxes": "6.0.0"
+    "saxes": "6.0.0",
+    "sql-formatter": "^15.10.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

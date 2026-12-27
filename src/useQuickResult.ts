@@ -24,7 +24,7 @@ export function useQuickResult(input: string, action: Action, indent: string, en
   const [outcome, setOutcome] = useState<Outcome>()
   const { id, mode, from = 10, to = 16 } = action
   const generator = id === 'password' || id === 'uuid'
-  const worker = useMemo(() => needsConversionWorker(id, input, indent, jsonSteps), [id, input, indent, jsonSteps])
+  const worker = useMemo(() => needsConversionWorker(id, input, indent, jsonSteps, mode), [id, input, indent, jsonSteps, mode])
   const requested = command?.type === 'run'
   const current = outcome?.input === input && outcome.action === action &&
     outcome.indent === indent && outcome.command === command && outcome.jsonSteps === jsonSteps

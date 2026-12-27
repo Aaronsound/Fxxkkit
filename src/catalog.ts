@@ -4,6 +4,9 @@ import {
   FileText,
   NotebookPen,
   CaseSensitive,
+  Database,
+  GitCompare,
+  KeyRound,
   Link2,
   Binary,
   Languages,
@@ -103,6 +106,27 @@ export const tools = {
     info: '按行去重、排序与大小写转换',
     sample: 'Apple\nOrange\nOrange\nPear\nBanana\nApple',
   },
+  diff: {
+    name: '文本对比',
+    icon: GitCompare,
+    color: '#087ea4',
+    info: '逐行查看两份文本的增删和修改',
+    sample: '',
+  },
+  sql: {
+    name: 'SQL 格式化',
+    icon: Database,
+    color: '#3478c8',
+    info: '整理 SQL 缩进，支持多种数据库',
+    sample: "select o.id, o.amount, c.name from orders o left join customers c on c.id = o.customer_id where o.status = 'paid' and o.amount > 100 order by o.amount desc;",
+  },
+  jwt: {
+    name: 'JWT 解析',
+    icon: KeyRound,
+    color: '#d06142',
+    info: '离线查看令牌内容和过期时间',
+    sample: '',
+  },
   base64: {
     name: 'Base64 编解码',
     icon: Binary,
@@ -178,8 +202,8 @@ export const tools = {
 export type ToolId = keyof typeof tools
 export const ids = Object.keys(tools) as ToolId[]
 export const groups: { name: string; ids: ToolId[] }[] = [
-  { name: '格式化与编辑', ids: ['json', 'xml', 'md', 'notes', 'text'] },
-  { name: '编码与转换', ids: ['base64', 'url', 'unicode', 'csv'] },
+  { name: '格式化与编辑', ids: ['json', 'xml', 'md', 'notes', 'sql', 'diff'] },
+  { name: '编码与转换', ids: ['base64', 'url', 'unicode', 'csv', 'jwt', 'text'] },
   { name: '实用工具', ids: ['time', 'password', 'vault', 'hash', 'uuid', 'number'] },
 ]
 const directoryNames = { all: '全部工具', opened: '已打开' }
@@ -193,6 +217,7 @@ export const numberBases = [2, 8, 10, 16]
 export const operations: Partial<Record<ToolId, string[]>> = {
   json: ['格式化', '压缩', '键名排序', '转义', '还原'],
   xml: ['格式化', '压缩'],
+  sql: ['通用 SQL', 'MySQL', 'PostgreSQL', 'SQL Server'],
   unicode: ['转义', '反转义'],
   base64: ['编码', '解码'],
   url: ['编码', '解码', '参数转 JSON'],
@@ -227,11 +252,18 @@ export function download(value: string, name: string) {
 }
 
 export const noteAliases = ['笔记', '待办', '清单', '记事本', '备忘录', '便签', 'memo', 'note', 'todo', 'to-do', 'task']
+export const toolAliases = {
+  notes: noteAliases,
+  diff: ['比较', '差异', '比对', 'textdiff', 'compare'],
+  jwt: ['token', 'bearer', '令牌', '解码'],
+  sql: ['mysql', 'postgresql', 'pgsql', 'sqlserver', 'tsql', '数据库'],
+}
 
 export function match(id: ToolId, search: string) {
   const haystack = [id, tools[id].name, tools[id].info].join('').toLowerCase().replace(/\s/g, '')
   const query = search.trim().toLowerCase().replace(/\s/g, '')
-  return haystack.includes(query) || (id === 'notes' && noteAliases.some(alias => alias.includes(query)))
+  const aliases: Partial<Record<ToolId, string[]>> = toolAliases
+  return haystack.includes(query) || !!aliases[id]?.some(alias => alias.includes(query))
 }
 
 // Blob encodes JS strings as UTF-8. Only rewrite a conflicting encoding in an

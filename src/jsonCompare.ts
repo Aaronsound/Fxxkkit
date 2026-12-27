@@ -1,6 +1,4 @@
-import { parser } from '@lezer/json'
-import type { SyntaxNode } from '@lezer/common'
-import { largeJson } from './largeTransforms'
+import { jsonDocument, type JsonRange } from './largeTransforms'
 import { selectors, scalarKey } from './jsonPath'
 
 export function propertyPath(key: string) {
@@ -24,7 +22,7 @@ export type Change = {
   left?: Location
   right?: Location
 }
-type Node = { source: string; node: SyntaxNode; path: string }
+type Node = { source: string; node: JsonRange; path: string }
 
 function locate({ path, node }: Node): Location {
   return { path, from: node.from, to: node.to }
@@ -32,11 +30,10 @@ function locate({ path, node }: Node): Location {
 
 function parse(text: string, label: string): Node {
   try {
-    largeJson(text, '')
     // Offsets must address the textarea's actual LF-normalized text, not a
     // minified copy. Keep the width of any leading byte order mark.
     const source = text.replace(/\r\n?/g, '\n').replace(/^\s*\uFEFF/, (s) => ' '.repeat(s.length))
-    return { source, node: parser.parse(source).topNode.firstChild!, path: '$' }
+    return { source, node: jsonDocument(source), path: '$' }
   } catch (error) {
     throw new Error(label + ' · ' + (error instanceof Error ? error.message : '无法解析'))
   }
@@ -48,21 +45,18 @@ function raw(value: Pick<Node, 'source' | 'node'>) {
 
 function fields({ node, source, path: actual }: Node, path: string) {
   const values = new Map<string, Node>()
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name !== 'Property') continue
-    const key: string = JSON.parse(raw({ source, node: child.firstChild! }))
+  for (const { rawKey, node: child } of node.children()) {
+    const key: string = JSON.parse(rawKey!)
     if (values.has(key)) throw new Error('存在重复字段，请先检查 ' + path + propertyPath(key))
-    values.set(key, { source, node: child.lastChild!, path: actual + propertyPath(key) })
+    values.set(key, { source, node: child, path: actual + propertyPath(key) })
   }
   return values
 }
 
 function* elements({ node, source, path }: Node) {
   let index = 0
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name !== '[' && child.name !== ']' && child.name !== ',')
-      yield { source, node: child, path: path + '[' + index++ + ']' }
-  }
+  for (const { node: child } of node.children())
+    yield { source, node: child, path: path + '[' + index++ + ']' }
 }
 
 function scalar(value: Node) {
@@ -148,7 +142,10 @@ export function compareJson(left: string, right: string, options: Partial<Compar
     return false
   }
 
-  function compareArrays(path: string, a: Node, b: Node, pattern: string, nested: boolean) {
+  // Suspend a parent as soon as a child pair is ready. This keeps comparison
+  // order without nesting two JS calls per array level or buffering all rows.
+  type Pair = [path: string, a: Node | undefined, b: Node | undefined, pattern: string, nested: boolean]
+  function* compareArrays(path: string, a: Node, b: Node, pattern: string, nested: boolean): Generator<Pair, number> {
     unused.delete(pattern)
     const field = rules.get(pattern) ?? arrayKey
     // A nested collection can have a different identity (e.g. orders vs.
@@ -164,7 +161,7 @@ export function compareJson(left: string, right: string, options: Partial<Compar
         const first = before.next()
         const second = after.next()
         if (first.done && second.done) return i
-        compare(path + '[' + i + ']', first.value ?? undefined, second.value ?? undefined, childPattern, true)
+        yield [path + '[' + i + ']', first.value ?? undefined, second.value ?? undefined, childPattern, true]
       }
     }
     // Use a bucket per identity, so duplicate values in unordered arrays count individually.
@@ -177,12 +174,12 @@ export function compareJson(left: string, right: string, options: Partial<Compar
     let size = 0
     for (const { key, at, item } of indexed(a, path, field)) {
       const match = remaining.get(key)?.pop()
-      if (!match || arrayMode === 'key' || !differencesOnly) compare(at, item, match?.item, childPattern, true)
+      if (!match || arrayMode === 'key' || !differencesOnly) yield [at, item, match?.item, childPattern, true]
       size++
     }
     for (const bucket of remaining.values()) {
       for (const { at, item } of bucket) {
-        compare(at, undefined, item, childPattern, true)
+        yield [at, undefined, item, childPattern, true]
         size++
       }
     }
@@ -191,7 +188,7 @@ export function compareJson(left: string, right: string, options: Partial<Compar
 
   const changes: Change[] = []
   let resultSize = 0
-  function compare(path: string, a: Node | undefined, b: Node | undefined, pattern: string, nested: boolean) {
+  function* compare(path: string, a: Node | undefined, b: Node | undefined, pattern: string, nested: boolean): Generator<Pair> {
     let same = false
     if (a && b && a.node.name === b.node.name) {
       const type = a.node.name
@@ -201,19 +198,19 @@ export function compareJson(left: string, right: string, options: Partial<Compar
         let empty = true
         for (const [key, value] of before) {
           if (ignored.has(key)) continue
-          compare(path + propertyPath(key), value, after.get(key), pattern + propertyPath(key), nested)
+          yield [path + propertyPath(key), value, after.get(key), pattern + propertyPath(key), nested]
           after.delete(key)
           empty = false
         }
         for (const [key, value] of after) {
           if (ignored.has(key)) continue
-          compare(path + propertyPath(key), undefined, value, pattern + propertyPath(key), nested)
+          yield [path + propertyPath(key), undefined, value, pattern + propertyPath(key), nested]
           empty = false
         }
         if (!empty) return
         same = true
       } else if (type === 'Array') {
-        if (compareArrays(path, a, b, pattern, nested)) return
+        if (yield* compareArrays(path, a, b, pattern, nested)) return
         same = true
       } else same = raw(a) === raw(b) || scalar(a) === scalar(b)
     }
@@ -227,7 +224,12 @@ export function compareJson(left: string, right: string, options: Partial<Compar
     changes.push({ path, kind: same ? '相同' : !a ? '新增' : !b ? '删除' : '修改', before, after,
       left: a && locate(a), right: b && locate(b) })
   }
-  compare('$', parse(left, '原始 JSON'), parse(right, '对比 JSON'), '$', false)
+  const stack = [compare('$', parse(left, '原始 JSON'), parse(right, '对比 JSON'), '$', false)]
+  while (stack.length) {
+    const next = stack[stack.length - 1].next()
+    if (next.done) stack.pop()
+    else stack.push(compare(...next.value))
+  }
   if (unused.size) throw new Error('未找到数组 ' + unused.values().next().value + '，请检查路径和忽略字段')
   return changes
 }

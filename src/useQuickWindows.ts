@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { continueDraft, hasQuickInput, type QuickDraft, type QuickWindow } from './draftStore'
 import { copyFolds, type TreeView } from './treeView'
 
@@ -20,6 +20,26 @@ type WindowItem = QuickWindow & {
   clearedUntil?: number
 }
 type Windows = { items: WindowItem[]; current: string; next: number }
+
+// Allocate display suffixes in creation order so dragging a window cannot
+// swap two filenames. Keep the actual filename and user titles untouched.
+function fileSuffixes(items: WindowItem[]) {
+  const files = items.flatMap(({ key, draft, temporary, generator }) =>
+    !temporary && !generator && draft?.filename && !draft.name ? [{ key, filename: draft.filename }] : [])
+  const used = new Set(items.map(item => item.draft?.name))
+  const next = new Map<string, number>()
+  const suffixes = new Map<string, string>()
+  files.sort((a, b) => Number(a.key.slice(6)) - Number(b.key.slice(6)))
+  for (const { key, filename } of files) {
+    let index = next.get(filename) ?? 1
+    let title = index === 1 ? filename : filename + ' ' + index
+    while (used.has(title)) title = filename + ' ' + ++index
+    used.add(title)
+    next.set(filename, index + 1)
+    if (index > 1) suffixes.set(key, ' ' + index)
+  }
+  return suffixes
+}
 
 export function useQuickWindows() {
   const [state, setState] = useState<Windows>({ items: [first], current: first.key, next: 2 })
@@ -240,8 +260,10 @@ export function useQuickWindows() {
   }
 
   const pending = state.items.filter(unfinished)
+  const suffixes = useMemo(() => fileSuffixes(state.items), [state.items])
   return {
-    ...state, pending, vault, setVault, select, create, close, update, saved, submit, rename, restore, recover,
+    ...state, pending, fileSuffixes: suffixes,
+    vault, setVault, select, create, close, update, saved, submit, rename, restore, recover,
     openFiles, duplicate, reorder, closeOthers, generate,
   }
 }

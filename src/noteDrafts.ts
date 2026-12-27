@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { validNote, type Note } from './noteStore'
 
-export type NoteInput = Pick<Note, 'text' | 'kind'>
+export type NoteInput = Pick<Note, 'text' | 'kind' | 'format'>
 export type NoteEdit = { original: Note; input: NoteInput; conflict?: boolean; restored?: boolean }
 
 const base = 'fxxkkit.notes.composer'
@@ -47,7 +47,8 @@ export function useNoteDraftKey() {
 }
 
 function validInput(value?: NoteInput) {
-  return typeof value?.text === 'string' && (value.kind === 'note' || value.kind === 'task')
+  return typeof value?.text === 'string' && (value.kind === 'note' || value.kind === 'task') &&
+    (value.format === undefined || value.format === 'plain' || value.format === 'markdown')
 }
 
 function read(key: string) {

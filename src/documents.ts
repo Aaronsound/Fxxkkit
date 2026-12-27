@@ -8,12 +8,12 @@ import { detectStructuredFormat } from './transforms'
 type Destination = { name: string; handle: string | FileSystemFileHandle }
 type FilePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>
 
-export type ResultExtension = 'json' | 'xml' | 'csv' | 'md' | 'txt'
+export type ResultExtension = 'json' | 'xml' | 'csv' | 'md' | 'sql' | 'txt'
 
 // Explicit output formats win, even if a CSV heading looks like JSON. For
 // decoded and other free-form text, validate the entire document first.
 export async function resultExtension(id: ToolId, mode: number, output: string, signal?: AbortSignal): Promise<ResultExtension> {
-  if (id === 'xml' || id === 'md') return id
+  if (id === 'xml' || id === 'md' || id === 'sql') return id
   if (id === 'csv') return mode === 1 ? 'csv' : 'json'
   if (id === 'url' && mode === 2) return 'json'
   if (id === 'json') {

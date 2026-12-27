@@ -14,7 +14,7 @@ export function useClosedWindows() {
   function remember(entries: Closed[]) {
     const safe = entries.filter((entry) => {
       if ('tab' in entry) return !entry.tab.temporary && !['vault', 'password', 'uuid', 'time'].includes(entry.tab.id)
-      return entry.quick.submitted && !entry.quick.temporary && !entry.quick.generator
+      return !!entry.quick.draft && !entry.quick.temporary && !entry.quick.generator
     })
     if (!safe.length) return
     safe.reverse()
@@ -46,6 +46,7 @@ export function adjacent<K extends string>(keys: K[], current: string, previous:
 type Item = {
   key: string
   name: string
+  suffix?: string
   filename?: string
   openedFilename?: string
   id: ToolId
@@ -68,7 +69,7 @@ export default function WindowPicker({ items, close, reopen, pendingOnly }: Prop
     const other = terms.filter((term) => !visible.includes(term))
     if (!other.every((term) => normalize(openedFilename ?? '').includes(term))) return []
     // Only show the previous filename when it explains a search result.
-    return [{ ...item, detail: other.length ? openedFilename : filename }]
+    return [{ ...item, detail: other.length ? openedFilename : item.suffix ? undefined : filename }]
   })
   const selected = Math.min(index, results.length - 1)
   useEffect(() => {
@@ -97,11 +98,13 @@ export default function WindowPicker({ items, close, reopen, pendingOnly }: Prop
           }} />
       </label>
       <div className="window-matches" ref={list}>
-        {results.map(({ key, name, detail, id, select, active, pending }, i) => (
+        {results.map(({ key, name, filename, suffix, detail, id, select, active, pending }, i) => (
           <button key={key} onClick={select} aria-current={active || undefined}
             className={i === selected ? 'highlight' : ''}>
             <ToolIcon id={id} />
-            <span title={name}>{name}</span>
+            {suffix
+              ? <span className="quick-file-title" title={name}><b>{filename}</b>{suffix}</span>
+              : <span title={name}>{name}</span>}
             {detail && name !== detail && <em title={detail}>{detail}</em>}
             {active && <Check size={15} />}
             <small>{pending ? '继续输入' : key.startsWith('tab-') ? '工作区' : '极简模式'}</small>

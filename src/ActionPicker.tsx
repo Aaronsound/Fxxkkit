@@ -8,11 +8,13 @@ export default function ActionPicker({
   action,
   choose,
   compare,
+  utility,
   onNotes,
 }: {
   action: Action
   choose: (next: Action) => void
   compare: () => void
+  utility: (id: 'diff' | 'jwt') => void
   onNotes: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -65,6 +67,7 @@ export default function ActionPicker({
     setOpen(false)
     if ('mode' in next) choose(next)
     else if (next.id === 'notes') onNotes()
+    else if (next.id === 'diff' || next.id === 'jwt') utility(next.id)
     else compare()
   }
 
@@ -112,7 +115,7 @@ export default function ActionPicker({
         onClick={() => {
           setQuery('')
           setCategory('全部')
-          setIndex(choices.indexOf(action))
+          setIndex(choices.findIndex(item => item === action || (action.id === 'sql' && item.id === 'sql')))
           setOpen(!open)
         }}
       >
@@ -162,7 +165,7 @@ export default function ActionPicker({
                 key={item.label}
                 role="option"
                 tabIndex={-1}
-                aria-selected={item === action}
+                aria-selected={item === action || (!query && item.id === 'sql' && action.id === 'sql')}
                 className={i === index ? 'highlight' : ''}
                 onMouseDown={(e) => e.preventDefault()}
                 onPointerMove={() => setIndex(i)}
@@ -170,7 +173,7 @@ export default function ActionPicker({
               >
                 <ToolIcon id={item.id} size={16} />
                 {item.label}
-                {item === action && <Check size={15} />}
+                {(item === action || (!query && item.id === 'sql' && action.id === 'sql')) && <Check size={15} />}
               </button>
             ))}
             {!matches.length && <p>没有匹配的操作</p>}

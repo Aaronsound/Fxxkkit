@@ -1,7 +1,5 @@
-import { parser } from '@lezer/json'
-import type { SyntaxNode } from '@lezer/common'
 import { propertyPath } from './jsonCompare'
-import { xmlElements } from './largeTransforms'
+import { jsonDocument, validateJson, xmlElements, type JsonRange } from './largeTransforms'
 import { readXml } from './transforms'
 
 export type Branch = {
@@ -18,7 +16,7 @@ export type Branch = {
   inner?: boolean
 }
 
-function jsonBranch(source: string, node: SyntaxNode, name: string, path: string, inner: boolean): Branch {
+function jsonBranch(source: string, node: JsonRange, name: string, path: string, inner: boolean): Branch {
   const type = node.name
   const raw = source.slice(node.from, node.to)
   if (type !== 'Object' && type !== 'Array') {
@@ -32,7 +30,6 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
       try {
         // A string is not an object in its containing document. Paths inside
         // the decoded document start at their own root, never a fictitious child.
-        JSON.parse(decoded)
         const embedded = jsonTree(decoded, true)
         branch.children = embedded.children
         branch.embedded = embedded.type
@@ -44,15 +41,13 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
     return branch
   }
   const children: Branch[] = []
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name === 'Property') {
-      const key = child.firstChild!
-      const rawKey = source.slice(key.from, key.to)
+  for (const { rawKey, node: child } of node.children()) {
+    if (rawKey !== undefined) {
       const label = JSON.parse(rawKey)
-      const field = jsonBranch(source, child.lastChild!, label, path + propertyPath(label), inner)
+      const field = jsonBranch(source, child, label, path + propertyPath(label), inner)
       field.rawKey = rawKey
       children.push(field)
-    } else if (type === 'Array' && !['[', ']', ','].includes(child.name)) {
+    } else {
       const index = '[' + children.length + ']'
       children.push(jsonBranch(source, child, index, path + index, inner))
     }
@@ -62,7 +57,7 @@ function jsonBranch(source: string, node: SyntaxNode, name: string, path: string
 }
 
 export function jsonTree(source: string, inner = false): Branch {
-  return jsonBranch(source, parser.parse(source).topNode.firstChild!, 'root', '$', inner)
+  return jsonBranch(source, jsonDocument(source), 'root', '$', inner)
 }
 
 // Duplicate keys keep their relative order even when other keys move during sorting.
@@ -99,15 +94,11 @@ export function branchAt(root: Branch, route: ReturnType<typeof routeTo>) {
   return node
 }
 
-function childAt(source: string, node: SyntaxNode, name: string, occurrence: number) {
+function childAt(node: JsonRange, name: string, occurrence: number) {
   let index = 0
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name === 'Property') {
-      const key = child.firstChild!
-      if (JSON.parse(source.slice(key.from, key.to)) === name && occurrence-- === 0) return child.lastChild!
-    } else if (node.name === 'Array' && !['[', ']', ','].includes(child.name)) {
-      if ('[' + index++ + ']' === name) return child
-    }
+  for (const { rawKey, node: child } of node.children()) {
+    const label = rawKey === undefined ? '[' + index++ + ']' : JSON.parse(rawKey)
+    if (label === name && occurrence-- === 0) return child
   }
   throw new Error('节点已变化，请重新选择')
 }
@@ -124,36 +115,42 @@ function quotedOffset(raw: string, offset: number) {
 }
 
 export function jsonEdit(original: string, root: Branch, target: Branch) {
-  let source = original.replace(/^\s*\uFEFF/, '')
-  const prefix = original.length - source.length
-  const wrappers: { raw: string; start: number; padding: number }[] = []
-  let node = parser.parse(source).topNode.firstChild!
+  let source = original
+  const wrappers: { parent: string; raw: string; start: number; padding: number }[] = []
+  let node = jsonDocument(source)
   for (const step of routeTo(root, target)) {
     if (node.name === 'String') {
       const raw = source.slice(node.from, node.to)
       const decoded: string = JSON.parse(raw)
+      wrappers.push({ parent: source, raw, start: node.from, padding: decoded.length - decoded.trimStart().length })
       source = decoded.trim()
-      wrappers.push({ raw, start: node.from, padding: decoded.length - decoded.trimStart().length })
-      node = parser.parse(source).topNode.firstChild!
+      node = jsonDocument(source)
     }
-    node = childAt(source, node, step.name, step.occurrence)
+    node = childAt(node, step.name, step.occurrence)
   }
   const value = source.slice(node.from, node.to)
   if (node.name !== target.type || (!target.children && target.raw !== value)) {
     throw new Error('节点已变化，请重新选择')
   }
-  let { from, to } = node
-  for (const { raw, start, padding } of wrappers.reverse()) {
-    from = start + quotedOffset(raw, padding + from)
-    to = start + quotedOffset(raw, padding + to)
-  }
+  wrappers.reverse()
   return {
     value,
     replace(next: string) {
       // Validate without round-tripping through JS numbers or object properties.
       JSON.parse(next)
-      for (let i = 0; i < wrappers.length; i++) next = JSON.stringify(next).slice(1, -1)
-      return original.slice(0, prefix + from) + next + original.slice(prefix + to)
+      // A valid replacement can exceed the nesting limit in its new context.
+      // Check the entire document at each embedded level before committing.
+      let { from, to } = node
+      let result = source.slice(0, from) + next + source.slice(to)
+      validateJson(result)
+      for (const { parent, raw, start, padding } of wrappers) {
+        from = start + quotedOffset(raw, padding + from)
+        to = start + quotedOffset(raw, padding + to)
+        next = JSON.stringify(next).slice(1, -1)
+        result = parent.slice(0, from) + next + parent.slice(to)
+        validateJson(result)
+      }
+      return result
     },
   }
 }

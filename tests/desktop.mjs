@@ -1,6 +1,6 @@
 // node tests/desktop.mjs "/path/to/Fxxkkit.app" or "C:\path\to\Fxxkkit.exe"
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +44,20 @@ try {
   assert.match(page.url(), /^file:.*\/dist\/index\.html$/)
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined')
+
+  // These workers and grammars must run offline from inside app.asar.
+  const card = name => page.locator('.open-card b').getByText(name, { exact: true }).click()
+  await card('SQL 格式化')
+  await page.locator('.output-pane:visible .valid').waitFor()
+  await button('文本对比').click()
+  await page.locator('.tc-summary').waitFor()
+  await page.keyboard.press('Escape')
+  await button('全部工具').click()
+  await card('JWT 解析')
+  const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url')
+  await page.getByLabel('JWT 内容').fill(encode({ alg: 'HS256' }) + '.' + encode({ sub: 'offline-demo' }) + '.ZGVtbw')
+  await page.getByLabel('Payload JSON').getByText('"offline-demo"', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
 
   // Simulate the OS signal without locking the machine running this test.
   await page.evaluate(() => {
@@ -129,6 +143,10 @@ try {
   assert.equal(await save(), false)
   assert.equal(await save(), true)
   assert.equal(await readFile(filename, 'utf8'), content)
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(filename)).mode & 0o777, 0o600)
+    await chmod(filename, 0o664)
+  }
 
   const second = path.join(profile, '另存文档.md')
   await desktop.evaluate(({ dialog }, [first, second]) => {
@@ -143,7 +161,12 @@ try {
   const target = await write('第一次')
   assert.equal(target.name, '临时文档.md')
   assert.ok(target.handle && !target.handle.includes(profile))
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(filename)).mode & 0o777, 0o664)
+    await chmod(filename, 0o640)
+  }
   assert.deepEqual(await write('第二次', target.handle), target)
+  if (process.platform !== 'win32') assert.equal((await stat(filename)).mode & 0o777, 0o640)
   const another = await write('副本')
   assert.equal(another.name, '另存文档.md')
   assert.notEqual(another.handle, target.handle)

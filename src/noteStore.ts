@@ -1,4 +1,5 @@
 export type NoteKind = 'task' | 'note'
+export type NoteFormat = 'plain' | 'markdown'
 export type Note = {
   id: string
   kind: NoteKind
@@ -9,11 +10,28 @@ export type Note = {
   updatedAt: number
   completedAt?: number
   excerpt?: boolean
+  format?: NoteFormat
   deletedAt?: number
 }
 
 export const trashLifetime = 7 * 24 * 60 * 60 * 1000
+export const notePreviewLimit = 32000
+export const notePreviewHint = '超过 32,000 字符，仅预览原文'
 export type ExtractedTask = Pick<Note, 'text' | 'done'>
+
+// An explicit choice always wins. Older records may have no format, and
+// 0.13 stored excerpt=false even when users pasted XML into the composer.
+export function noteFormat({ text, format, excerpt }: Pick<Note, 'text' | 'format' | 'excerpt'>): NoteFormat {
+  if (format) return format
+  if (excerpt) return 'plain'
+  if (/^\s*(?:<(?=[!?/\p{L}_])|\{|\[\s*(?:\{|\[|"|\d|\]))/u.test(text) &&
+      !/^\s*<(?:https?:\/\/|mailto:)/i.test(text)) return 'plain'
+  // A literal path such as GET /orders/<id> is not an HTML tag. Leave
+  // fenced examples, inline code and Markdown checklists in Markdown mode.
+  if (!/`|^[ \t]*(?:~~~|[-*+] |\d+[.)] |#|>)/m.test(text) &&
+      /<\/?[\p{L}_][\p{L}\d_:.\-]*(?:\s[^<>]*)?\/?>/u.test(text)) return 'plain'
+  return 'markdown'
+}
 
 const database = 'fxxkkit-notes'
 const entries = 'notes'
@@ -25,6 +43,7 @@ export function validNote(note: Note) {
     typeof note.pinned === 'boolean' && typeof note.done === 'boolean' &&
     Number.isFinite(note.createdAt) && Number.isFinite(note.updatedAt) &&
     (note.excerpt === undefined || typeof note.excerpt === 'boolean') &&
+    (note.format === undefined || note.format === 'plain' || note.format === 'markdown') &&
     (note.deletedAt === undefined || Number.isFinite(note.deletedAt)) &&
     (note.completedAt === undefined || Number.isFinite(note.completedAt))
 }
@@ -37,7 +56,7 @@ function unchanged(stored?: Note, previous?: Note) {
     stored.done === previous.done && stored.pinned === previous.pinned &&
     stored.createdAt === previous.createdAt && stored.updatedAt === previous.updatedAt &&
     stored.completedAt === previous.completedAt && stored.excerpt === previous.excerpt &&
-    stored.deletedAt === previous.deletedAt
+    stored.deletedAt === previous.deletedAt && stored.format === previous.format
 }
 
 export class NoteConflict extends Error {
@@ -126,7 +145,7 @@ export class NoteStore {
       let conflict = false
       lookup.onsuccess = () => {
         const rows: Note[] = lookup.result
-        if (source.deletedAt !== undefined || source.excerpt || source.kind !== 'note' ||
+        if (source.deletedAt !== undefined || noteFormat(source) === 'plain' || source.kind !== 'note' ||
             !unchanged(rows.find(row => row.id === source.id), source)) {
           conflict = true
           tx.abort()
@@ -219,12 +238,25 @@ export function notesMarkdown(notes: Note[]) {
     const date = new Date(note.createdAt)
     const stamp = day(date) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
     const title = [note.pinned && '置顶', note.kind === 'task' ? '待办' : '笔记', stamp].filter(Boolean).join(' · ')
+    const content = noteFormat(note) === 'plain' ? fencedExcerpt(note.text) : closeNoteFence(note.text)
     const body = note.kind === 'task'
-      ? (note.done ? '- [x] ' : '- [ ] ') + note.text.replace(/\r\n?|\n/g, '\n  ')
-      : note.excerpt ? fencedExcerpt(note.text) : note.text
+      ? (note.done ? '- [x] ' : '- [ ] ') + content.replace(/\r\n?|\n/g, '\n  ')
+      : content
     return '## ' + title + '\n\n' + body
   })
   return ['# Fxxkkit 随手记', ...blocks].join('\n\n') + '\n'
+}
+
+// Markdown treats EOF as the end of an open code block. Make that boundary
+// explicit only in the export so it cannot absorb the following record.
+function closeNoteFence(text: string) {
+  let fence = ''
+  for (const [, run, tail] of text.matchAll(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/gm)) {
+    if (fence) {
+      if (run.startsWith(fence) && !tail.trim()) fence = ''
+    } else if (run[0] === '~' || !tail.includes('`')) fence = run
+  }
+  return fence ? text + (/[\r\n]$/.test(text) ? '' : '\n') + fence : text
 }
 
 function fencedExcerpt(text: string) {

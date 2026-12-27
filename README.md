@@ -1,32 +1,52 @@
 <div align="center">
   <img alt="Fxxkkit" src="src/brand.png" width="88" />
   <h1>Fxxkkit</h1>
-  <p>macOS 和 Windows 离线开发工具箱 · JSON 与 XML、数据转换、Markdown、随手记和本地密码库</p>
+  <p>适用于 macOS 和 Windows 的离线开发工具箱 · 18 个工具</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.13.0">下载 v0.13.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0">下载 v0.14.0</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
 </div>
 
-**Fxxkkit** 是一款适用于 macOS 和 Windows 的离线开发工具箱。粘贴接口响应，按 Enter，左边保留原文，右边显示处理结果。你可以展开 JSON 或 XML 树、复制路径、对比两次返回值，也可以把可疑片段摘进随手记，整理成待办。常用的 Base64、URL、CSV、时间戳转换、Markdown 编辑和本地加密密码库都在同一个应用里。
+**Fxxkkit** 把接口调试和日常开发常用的工具放在同一个窗口。把响应粘贴到极简模式，按 Enter，左边保留原文，右边查看结果。切换到工作区，可以同时打开多份 JSON、XML 或 SQL，比较改动，把待办记进随手记。所有工具都能离线运行。
 
-**[v0.13.0 更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.13.0)**　极简模式可以暂存多份输入。随手记支持从 Markdown 提取待办、搜索长笔记和恢复 7 天内删除的记录。XML 树可以分别复制原始值、节点 XML 和 XPath。
+**[v0.14.0 更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0)**　新增文本对比、SQL 格式化和 JWT 解析。极简模式从「选择操作」进入，工作区从[「全部工具」](preview/fxxkkit-tools.png)进入。
 
 ## 下载与安装
 
-| 平台 | 下载 v0.13.0 | 安装方式 |
+| 平台 | 下载 v0.14.0 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/Fxxkkit-0.13.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.13.0/SHA256SUMS-0.13.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/SHA256SUMS-0.14.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.13.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.13.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.14.0-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.14.0-Windows-x64-Setup.exe -Algorithm SHA256`
+
+## 对比两份配置
+
+在「文本对比」里，左边打开[原配置](examples/orders-before.ini)，右边打开[新配置](examples/orders-after.ini)。点「开始对比」，可以看到超时时间从 20 改成 30，缓存开关从 `false` 改成 `true`，新增了 `ttl`，删掉了 `legacy`。
+
+![文本对比标出新增、删除和行内修改，支持逐处跳转和复制差异](preview/fxxkkit-diff.png)
+
+用「上一处」「下一处」跳转，点「复制差异」把改动发给同事。勾选「忽略空白」会忽略行内空格、制表符等空白，保留换行。每侧最多对比 5 万行。
+
+## 整理 SQL 查询
+
+打开[订单查询示例](examples/orders.sql)，或直接把 SQL 粘贴进[极简模式](preview/fxxkkit-sql-quick.png)。可以选择通用 SQL、MySQL、PostgreSQL 或 SQL Server。调整缩进后，点工作区的「对比」检查排版前后的变化。Fxxkkit 只在本机排版，不连接数据库，也不执行语句。
+
+![PostgreSQL 订单查询的原文和格式化结果，保留参数占位符](preview/fxxkkit-sql.png)
+
+## 查看 JWT 的过期时间
+
+打开[「JWT 解析」](preview/fxxkkit-jwt.png)，粘贴三段式令牌或完整的 `Authorization: Bearer` 请求头。可以单独复制 Header 和 Payload，也能按本地时间查看签发、生效和过期时间。
+
+**「未过期」只表示还没到令牌声明的过期时间。** 工具不验证签名，也不判断身份或权限。识别出的独立令牌不会写进自动草稿。日志、随手记和手动保存的文件可能包含令牌原文，请先脱敏。
 
 ## 同时处理多份输入
 
@@ -34,7 +54,7 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 
 ![订单详情、退款单和出库单各自打开，尚未执行的输入可从「继续输入」找回](preview/fxxkkit-multi.png)
 
-双击窗口名可以重命名，右键可复制窗口。在已命名或已经打开文件的窗口里再打开一份文件，会另开窗口。同名文件也能分开编辑。误点「清空输入」后又打开了新文件，在原来的 5 秒内切回旧窗口仍可撤销。
+双击窗口名可以重命名，右键可复制窗口。在已命名或已经打开文件的窗口里再打开一份文件，会另开窗口。同名文件在列表里用序号区分，原文件名保持不变。误点「清空输入」后，即使切换操作或打开新文件，在原来的 5 秒内切回旧窗口仍可撤销。
 
 ## 在随手记里跟进联调问题
 
@@ -139,7 +159,7 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 
 ## 选择粘贴后的操作
 
-点极简模式输入框下方的「选择操作」，试试搜索 `JSON 排序`、`b64 解码`、`时间戳 微秒` 或 `16转10`。用方向键选择，按 Enter 确认。搜索 `diff` 可以直接用原文打开 JSON 对比，关闭后保留原来的操作。要对比处理后的结果，可从结果区的「更多」进入。
+点极简模式输入框下方的「选择操作」，试试搜索 `JSON 排序`、`b64 解码`、`时间戳 微秒` 或 `16转10`。用方向键选择，按 Enter 确认。搜索「文本对比」可以对比两段普通文本，搜索 `diff` 可以用原文打开 JSON 对比，关闭后保留原来的操作。要对比处理后的结果，可从结果区的「更多」进入。
 
 在[设置](preview/fxxkkit-settings.png)里找到「内容识别」，可以选择以下三种方式。
 
@@ -211,7 +231,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 
 ## 文件与保存
 
-- 默认按扩展名打开 JSON、XML、CSV 和 Markdown。开启智能识别后，两种模式也会根据内容识别日志中的日期、转义 JSON、URL 参数和 HTML 实体。从「全部工具」打开无法识别的文本时，默认显示文本统计。
+- 默认按扩展名打开 JSON、XML、CSV、SQL 和 Markdown。开启智能识别后，两种模式也会根据内容识别日志中的日期、转义 JSON、URL 参数和 HTML 实体。从「全部工具」打开无法识别的文本时，默认显示文本统计。
 - 两种模式都会根据解码结果选择扩展名。普通日志保存为 `.txt`，有效的 JSON 对象、数组和 XML 文档分别保存为 `.json` 和 `.xml`。极简模式沿用原文件主名。
 - 桌面版 Markdown 首次保存时选择位置，之后在同一窗口直接保存。若其他程序已修改目标文件，会重新确认位置。打开 Markdown 文件后，保存和另存为都保留原来的 UTF-8 BOM 和换行格式。
 - 在极简模式误点清空后，5 秒内撤销可恢复原文、选区、编辑记录和已确认的 Markdown 保存位置。清空未保存的内容后，在这 5 秒内发起关闭会先提醒。确认关闭普通窗口后，本次运行期间可用 `⇧⌘T` 或 `Ctrl+Shift+T` 恢复清空前的原文。

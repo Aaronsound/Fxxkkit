@@ -41,12 +41,24 @@ function space(char: string) {
 // A stack of closing delimiters is enough to validate the grammar. Building a JS object
 // tree here would also lose duplicate keys and the exact spelling of large numbers.
 export function largeJson(text: string, indent: string): string {
-  const source = text.replace(/^\s*\uFEFF/, '')
   const out = new Output()
+  scanJson(text, indent, out)
+  return out.finish()
+}
+
+export function validateJson(source: string) {
+  scanJson(source, '')
+}
+
+// Formatting and random access must accept exactly the same documents. When
+// indexing, record the exclusive end of every value and property name at its
+// original UTF-16 offset. Never expose an incomplete or error-recovered parse.
+function scanJson(source: string, indent: string, out?: Output, ends?: Uint32Array) {
   const stack: string[] = []
+  const openings: number[] = []
   const literal = /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
   let expect: 'key' | 'value' | 'separator' = 'value'
-  let i = 0
+  let i = /^\s*\uFEFF/.exec(source)?.[0].length ?? 0
 
   function fail(): never {
     let line = 1
@@ -70,7 +82,12 @@ export function largeJson(text: string, indent: string): string {
     const start = i++
     for (; i < source.length; i++) {
       const code = source.charCodeAt(i)
-      if (code === 34) return out.append(source.slice(start, ++i))
+      if (code === 34) {
+        i++
+        if (ends) ends[start] = i
+        out?.append(source.slice(start, i))
+        return
+      }
       if (code < 32) fail()
       if (code !== 92) continue
       if (source[++i] === 'u') {
@@ -87,20 +104,21 @@ export function largeJson(text: string, indent: string): string {
     if (expect === 'separator') {
       if (!stack.length) {
         if (i !== source.length) fail()
-        return out.finish()
+        return
       }
       const end = stack[stack.length - 1]
       if (source[i] === end) {
         stack.pop()
-        out.newline(indent, stack.length)
-        out.append(end)
+        out?.newline(indent, stack.length)
+        out?.append(end)
         i++
+        if (ends) ends[openings.pop()!] = i
         continue
       }
       if (source[i] !== ',') fail()
       i++
-      out.append(',')
-      out.newline(indent, stack.length)
+      out?.append(',')
+      out?.newline(indent, stack.length)
       expect = end === '}' ? 'key' : 'value'
       continue
     }
@@ -109,7 +127,7 @@ export function largeJson(text: string, indent: string): string {
       skipSpace()
       if (source[i] !== ':') fail()
       i++
-      out.append(indent ? ': ' : ':')
+      out?.append(indent ? ': ' : ':')
       skipSpace()
     }
 
@@ -117,26 +135,66 @@ export function largeJson(text: string, indent: string): string {
     expect = 'separator'
     if (char === '{' || char === '[') {
       checkDepth(stack.length + 1)
-      out.append(char)
-      i++
+      out?.append(char)
+      const start = i++
       skipSpace()
       const end = char === '{' ? '}' : ']'
       if (source[i] === end) {
-        out.append(end)
+        out?.append(end)
         i++
+        if (ends) ends[start] = i
       } else {
         stack.push(end)
-        out.newline(indent, stack.length)
+        if (ends) openings.push(start)
+        out?.newline(indent, stack.length)
         expect = char === '{' ? 'key' : 'value'
       }
     } else if (char === '"') quoted()
     else {
       literal.lastIndex = i
       if (!literal.test(source)) fail()
-      out.append(source.slice(i, literal.lastIndex))
+      if (ends) ends[i] = literal.lastIndex
+      out?.append(source.slice(i, literal.lastIndex))
       i = literal.lastIndex
     }
   }
+}
+
+export type JsonRange = {
+  name: 'Array' | 'Object' | 'String' | 'True' | 'False' | 'Null' | 'Number'
+  from: number
+  to: number
+  children: () => Generator<{ rawKey?: string; node: JsonRange }>
+}
+
+export function jsonDocument(source: string): JsonRange {
+  const ends = new Uint32Array(source.length)
+  scanJson(source, '', undefined, ends)
+  function next(i: number, limit = source.length) {
+    while (i < limit && !ends[i]) i++
+    return i
+  }
+  function at(from: number): JsonRange {
+    const char = source[from]
+    const name = char === '{' ? 'Object' : char === '[' ? 'Array' : char === '"' ? 'String' :
+      char === 't' ? 'True' : char === 'f' ? 'False' : char === 'n' ? 'Null' : 'Number'
+    const to = ends[from]
+    return {
+      name, from, to,
+      *children() {
+        if (name !== 'Object' && name !== 'Array') return
+        for (let i = next(from + 1, to); i < to; i = next(ends[i], to)) {
+          let rawKey: string | undefined
+          if (name === 'Object') {
+            rawKey = source.slice(i, ends[i])
+            i = next(ends[i])
+          }
+          yield { rawKey, node: at(i) }
+        }
+      },
+    }
+  }
+  return at(next(0))
 }
 
 // One byte per source position, not one DOM node per element. The second pass is

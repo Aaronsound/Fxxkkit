@@ -1,13 +1,18 @@
-import { noteAliases, tools } from './catalog'
+import { toolAliases, tools } from './catalog'
 import { actions, type Action, type Category } from './quickActions'
 
 // Dialogs must never become the active converter, participate in detection
 // or be saved as a recipe.
 const compare = { id: 'json', category: '格式化', label: 'JSON 对比' } as const
 const notes = { id: 'notes', category: '实用', label: '打开随手记' } as const
-export type Choice = Action | typeof compare | typeof notes
-export const choices: Choice[] = [...actions]
+const diff = { id: 'diff', category: '文本', label: '文本对比' } as const
+const jwt = { id: 'jwt', category: '编解码', label: 'JWT 解析' } as const
+export type Choice = Action | typeof compare | typeof notes | typeof diff | typeof jwt
+// Keep one SQL entry in the default list. Dialects are available next to the
+// result and when searching by database name.
+export const choices: Choice[] = actions.filter(item => item.id !== 'sql' || item.mode === 0)
 choices.splice(choices.findIndex(item => item.id !== 'json'), 0, compare)
+choices.splice(choices.findIndex(item => item.id === 'md'), 0, diff, jwt)
 choices.splice(choices.findIndex(item => item.id === 'vault'), 0, notes)
 
 const aliases: Record<string, string[]> = {
@@ -21,7 +26,11 @@ const aliases: Record<string, string[]> = {
   '按行去重': ['unique', '去重复'],
   '升序排列': ['sort', '排序'],
   '打开密码库': ['账号', '账户', '保险箱'],
-  '打开随手记': noteAliases,
+  '打开随手记': toolAliases.notes,
+  '文本对比': ['diff', ...toolAliases.diff],
+  'JWT 解析': toolAliases.jwt,
+  'PostgreSQL 格式化': ['pgsql'],
+  'SQL Server 格式化': ['tsql'],
   'UUID 生成': ['guid'],
 }
 
@@ -48,7 +57,7 @@ function keywords(item: Choice) {
   return { item, label, tool: normalize(tools[item.id].name), names: names.map(normalize) }
 }
 
-const index = choices.map(keywords)
+const index = [...choices, ...actions.filter(item => item.id === 'sql' && item.mode !== 0)].map(keywords)
 
 // Match skipped characters in order within one name, never across unrelated
 // aliases. Short tokens use substring matching to keep the results precise.
@@ -76,7 +85,7 @@ function score({ item, label, names, tool }: typeof index[number], token: string
 export function searchActions(query: string, category: Category) {
   const terms = query.trim().split(/\s+/).map(normalize).filter(Boolean)
   const candidates = index.filter(({ item }) => category === '全部' || item.category === category)
-  if (!terms.length) return candidates.map(entry => entry.item)
+  if (!terms.length) return choices.filter(item => category === '全部' || item.category === category)
   const compact = terms.join('')
   return candidates.map(entry => {
     const whole = score(entry, compact)

@@ -6,7 +6,10 @@ import {
 import { download, mod } from './catalog'
 import NoteBody from './NoteBody'
 import { editedText } from './TextTools'
-import { NoteConflict, noteFilename, notesMarkdown, trashLifetime, type Note, type NoteKind } from './noteStore'
+import {
+  NoteConflict, noteFilename, noteFormat, notePreviewHint, notePreviewLimit, notesMarkdown, trashLifetime,
+  type Note, type NoteKind,
+} from './noteStore'
 import { DiscardChanges, IconButton, Modal, Popover } from './ui'
 import { readNoteDraft, readNoteEdit, writeNoteDraft, type NoteInput, type NoteEdit } from './noteDrafts'
 import { noteError, type useNotes } from './useNotes'
@@ -17,6 +20,10 @@ type Filter = NoteKind | 'all'
 type Props = { notebook: Notebook; draftKey: string; close: () => void; copy: (text: string) => Promise<boolean> }
 
 const filters = { all: '全部', task: '待办', note: '笔记' }
+const formats = { plain: '原文', markdown: 'Markdown' }
+function modified(input: NoteInput, original: Note) {
+  return input.text !== original.text || input.kind !== original.kind || input.format !== original.format
+}
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 function dateLabel(time: number) {
@@ -72,8 +79,11 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
   const beforeSearch = useRef<{ top: number; completed: boolean; limit: number; doneLimit: number } | null>(null)
   const [draftFailed, setDraftFailed] = useState(false)
   const [editFailed, setEditFailed] = useState(false)
-  const { text, kind } = edit?.input ?? draft
-  const dirty = edit && (text !== edit.original.text || kind !== edit.original.kind)
+  const input = edit?.input ?? draft
+  const { text, kind, format } = input
+  const limited = text.length > notePreviewLimit
+  const display = limited ? 'plain' : noteFormat({ ...input, excerpt: edit?.original.excerpt })
+  const dirty = edit && modified(input, edit.original)
   const pending = !!(dirty || (!edit && text.trim()))
   const protect = !!(dirty || draftFailed || editFailed || busy)
   // The OS close button and app quit never pass through the panel's close handler.
@@ -122,7 +132,7 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
     if (edit) {
       const next = { ...edit, input, restored: false }
       setEdit(next)
-      const changed = input.text !== edit.original.text || input.kind !== edit.original.kind
+      const changed = modified(input, edit.original)
       setEditFailed(!writeNoteDraft(editKey, changed ? next : undefined))
     } else {
       setDraft(input)
@@ -179,8 +189,8 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
       let saved: Note
       try {
         saved = edit && !edit.conflict
-          ? await notebook.change(edit.original, { text, kind })
-          : await notebook.add(text, kind, edit?.original.excerpt)
+          ? await notebook.change(edit.original, { text, kind, format })
+          : await notebook.add(text, kind, edit?.original.excerpt, format)
       } catch (err) {
         if (!edit || !(err instanceof NoteConflict)) throw err
         setEdit({ ...edit, conflict: true })
@@ -210,7 +220,7 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
     })
   }
   function startEdit(original: Note) {
-    setEdit({ original, input: { text: original.text, kind: original.kind } })
+    setEdit({ original, input: { text: original.text, kind: original.kind, format: original.format } })
     area.current?.focus()
   }
   async function exportRows(rows: ReturnType<typeof listNotes>, justSaved = false) {
@@ -239,6 +249,9 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
   function row(note: Note) {
     const { id, done, pinned, createdAt } = note
     const editing = edit?.original.id === id
+    const large = note.text.length > notePreviewLimit
+    const plain = large || noteFormat(note) === 'plain'
+    const modeLabel = large ? notePreviewHint : plain ? '切换为 Markdown' : '切换为原文'
     const change = (patch: Parameters<Notebook['change']>[1]) => run(() => notebook.change(note, patch))
     const when = new Date(note.completedAt ?? createdAt)
     return (
@@ -246,9 +259,10 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
         {note.kind === 'task'
           ? <input type="checkbox" checked={done} aria-label={note.text.slice(0, 80)}
               title={done ? '恢复待办' : '标为完成'} disabled={busy || editing} onChange={() => change({ done: !done })} />
-          : note.excerpt
-            ? <span className="note-symbol" aria-label="原文摘录" title="原文摘录"><CodeXml size={17} /></span>
-            : <FileText className="note-symbol" size={17} />}
+          : <button className="note-symbol" aria-label={modeLabel} title={modeLabel}
+              disabled={busy || editing || large} onClick={() => change({ format: plain ? 'markdown' : 'plain' })}>
+              {plain ? <CodeXml size={17} /> : <FileText size={17} />}
+            </button>}
         <NoteBody note={note} key={query.trim()} query={query.trim()} expanded={expanded.includes(id)}
           toggle={() => setExpanded(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])}
           disabled={busy || editing}
@@ -331,21 +345,28 @@ export default function Notes({ notebook, draftKey, close, copy }: Props) {
         </div>
         <div className="notes-compose">
           <textarea aria-label="记录内容" ref={area} value={text.replace(/\r\n?/g, '\n')} rows={1} readOnly={busy}
-            placeholder={kind === 'note' ? '记点什么，支持 Markdown…' : '添加一条待办…'}
-            onChange={e => update({ text: editedText(text, text, e.currentTarget), kind })}
+            placeholder={kind === 'task' ? '添加一条待办…' : display === 'plain' ? '粘贴代码或输入原文…' : '记点什么，支持 Markdown…'}
+            onChange={e => update({ ...input, text: editedText(text, text, e.currentTarget) })}
             onKeyDown={e => {
               if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.nativeEvent.isComposing) return
               e.preventDefault()
               if (!e.repeat) save()
             }} />
+          {kind === 'note' && limited && <small className="note-limit">{notePreviewHint}</small>}
           <div>
             {(['task', 'note'] as const).map(type => {
               const Icon = type === 'task' ? SquareCheckBig : FileText
               return <button key={type} aria-pressed={kind === type} aria-label={'记为' + filters[type]}
-                onClick={() => { update({ text, kind: type }); area.current?.focus() }} disabled={busy}>
+                onClick={() => { update({ ...input, kind: type }); area.current?.focus() }} disabled={busy}>
                 <Icon size={15} />{filters[type]}
               </button>
             })}
+            {kind === 'note' && !limited && <div className="note-format" role="group" aria-label="笔记格式">
+              {(['plain', 'markdown'] as const).map(mode => <button key={mode}
+                aria-pressed={display === mode} aria-label={formats[mode]} disabled={busy}
+                title={mode === 'plain' ? '原样显示文字，导出时保留代码格式' : '按 Markdown 排版，支持勾选和提取待办'}
+                onClick={() => { update({ ...input, format: mode }); area.current?.focus() }}>{formats[mode]}</button>)}
+            </div>}
             <span>Shift + Enter 换行</span>
             {edit && <button className="subtle" disabled={busy}
               onClick={() => dirty ? setPrompt('cancel') : discard(false)}>取消</button>}

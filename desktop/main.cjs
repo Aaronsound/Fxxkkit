@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Menu, dialog, clipboard, ipcMain, powerMonitor, session, shell } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { rename, unlink, writeFile, stat } = require('node:fs/promises')
+const { chmod, lstat, rename, unlink, writeFile, stat } = require('node:fs/promises')
 const { mkdirSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 
@@ -82,6 +82,14 @@ function saveDocument(event, filename, content, handle) {
     const temp = path.join(path.dirname(filePath), '.fxxkkit-' + randomUUID() + '.tmp')
     try {
       await writeFile(temp, content, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+      // Keep new documents private. For an existing regular file, restore
+      // its POSIX permissions after writing so umask doesn't drop group access.
+      if (process.platform !== 'win32') {
+        const previous = await lstat(filePath).catch(error => {
+          if (error.code !== 'ENOENT') throw error
+        })
+        if (previous?.isFile()) await chmod(temp, previous.mode & 0o777)
+      }
       await rename(temp, filePath)
     } catch {
       await unlink(temp).catch(() => {})

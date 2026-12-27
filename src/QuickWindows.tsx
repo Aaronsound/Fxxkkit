@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, Search, PanelLeft, 
 import { adjacent } from './WindowPicker'
 import { mod } from './catalog'
 import QuickMode from './QuickMode'
+import { looksLikeJwt } from './jwt'
 import Vault from './Vault'
 import { IconButton, Popover, ToolIcon } from './ui'
 import { actions } from './quickActions'
@@ -14,7 +15,7 @@ import { continueDraft, hasQuickInput, type QuickWindow } from './draftStore'
 import type { useQuickWindows } from './useQuickWindows'
 import './quick-windows.css'
 
-type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualFirst' | 'onVault' | 'onNotes' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
+type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualFirst' | 'onVault' | 'onNotes' | 'onUtility' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
   windows: ReturnType<typeof useQuickWindows>
   logo: ReactNode
   charmShortcut: ReactNode
@@ -28,14 +29,16 @@ type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualF
   ask: (prompt: { title: string; description: string; action: string; run: () => void }) => void
 }
 
-export function windowInfo({ draft, generator, temporary, key }: QuickWindow) {
+export function windowInfo({ draft, generator, temporary, key }: QuickWindow, suffixes: Map<string, string>) {
   const action = actions.find((item) => item.label === (generator || draft?.label)) ?? actions[0]
   const number = key.slice(6)
+  const suffix = suffixes.get(key)
   // Never use temporary content or filenames in the tab, title tooltip or accessible label.
   const name = draft?.name || (temporary
     ? '临时窗口 ' + number
-    : generator || draft?.filename || draft?.input.slice(0, 100).trim().replace(/\s+/g, ' ') || action.label)
-  return { action, number, name }
+    : generator || draft?.filename || (draft?.input && looksLikeJwt(draft.input)
+      ? 'JWT · 不保存草稿' : draft?.input.slice(0, 100).trim().replace(/\s+/g, ' ')) || action.label)
+  return { action, number, name: suffix ? name + suffix : name, suffix }
 }
 
 function needsConfirmation(item: QuickWindow) {
@@ -69,6 +72,7 @@ export default function QuickWindows({
   const selected = inVault ? 'vault' : current
   const activeWindow = items.find((item) => item.key === selected)
   const temporary = !!activeWindow?.temporary
+  const unfinished = activeWindow && windows.pending.includes(activeWindow)
   const pending = windows.pending.filter(item => item.key !== selected)
   const start = () => navigate(() => create())
   const resume = () => navigate(() => {
@@ -175,7 +179,7 @@ export default function QuickWindows({
         event.preventDefault()
         if (event.repeat) return
         setContext(undefined)
-        if (inVault || activeWindow?.submitted || temporary) closeWindow(selected)
+        if (inVault || activeWindow?.submitted || temporary || unfinished) closeWindow(selected)
         else notify('当前没有已打开的窗口')
       }
     }
@@ -197,11 +201,11 @@ export default function QuickWindows({
       </button>
     </Popover>
   )
-  const temporaryLabel = temporary && activeWindow && (
-    <div className="temporary-label" title="临时窗口不保存草稿，关闭后无法恢复">
-      <EyeOff size={15} />临时窗口
+  const inputLabel = activeWindow && (temporary || unfinished) && (
+    <div className="quick-input-label" title={temporary ? '临时窗口不保存草稿，关闭后无法恢复' : '尚未执行的输入'}>
+      {temporary ? <><EyeOff size={15} />临时窗口</> : <><SquarePen size={15} />未执行</>}
       {!activeWindow.submitted && (
-        <IconButton label="关闭临时窗口" icon={X} size={14} run={() => closeWindow(current)} />
+        <IconButton label={temporary ? '关闭临时窗口' : '关闭未执行输入'} icon={X} size={14} run={() => closeWindow(current)} />
       )}
     </div>
   )
@@ -224,7 +228,7 @@ export default function QuickWindows({
       )
     }
     const item = byKey.get(key)!
-    const { action, name, number } = windowInfo(item)
+    const { action, name, number, suffix } = windowInfo(item, windows.fileSuffixes)
     const icon = item.temporary ? <EyeOff size={17} /> : <ToolIcon id={action.id} size={17} />
     if (renaming === key) {
       return (
@@ -270,7 +274,9 @@ export default function QuickWindows({
         >
           {icon}
           <span>
-            <strong>{name}</strong>
+            {suffix
+              ? <strong className="quick-file-title"><b>{item.draft?.filename}</b>{suffix}</strong>
+              : <strong>{name}</strong>}
             {item.clearedUntil && selected !== key
               ? <small>可撤销清空</small>
               : name !== action.label && <small title={action.label}>{action.windowLabel ?? action.label}</small>}
@@ -289,7 +295,7 @@ export default function QuickWindows({
       {!collapsed && !props.focused && (
         <aside className="quick-sidebar" aria-label="极简窗口">
           <div className="brandline">
-            {inVault || activeWindow?.submitted ? logo : temporaryLabel || <span />}
+            {inVault || activeWindow?.submitted ? logo : inputLabel || <span />}
             <IconButton label="收起窗口列表" icon={PanelLeft} run={() => setCollapsed(true)} />
           </div>
           <div className="quick-new-group">
@@ -322,7 +328,7 @@ export default function QuickWindows({
             <IconButton label="新建窗口" icon={Plus} run={start} />
             {newMenu}
             {!!pending.length && <IconButton label="继续输入" className="quick-resume" icon={SquarePen} run={resume} />}
-            {temporaryLabel}
+            {inputLabel}
             <div className="spacer" />
             {shortcuts}
             <button className="subtle" aria-label="返回工作区" title="返回工作区" onClick={onExit}>
@@ -358,7 +364,7 @@ export default function QuickWindows({
       </main>
       {context && (contextItem || context.key === 'vault') && (
         <ContextMenu x={context.x} y={context.y}
-          label={contextItem ? windowInfo(contextItem).name : '密码库'}
+          label={contextItem ? windowInfo(contextItem, windows.fileSuffixes).name : '密码库'}
           dismiss={() => setContext(undefined)}
           rename={contextItem ? () => setRenaming(context.key) : undefined}>
           <button role="menuitem" tabIndex={-1} onClick={() => runMenu(openTemp)}>

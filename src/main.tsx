@@ -41,6 +41,8 @@ import { fileAction, textSummary } from './useQuickFiles'
 import { readDocumentFile } from './readTextFile'
 import TabMenu from './TabMenu'
 import JsonPair from './JsonPair'
+import TextCompare from './TextCompare'
+import JwtViewer from './JwtViewer'
 import Notes from './Notes'
 import NoteSelection from './NoteSelection'
 import { noteError, useNotes } from './useNotes'
@@ -129,8 +131,12 @@ function App() {
   const [hint, setHint] = useState<{ text: string; y: number }>()
   const [drag, setDrag] = useState(false)
   const [pair, setPair] = useState<File[]>()
+  const [utility, setUtility] = useState<{ id: 'diff' | 'jwt'; input: string; right?: string }>()
   const [insertion, setInsertion] = useState<{ key: TabKey; suffix: string }>()
   const upload = useRef<HTMLInputElement>(null)
+  // A read keeps its place in the tab list, but loses the right to take
+  // focus as soon as the user navigates elsewhere or starts a newer batch.
+  const navigation = useRef(0)
   const timer = useRef<number>(0)
   const sidebar = useRef<HTMLElement>(null)
   const snapshot = useMemo(() => ({
@@ -169,6 +175,10 @@ function App() {
     finishNavigation()
     setDialog('notes')
   }
+  function openUtility(id: 'diff' | 'jwt', input = '', right?: string) {
+    finishNavigation()
+    setUtility({ id, input, right })
+  }
   async function addNote(text: string) {
     if (privateSelection || !text.trim()) return
     try {
@@ -195,6 +205,7 @@ function App() {
   const undoUntil = quick.items.reduce((last, item) => Math.max(last, item.clearUndo?.expiresAt ?? 0), 0)
   const tool = active?.id
   function search() {
+    navigation.current++
     setHint(undefined)
     setSearching(true)
     searchInput.current?.select()
@@ -243,6 +254,7 @@ function App() {
     else setNotice('')
   }
   function finishNavigation() {
+    navigation.current++
     setContext(undefined)
     setHint(undefined)
     setDialog(undefined)
@@ -261,6 +273,7 @@ function App() {
       return
     if (target.closest('.editor,.md-render,.tree') && !window.getSelection()?.isCollapsed) return
     event.preventDefault()
+    navigation.current++
     setHint(undefined)
     setContext({ key: tab.key, x: event.clientX, y: event.clientY })
   }
@@ -271,6 +284,7 @@ function App() {
   }
   function open(id: ToolId, initial?: Partial<Draft>, temporary = false, options?: { placeholder?: ToolTab; view?: TreeView }) {
     if (id === 'notes') return openNotes()
+    if (id === 'diff' || id === 'jwt') return openUtility(id, initial?.input)
     finishNavigation()
     if (minimal) switchMode(false)
     if (id === 'vault') quick.setVault('closed')
@@ -296,7 +310,8 @@ function App() {
       session.reopen(entry.tab)
     } else if (entry.quick.draft) {
       switchMode(true)
-      quick.openFiles([entry.quick.draft], false)
+      if (entry.quick.submitted) quick.openFiles([entry.quick.draft], false)
+      else quick.recover(entry.quick.draft)
     }
   }
   function pickWindow(pendingOnly = false) {
@@ -305,6 +320,7 @@ function App() {
   }
   function closeTab(tab: ToolTab) {
     const close = () => {
+      navigation.current++
       closed.remember([{ tab }])
       session.close(tab.key)
       if (tabs.length === 1) setFocused(false)
@@ -335,6 +351,10 @@ function App() {
     })
   }
 
+  function beginRename(key: TabKey) {
+    navigation.current++
+    setRenaming(key)
+  }
   function rename(tab: ToolTab, value: string) {
     setRenaming(undefined)
     const name = value.trim()
@@ -392,16 +412,17 @@ function App() {
     }
   }
   async function loadFiles(files: File[], separate = false) {
+    if (!files.length) return
+    const batch = ++navigation.current
     if (!separate && files.length === 2 && files.every((file) => /\.json$/i.test(file.name))) {
       setPair(files)
       return
     }
     // Sequential reads preserve the drop order and avoid decoding several large files at once.
-    for (const file of files) await load(file, files.length > 1)
+    for (const file of files) await load(file, files.length > 1, batch)
   }
 
-  async function load(file?: File, forceNew = false) {
-    if (!file) return
+  async function load(file: File, forceNew: boolean, batch: number) {
     const fallback = tool && !['password', 'time', 'uuid', 'vault'].includes(tool) ? active : undefined
     try {
       const { text, bom } = await readDocumentFile(file)
@@ -431,7 +452,10 @@ function App() {
         !active.draft.touched &&
         !active.draft.filename &&
         (!active.draft.input || active.draft.input === sample(id).input)
-      open(id, draft, active?.temporary, reuse ? { placeholder: active } : undefined)
+      // Never dismiss a dialog to deliver a file. In particular the note
+      // composer may be holding the only copy of an unsaved edit.
+      const background = batch !== navigation.current || !!renaming || !!document.querySelector('dialog[open]')
+      session.create(id, draft, active?.temporary, { background, placeholder: reuse ? active : undefined })
     } catch (error) {
       toast(error instanceof Error ? error.message : '文件读取失败')
     }
@@ -591,11 +615,11 @@ function App() {
               aria-current={key === current ? 'page' : undefined}
               title={name + ' · 双击重命名'}
               onClick={() => select(key)}
-              onDoubleClick={() => setRenaming(key)}
+              onDoubleClick={() => beginRename(key)}
               onKeyDown={(e) => {
                 if (e.key === 'F2') {
                   e.preventDefault()
-                  setRenaming(key)
+                  beginRename(key)
                 }
               }}
             >
@@ -835,9 +859,14 @@ function App() {
             <Activity key={tab.key} mode={!minimal && tab.key === current ? 'visible' : 'hidden'}>
               <Workspace
                 tab={tab}
+                onUtility={openUtility}
                 autoDetectPaste={prefs.autoDetectPaste}
                 manualFirst={prefs.manualFirst}
-                update={(draft) => session.update(tab.key, { draft })}
+                update={(draft) => {
+                  if (tab === active && draft.input !== undefined && draft.input !== tab.draft.input)
+                    navigation.current++
+                  session.update(tab.key, { draft })
+                }}
                 updateTree={(view) => session.update(tab.key, view)}
                 copy={copy}
                 toast={toast}
@@ -930,6 +959,7 @@ function App() {
           charmShortcut={charmShortcut}
           shortcuts={shortcuts}
           onNotes={openNotes}
+          onUtility={openUtility}
           charm={minimal && <Charm value={charm} onChange={changeCharm} />}
           autoDetectPaste={prefs.autoDetectPaste}
           manualFirst={prefs.manualFirst}
@@ -961,6 +991,10 @@ function App() {
           }
         />
       </Activity>
+      {utility?.id === 'diff' && <TextCompare input={utility.input} initialRight={utility.right}
+        close={() => setUtility(undefined)} copy={copy} />}
+      {utility?.id === 'jwt' && <JwtViewer input={utility.input}
+        close={() => setUtility(undefined)} copy={copy} />}
       {pair && (
         <JsonPair files={pair} autoDetectPaste={prefs.autoDetectPaste} close={() => setPair(undefined)} copy={copy}
           open={() => { setPair(undefined); loadFiles(pair, true) }} />
@@ -984,7 +1018,7 @@ function App() {
           rename={() => {
             endSearch()
             setFocused(false)
-            setRenaming(contextTab.key)
+            beginRename(contextTab.key)
           }}
           close={() => closeTab(contextTab)}
         />
@@ -1009,8 +1043,8 @@ function App() {
         <WindowPicker close={closeDialog} pendingOnly={dialog === 'pending'} reopen={closed.last ? reopen : undefined} items={[
           ...quick.items.filter((item) => item.submitted || (quick.pending.includes(item) &&
             (!minimal || quick.current !== item.key || quick.vault === 'active'))).map((item) => {
-            const { action, name } = windowInfo(item)
-            return { key: item.key, name, id: action.id, pending: !item.submitted,
+            const { action, name, suffix } = windowInfo(item, quick.fileSuffixes)
+            return { key: item.key, name, suffix, id: action.id, pending: !item.submitted,
               filename: item.temporary || item.generator ? undefined : item.draft?.filename,
               openedFilename: item.temporary || item.generator ? undefined : item.draft?.openedFilename,
               active: minimal && quick.current === item.key && quick.vault !== 'active',

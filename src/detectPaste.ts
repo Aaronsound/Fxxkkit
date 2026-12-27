@@ -1,6 +1,7 @@
 import { convertTime, hasMicros, timestampUnit } from './time'
 import { unescapeHtml, unescapeJson, urlQuery } from './extraActions'
 import { base64, detectStructuredFormat, readCsv } from './transforms'
+import { looksLikeSql } from './detectSql'
 
 // Match the UTF-8 decoder, including URL-safe and line-wrapped Base64. Checking the
 // alphabet alone would also match ordinary words, identifiers and binary data.
@@ -59,6 +60,7 @@ export function detectPaste(text: string) {
   if (/^[+-]?0x[\da-f]+$/i.test(source)) return 'hex'
   if (/^[+-]?0b[01]+$/i.test(source)) return 'binary'
   if (/^[+-]?0o[0-7]+$/i.test(source)) return 'octal'
+  if (looksLikeSql(source)) return 'sql'
 
   try {
     if (source.includes(',') && /[\r\n]/.test(source)) {

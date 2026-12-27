@@ -33,7 +33,7 @@ export function useNextAction(action: Action, value: string | undefined, input: 
   const query = useMemo(() => value ? urlQueryStep(action, input, value) : undefined, [action, input, value])
   useEffect(() => {
     setMatch(undefined)
-    if (!value || query || ['password', 'uuid', 'md', 'hash', 'time', 'number'].includes(action.id)) return
+    if (!value || query || ['password', 'uuid', 'md', 'hash', 'time', 'number', 'sql'].includes(action.id)) return
     if ((action.id === 'json' || action.id === 'xml') && !action.transform) return
     const controller = new AbortController()
     async function detect(text: string) {

@@ -35,6 +35,7 @@ export const restoreJson: Action = {
 }
 actions.push(restoreJson)
 add('xml', '格式化', [['XML 格式化', 'xml'], 'XML 压缩'])
+add('sql', '格式化', [['SQL 格式化', 'sql'], 'MySQL 格式化', 'PostgreSQL 格式化', 'SQL Server 格式化'])
 add('base64', '编解码', ['Base64 编码', ['Base64 解码', 'base64']])
 add('url', '编解码', [
   ['URL 编码', 'url'],

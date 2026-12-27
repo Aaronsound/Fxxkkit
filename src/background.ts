@@ -1,9 +1,11 @@
 import type { Draft, ToolId } from './catalog'
 import { convert } from './convert'
+import { expandsTable, expandsXml } from './conversionSize'
 import type { Change, CompareOptions } from './jsonCompare'
 import type { PasteKind } from './detectPaste'
 import type { SearchJob, SearchResult } from './fullSearch'
 import TransformWorker from './transform.worker?worker&inline'
+import SqlWorker from './sql.worker?worker&inline'
 
 export const workerThreshold = 256 * 1024
 export const maxFileBytes = 20 * 1024 * 1024
@@ -12,11 +14,17 @@ export const isLargeText = (value: string) => value.length >= workerThreshold
 // A small compact document can grow by millions of indentation characters.
 // Estimate the added whitespace without building tokens or parsing a JS object.
 // This only chooses a thread. The parser enforces both limits on every path.
-export function needsConversionWorker(id: ToolId, input: string, indent: string, steps?: Draft['jsonSteps']) {
-  if (isLargeText(input)) return true
-  if (id !== 'json' && !steps?.length) return false
+export function needsConversionWorker(id: ToolId, input: string, indent: string, steps?: Draft['jsonSteps'], mode = 0) {
+  if (id === 'sql' || isLargeText(input)) return true
   // An earlier step (e.g. unescape) can change the structure completely.
   if (steps && steps.length > 1) return input.length >= 256 || steps.length > 8
+  if (id === 'csv' || steps?.[0] === '转 CSV')
+    return expandsTable(input, mode === 1 || steps?.[0] === '转 CSV', workerThreshold)
+  if (id === 'xml') return mode === 0 && expandsXml(input, indent, workerThreshold)
+  if (id === 'unicode' && mode === 0) return input.length * 6 >= workerThreshold
+  if (id === 'url' && mode !== 1) return input.length * 9 >= workerThreshold
+  if (id === 'base64' && mode === 0) return input.length * 4 >= workerThreshold
+  if (id !== 'json' && !steps?.length) return false
   let length = input.length
   let depth = 0
   for (let i = 0; i < input.length; i++) {
@@ -51,7 +59,7 @@ export function background(job: Exclude<Job, CompareJob | SearchJob>, signal?: A
 export function background(job: Job, signal?: AbortSignal): Promise<string | Change[] | SearchResult> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
-    const worker = new TransformWorker()
+    const worker = job.kind === 'convert' && job.id === 'sql' ? new SqlWorker() : new TransformWorker()
     function cleanup() {
       signal?.removeEventListener('abort', cancel)
       worker.terminate()
@@ -80,7 +88,7 @@ export function background(job: Job, signal?: AbortSignal): Promise<string | Cha
 }
 
 export function processText(id: ToolId, draft: Draft, indent: string, signal: AbortSignal,
-  worker = needsConversionWorker(id, draft.input, indent, draft.jsonSteps)) {
+  worker = needsConversionWorker(id, draft.input, indent, draft.jsonSteps, draft.mode)) {
   return worker
     ? background({ kind: 'convert', id, draft, indent }, signal)
     : convert(id, draft, indent)

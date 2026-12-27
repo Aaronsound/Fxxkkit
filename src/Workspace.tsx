@@ -71,6 +71,7 @@ type Props = {
   documents: Pick<ToolTab, 'key' | 'name'>[]
   insertion?: { suffix: string; done: () => void }
   openJson: (input: string) => void
+  onUtility: (id: 'diff' | 'jwt', input?: string, right?: string) => void
   newInstance: () => void
   onSaved: (filename: string, content: string) => void
   changeIndent: (value: string) => void
@@ -125,7 +126,7 @@ export default function Workspace(props: Props) {
   const [busy, setBusy] = useState(false)
   const task = useRef<AbortController | null>(null)
   const large = isLargeText(input)
-  const worker = useMemo(() => needsConversionWorker(id, input, indent, jsonSteps), [id, input, indent, jsonSteps])
+  const worker = useMemo(() => needsConversionWorker(id, input, indent, jsonSteps, mode), [id, input, indent, jsonSteps, mode])
   const manual = useRef(false)
   const choseJsonMode = useRef(mode !== 0)
   const pasteRequest = useRef(0)
@@ -174,7 +175,7 @@ export default function Workspace(props: Props) {
   }, [id, find.match])
   const hasFlip = ['base64', 'unicode', 'csv', 'number'].includes(id) || (id === 'url' && mode < 2)
   const plainResult = id === 'json' && !!output && extension === 'txt'
-  const outputLang = extension === 'json' || extension === 'xml' ? extension : undefined
+  const outputLang = extension === 'json' || extension === 'xml' || extension === 'sql' ? extension : undefined
   const actions = operations[id]
   const focusButton = (
     <IconButton
@@ -470,7 +471,7 @@ export default function Workspace(props: Props) {
     }
   }
   const changeMode = (mode: number) => id === 'json' && input ? run(mode) : update({ mode, jsonSteps: undefined })
-  const executable = id === 'hash' ? '计算' : id === 'text' ? '处理' : isFormat ? '格式化' : '转换'
+  const executable = id === 'hash' ? '计算' : id === 'text' ? '处理' : isFormat || id === 'sql' ? '格式化' : '转换'
   const actionIcon = complete ? (
     <CheckCheck size={17} />
   ) : isFormat ? (
@@ -491,7 +492,7 @@ export default function Workspace(props: Props) {
   const pending = readingPaste || busy || converted.current?.draft !== draft || converted.current.indent !== indent
   const unavailable = !output || pending
   const editableTree = !unavailable && id === 'json' && !changesJsonStructure(jsonSteps)
-  const destinations: ToolId[] = ['json', 'xml', 'md', 'base64', 'url', 'text', 'hash']
+  const destinations: ToolId[] = ['json', 'xml', 'md', 'base64', 'url', 'text', 'hash', 'sql', 'diff']
   const sortedTargets = destinations
     .filter((item) => item !== id)
     .sort((a, b) => Number(b === outputLang) - Number(a === outputLang))
@@ -509,7 +510,13 @@ export default function Workspace(props: Props) {
               <GitCompare size={16} /><span>对比</span>
             </button>
           )}
-          {isFormat && (
+          {(id === 'text' || id === 'sql') && (
+            <button className="button compare-button" aria-label="文本对比" title="对比原文和处理结果"
+              onClick={() => props.onUtility('diff', input, unavailable ? undefined : output)}>
+              <GitCompare size={16} /><span>对比</span>
+            </button>
+          )}
+          {(isFormat || id === 'sql') && (
             <>
               {id === 'json' && (
                 <IconButton label="JSON 键名排序" icon={ArrowDownAZ} run={() => run(2)} disabled={!input} />
@@ -527,14 +534,14 @@ export default function Workspace(props: Props) {
                 value={indents.indexOf(indent)}
                 onSelect={(index) => {
                   changeIndent(indents[index])
-                  changeMode(0)
+                  if (id !== 'sql') changeMode(0)
                 }}
               />
               <div className="divider" />
-              <button className="button" onClick={() => run(1)} disabled={!input}>
+              {isFormat && <button className="button" onClick={() => run(1)} disabled={!input}>
                 <Minimize2 size={16} />
                 压缩
-              </button>
+              </button>}
             </>
           )}
           {id === 'number' && (
@@ -565,7 +572,7 @@ export default function Workspace(props: Props) {
                 ))}
               </div>
             ) : (
-              <Choice name="处理方式" choices={actions} value={mode} onSelect={changeMode} />
+              <Choice name={id === 'sql' ? 'SQL 方言' : '处理方式'} choices={actions} value={mode} onSelect={changeMode} />
             ))}
           <button
             className="primary"
@@ -615,7 +622,8 @@ export default function Workspace(props: Props) {
                   start={start}
                   errorAt={localOffset(part, start, errorAt)}
                   jump={jump}
-                  language={isFormat ? id : id === 'csv' && mode === 1 ? 'json' : undefined}
+                  language={isFormat || id === 'sql' ? id : id === 'csv' && mode === 1 ? 'json' : undefined}
+                  sqlMode={id === 'sql' ? mode : undefined}
                   indent={indent}
                   wrap={wrap}
                   onChange={replace}
@@ -735,7 +743,8 @@ export default function Workspace(props: Props) {
             ) : (
               <TextPages value={output} name="输出">
                 {(part) => (
-                  <Editor readOnly value={part} language={outputLang} indent={indent} wrap={wrap} />
+                  <Editor readOnly value={part} language={outputLang} indent={indent} wrap={wrap}
+                    sqlMode={id === 'sql' ? mode : undefined} />
                 )}
               </TextPages>
             )}

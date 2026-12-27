@@ -1,4 +1,5 @@
 import { ids, type ToolId } from './catalog'
+import { looksLikeJwt } from './jwt'
 import type { ToolTab } from './useTabs'
 import type { TreeView } from './treeView'
 
@@ -99,7 +100,17 @@ const eligible = (tab: ToolTab) =>
   !!tab.draft.touched &&
   (tab.id === 'md' || !!tab.draft.input) &&
   ids.includes(tab.id) &&
-  !['vault', 'password', 'uuid', 'time', 'notes'].includes(tab.id)
+  !['vault', 'password', 'uuid', 'time', 'notes', 'diff', 'jwt'].includes(tab.id)
+
+// Detection can be disabled or pinned to another operation. In those modes
+// keep an entire recognized token out of persistence, including history.
+const tokenStep = (step: QuickStep) => looksLikeJwt(step.input)
+function persistableDraft(draft: QuickDraft) {
+  if (tokenStep(draft)) return
+  if (draft.steps?.some(tokenStep) || draft.future?.some(tokenStep))
+    return { ...draft, steps: undefined, future: undefined }
+  return draft
+}
 
 function readable(key: string, doc?: DraftBody): doc is DraftBody {
   if (!doc) return false
@@ -309,11 +320,14 @@ export class DraftStore {
   async write({ tabs, quick, quickCurrent, current, minimal }: DraftSet, transaction?: IDBTransaction) {
     const entries = new Map<string, DraftBody>()
     for (const tab of tabs) {
-      if (eligible(tab) && removedBy.get(tab.draft) !== this.removalSession) entries.set(tab.key, tab)
+      if (eligible(tab) && removedBy.get(tab.draft) !== this.removalSession && !looksLikeJwt(tab.draft.input))
+        entries.set(tab.key, tab)
     }
     for (const item of quick) {
-      if (!item.temporary && hasQuickInput(item.draft) && removedBy.get(item.draft) !== this.removalSession)
-        entries.set(item.key, item.draft)
+      if (!item.temporary && hasQuickInput(item.draft) && removedBy.get(item.draft) !== this.removalSession) {
+        const draft = persistableDraft(item.draft)
+        if (draft) entries.set(item.key, draft)
+      }
     }
     if (!transaction && !entries.size && !this.previous.size) return
 

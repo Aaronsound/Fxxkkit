@@ -1,5 +1,52 @@
 # 版本说明
 
+## [v0.14.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0) · 文本对比、SQL 格式化与 JWT 解析
+
+2026-12-27
+
+在工作区打开[订单查询](https://github.com/Aaronsound/Fxxkkit/blob/v0.14.0/examples/orders.sql)，选择 PostgreSQL，点「格式化」，再点「对比」检查改动。也可以直接从极简模式的「选择操作」打开三个新工具。
+
+![SQL 格式化工作区并排显示订单查询原文和排版结果](https://raw.githubusercontent.com/Aaronsound/Fxxkkit/v0.14.0/preview/fxxkkit-sql.png)
+
+### 新增三个离线工具
+
+- **[文本对比](https://github.com/Aaronsound/Fxxkkit/blob/v0.14.0/preview/fxxkkit-diff.png)**　左右两侧都能打开文件、粘贴或编辑文本。逐行标出增删和修改，支持忽略行内空白、逐处跳转和复制差异。工作区的文本处理和 SQL 格式化可以直接对比原文与结果。
+- **SQL 格式化**　支持通用 SQL、MySQL、PostgreSQL 和 SQL Server。可以打开 `.sql` 文件，调整缩进，查看语法高亮，保存结果。切换到工作区时保留所选方言。所有排版均在本机完成，不执行 SQL。
+- **[JWT 解析](https://github.com/Aaronsound/Fxxkkit/blob/v0.14.0/preview/fxxkkit-jwt.png)**　支持三段式令牌和 Bearer 请求头。可分别查看与复制 Header 和 Payload，按本地时间查看签发、生效和过期时间。解析不验证签名，不支持 JWE。识别出的独立令牌不进入自动草稿，包含令牌的整段日志仍需自行脱敏。
+
+### 多窗口与文件
+
+- 同名文件在窗口列表和搜索结果中用序号区分，保存时沿用原文件名。关闭还没执行的输入前会提示，误关的普通输入可以用 `⇧⌘T` 或 `Ctrl+Shift+T` 恢复。
+- 清空后切换操作，在原来的 5 秒内撤销仍能恢复原文、操作和折叠状态。
+- 大文件读取期间可以继续编辑随手记、重命名或打开其他文件。此时读完的文件会在后台打开，保留当前焦点和未保存的输入。
+- macOS 保存已有普通文档时保留原来的读写和执行权限。
+
+### 树形视图、转换与随手记
+
+- 深层 JSON 的复制、编辑和对比保留原始数值精度。编辑节点时检查替换后的整份文档，超出嵌套限制时保留原文。
+- JSONPath 或 XPath 没有命中时，点「按普通文本搜索」可直接查找路径本身。手动滚动后，视图不再反复跳回原来的命中项。
+- 根据预计的输出大小决定是否在后台转换，减少稀疏表格、重复长列名和深层 XML 缩进带来的界面停顿。处理期间可以取消。
+- 随手记可切换「原文」和「Markdown」。编号清单支持勾选和提取待办，搜索高亮时也能勾选。导出时会补齐未闭合的代码围栏，避免下一条记录被当成代码，原笔记保持不变。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。随手记及其暂存内容以明文保存在本机，账号密码请存入密码库。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.14.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.14.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.14.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-Windows-x64-Setup.exe) |
+
+下载 [SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/SHA256SUMS-0.14.0.txt)，在安装包所在目录运行对应命令，将结果与同名文件的校验值核对。
+
+- macOS 终端运行 `shasum -a 256 Fxxkkit-0.14.0-*.dmg`。核对后打开 DMG，将 Fxxkkit 拖到「应用程序」。
+- Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.14.0-Windows-x64-Setup.exe -Algorithm SHA256`。核对后运行 EXE，按提示选择安装目录。
+
+81 组回归测试通过。两个 macOS 版本均通过桌面测试，其中 Intel 版通过 Rosetta 运行。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 实机安装测试。
+
+[查看 v0.13.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.13.0...v0.14.0)
+
 ## [v0.13.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.13.0) · 极简多窗口、随手记恢复与 Markdown 待办提取
 
 2026-12-27

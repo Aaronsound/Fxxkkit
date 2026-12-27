@@ -216,7 +216,21 @@ export function csv(text: string, toJson: boolean): string {
   const { keys, rows } = jsonCsvRows(text)
   if (!keys.length) throw new Error('数组中没有可转换的字段')
   if (rows.length * keys.length > 48 * 1024 * 1024) throw new Error('转换结果过大，请缩小表格范围')
+  // Wide sparse rows only need delimiters between their populated columns.
+  // Preserve the first-seen order even for integer-like column names.
+  const columns = keys.length >= 64 ? new Map(keys.map((key, index) => [key, index])) : undefined
   const lines = rows.map((row) => {
+    if (columns) {
+      const present = Object.keys(row)
+      if (present.length * 4 < keys.length) {
+        let line = '', previous = 0
+        for (const index of present.map(key => columns.get(key)!).sort((a, b) => a - b)) {
+          line += ','.repeat(index - previous) + csvCell(row[keys[index]])
+          previous = index
+        }
+        return line + ','.repeat(keys.length - 1 - previous)
+      }
+    }
     const line = keys.map((key) => csvCell(Object.hasOwn(row, key) ? row[key] : '')).join(',')
     // A single empty cell at EOF would otherwise look like a trailing line break.
     return line || '""'

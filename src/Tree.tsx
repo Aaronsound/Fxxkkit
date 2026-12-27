@@ -46,6 +46,26 @@ function locate(root: Branch, path: string) {
   return { target: visit(root), ancestors }
 }
 
+// JSON keys survive edits and sorting. The occurrence distinguishes duplicate
+// keys, and the parent route disambiguates identical embedded documents.
+function foldId(item: Branch, prefix: string, occurrence: number) {
+  return !item.children ? '' : item.xml ? item.path : prefix + JSON.stringify([item.name, item.type, occurrence])
+}
+
+// Navigating to a hidden match must not undo folds on unrelated branches.
+function openPath(root: Branch, target: Branch, folds: TreeFolds): TreeFolds {
+  const toggles = new Map(folds.toggles)
+  let parent = root
+  let id = foldId(parent, '', 0)
+  for (const step of routeTo(root, target)) {
+    if (folds.mode === 'all') toggles.delete(id)
+    else toggles.set(id, true)
+    parent = branchAt(parent, [step])!
+    id = foldId(parent, id, step.occurrence)
+  }
+  return { mode: folds.mode, toggles }
+}
+
 // Keep the matching ancestors and the tree's original order even when the
 // matching field is in a closed group or an encoded document.
 function rowsOf(
@@ -57,10 +77,7 @@ function rowsOf(
   const rows: Row[] = []
   function visit(item: Branch, depth: number, parent?: Row, occurrence = 0) {
     if (included && !included.has(item)) return
-    const prefix = parent?.id ?? ''
-    // JSON keys survive edits and sorting. The occurrence distinguishes duplicate
-    // keys, and the parent route disambiguates identical embedded documents.
-    const id = !item.children ? '' : item.xml ? item.path : prefix + JSON.stringify([item.name, item.type, occurrence])
+    const id = foldId(item, parent?.id ?? '', occurrence)
     const show = ancestors ? ancestors.has(item) : depth === 0
     const defaultOpen = mode === 'all' || (mode === 'initial' && show)
     const open = toggles.get(id) ?? defaultOpen
@@ -184,7 +201,7 @@ function EditNode({ original, root, item, save, close }: {
     }
   })
   const [value, setValue] = useState(edit?.value ?? '')
-  const [invalid, setInvalid] = useState(false)
+  const [invalid, setInvalid] = useState('')
   const [discarding, setDiscarding] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { field.current?.select() }, [])
@@ -201,8 +218,9 @@ function EditNode({ original, root, item, save, close }: {
     let text: string
     try {
       text = edit.replace(value.trim())
-    } catch {
-      setInvalid(true)
+    } catch (error) {
+      setInvalid(error instanceof SyntaxError || !(error instanceof Error)
+        ? '请输入有效的 JSON 值，字符串需要用双引号包裹。' : error.message)
       field.current?.focus()
       return
     }
@@ -214,14 +232,14 @@ function EditNode({ original, root, item, save, close }: {
       <code>{item.inner && '内嵌 JSON · '}{item.path}</code>
       {!edit ? <p role="alert">节点已变化，请重新选择。</p> : <>
         <textarea ref={field} aria-label="节点值" spellCheck={false} value={value}
-          aria-invalid={invalid} onChange={(event) => { setValue(event.target.value); setInvalid(false) }}
+          aria-invalid={!!invalid} onChange={(event) => { setValue(event.target.value); setInvalid('') }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
               event.preventDefault()
               apply()
             }
           }} />
-        {invalid ? <p role="alert">请输入有效的 JSON 值，字符串需要用双引号包裹。</p>
+        {invalid ? <p role="alert">{invalid}</p>
           : <p>使用 JSON 语法，字符串请加双引号。确认后同步修改原文。</p>}
       </>}
       <footer>
@@ -248,17 +266,23 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   focusPath, treeFolds, onTreeFolds, position }: Props & { position: ReturnType<typeof positionOf> }) {
   const [search, setSearchText] = useState(position.search ?? '')
   const [embeddedOnly, setEmbeddedOnly] = useState(!!position.embeddedOnly)
+  const [literal, setLiteral] = useState(!!position.literal)
   function setSearch(text: string) {
     if (!query && text.trim() && scroller.current) remember(scroller.current)
     setInspected(undefined)
     position.search = text
     setEmbeddedOnly(false)
+    setLiteral(false)
     setSearchText(text)
   }
   function switchScope(embedded: boolean) {
     setInspected(undefined)
     setEmbeddedOnly(embedded)
     input.current?.focus()
+  }
+  function switchLiteral(next: boolean) {
+    setLiteral(next)
+    switchScope(false)
   }
   const requested = search.trim()
   const query = useDeferredValue(requested)
@@ -281,14 +305,15 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   const input = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [first, setFirst] = useState(() => Math.floor((query ? position.match : position.browse)?.row ?? 0))
-  const tree = useMemo(() => {
+  const { tree, failure } = useMemo(() => {
     try {
-      return language === 'xml' ? xmlTree(source) : jsonTree(source)
-    } catch {
-      return null
+      return { tree: language === 'xml' ? xmlTree(source) : jsonTree(source) }
+    } catch (error) {
+      return { failure: error instanceof Error && error.message.startsWith('嵌套超过')
+        ? error.message : '无法展开当前结构，请切换到代码视图。' }
     }
   }, [source, language])
-  const filtered = useMemo(() => tree && matches(tree, query, embeddedOnly), [tree, query, embeddedOnly])
+  const filtered = useMemo(() => tree && matches(tree, query, embeddedOnly, literal), [tree, query, embeddedOnly, literal])
   const focus = useMemo(() => tree && focusPath ? locate(tree, focusPath) : undefined, [tree, focusPath])
   const hits = filtered?.hits
   const current = focus?.target ?? hits?.[cursor]
@@ -313,19 +338,26 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     () => tree ? rowsOf(tree, filtered?.included, folds, focus?.ancestors) : [],
     [tree, filtered, folds, focus],
   )
+  const currentIndex = useMemo(() => current ? rows.findIndex(row => row.item === current) : -1, [rows, current])
   useLayoutEffect(() => {
     setLocal(old => old.toggles.size ? { ...old, toggles: new Map() } : old)
-  }, [tree, focus])
+  }, [focusPath])
   useLayoutEffect(() => setEditing(undefined), [tree, originalJson])
   useLayoutEffect(() => {
     position.selected = browseRoute
     position.inspected = inspected
   }, [position, browseRoute, inspected])
-  function remember(el: HTMLDivElement) {
+  function visible(el: HTMLDivElement, index: number, height: number) {
+    return index >= 0 && index * height >= el.scrollTop - 1 &&
+      (index + 1) * height <= el.scrollTop + el.clientHeight + 1
+  }
+  function remember(el: HTMLDivElement, index = currentIndex) {
     if (!el.clientHeight) return
-    const row = el.scrollTop / parseFloat(getComputedStyle(el).lineHeight)
+    const height = parseFloat(getComputedStyle(el).lineHeight)
+    const row = el.scrollTop / height
     const bottom = el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 1
-    position[query ? 'match' : 'browse'] = { row, left: el.scrollLeft, bottom }
+    const hitVisible = current ? visible(el, index, height) : undefined
+    position[query ? 'match' : 'browse'] = { row, left: el.scrollLeft, bottom, hitVisible }
     if (virtual) setFirst(Math.floor(row))
   }
   const pendingMark = useRef<Branch | null>(null)
@@ -350,12 +382,12 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   function reveal(target = current) {
     const el = scroller.current
     if (!el || !target) return
-    const index = rows.findIndex(({ item }) => item === target)
+    const index = target === current ? currentIndex : rows.findIndex(({ item }) => item === target)
     if (index < 0) return
     const height = parseFloat(getComputedStyle(el).lineHeight)
     el.scrollTop = index * height - (el.clientHeight - height) / 2
     el.scrollLeft = Math.max(0, (rows[index].depth + 3) * height - el.clientWidth / 2)
-    remember(el)
+    remember(el, index)
     pendingMark.current = term ? target : null
     revealMark()
   }
@@ -366,9 +398,10 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
   const moving = useRef(false)
   useLayoutEffect(() => {
     setSelection(undefined)
-    const fresh = query !== lastQuery.current || embeddedOnly !== !!position.embeddedOnly
+    const fresh = query !== lastQuery.current || embeddedOnly !== !!position.embeddedOnly || literal !== !!position.literal
     lastQuery.current = query
     position.embeddedOnly = embeddedOnly
+    position.literal = literal
     if (fresh) {
       position.match = undefined
       setResults(expanded)
@@ -387,8 +420,19 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
       reveal(focus?.target ?? hits?.[next])
       return
     }
-    el.scrollTop = offset?.bottom ? el.scrollHeight : (offset?.row ?? 0) * parseFloat(getComputedStyle(el).lineHeight)
+    const height = parseFloat(getComputedStyle(el).lineHeight)
+    el.scrollTop = offset?.bottom ? el.scrollHeight : (offset?.row ?? 0) * height
     el.scrollLeft = offset?.left ?? 0
+    // Appending results while looking at the last hit changes where the
+    // bottom is. Keep a previously visible hit in view, but respect a manual
+    // scroll away or a deliberately collapsed parent.
+    if (current && offset?.hitVisible !== false && !visible(el, currentIndex, height)) {
+      if (currentIndex < 0 && tree) {
+        moving.current = true
+        setResults(openPath(tree, current, results))
+      } else reveal()
+      return
+    }
     remember(el)
     // On remount the details pane measures its width in a layout effect.
     // Retry a clamped horizontal offset once the final viewport is known.
@@ -399,21 +443,21 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
       })
       return () => cancelAnimationFrame(frame)
     }
-  }, [tree, query, embeddedOnly, focus])
+  }, [tree, query, embeddedOnly, literal, focus])
   useLayoutEffect(() => {
     position.cursor = cursor
     position.results = results
     if (moving.current) {
       moving.current = false
       reveal()
-    }
+    } else if (query && scroller.current) remember(scroller.current)
   }, [cursor, results])
   function move(by: number) {
-    if (!hits?.length) return
+    if (!tree || !hits?.length) return
     setInspected(undefined)
     const next = (cursor + by + hits.length) % hits.length
     moving.current = true
-    if (!rows.some(({ item }) => item === hits[next])) setResults(expanded)
+    if (!rows.some(({ item }) => item === hits[next])) setResults(openPath(tree, hits[next], results))
     else if (next === cursor) {
       moving.current = false
       reveal()
@@ -445,7 +489,7 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
     }
     setFirst(0)
   }
-  if (!tree) return <div className="error">无法展开当前结构，请切换到代码视图。</div>
+  if (!tree) return <div className="error">{failure}</div>
   const searchHint = json ? '搜索键名、值或 JSONPath' : '搜索节点名、值或完整 XPath'
   return (
     <div className={'tree tree-panel ' + (json ? 'json-tree' : 'xml-tree')}>
@@ -487,6 +531,10 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
           <ChevronsDownUp size={16} />
         </button>
       </div>}
+      {literal && <div className="tree-scope">
+        普通文本搜索
+        <button onClick={() => switchLiteral(false)}>按路径搜索</button>
+      </div>}
       {filtered && (filtered.innerCount > 0 || embeddedOnly) && (
         <div className="tree-scope" role="group" aria-label="JSONPath 搜索范围">
           <button aria-label="当前文档" aria-pressed={!embeddedOnly} onClick={() => switchScope(false)}>
@@ -503,7 +551,10 @@ function TreePanel({ source, language, copy, onOpenJson, originalJson, onEditJso
           setSelection(undefined)
           remember(event.currentTarget)
         }}>
-          {!rows.length && <div className="tree-empty">{filtered?.empty}</div>}
+          {!rows.length && <div className="tree-empty">
+            <div>{filtered?.empty}</div>
+            {filtered?.pathSearch && <button onClick={() => switchLiteral(true)}>按普通文本搜索</button>}
+          </div>}
           <div style={{ paddingTop: start + 'lh', paddingBottom: rows.length - end + 'lh' }}>
             {rows.slice(start, end).map((row, index) => {
               const { item, depth, open, id, defaultOpen } = row

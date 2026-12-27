@@ -1,0 +1,161 @@
+.modal.text-compare {
+  width: min(1100px, 94vw);
+  max-width: 95vw;
+  max-height: 94dvh;
+  overflow: auto;
+}
+.tc-editors,
+.tc-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.tc-editors { gap: 14px; }
+.tc-label,
+.tc-actions,
+.tc-actions label,
+.tc-summary,
+.tc-counts,
+.tc-move,
+.tc-pages {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--icon);
+}
+.tc-label { gap: 3px; margin-bottom: 6px; }
+.tc-label strong { font-weight: 550; color: var(--text); white-space: nowrap; }
+.tc-label span {
+  flex: 1;
+  margin-left: 5px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tc-label label {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.tc-label label:hover,
+.tc-label label:focus-within { color: var(--accent); background: var(--tint); }
+.tc-label input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.tc-editors textarea {
+  width: 100%;
+  height: clamp(165px, 36dvh, 410px);
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  outline: none;
+  resize: vertical;
+  background: var(--soft);
+  color: var(--ink);
+  font: 13px/1.65 var(--mono);
+  tab-size: 4;
+}
+.tc-editors[data-started=true] textarea { height: clamp(92px, 19dvh, 230px); }
+.tc-editors textarea:focus { border-color: var(--accent); }
+.tc-editors textarea::placeholder { color: var(--hint); }
+.tc-actions { margin-top: 14px; flex-wrap: wrap; gap: 10px; }
+.tc-actions label { cursor: pointer; gap: 5px; }
+.tc-actions input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+.tc-actions .spacer { text-align: end; font-size: 12px; }
+.tc-error, .tc-equal, .tc-pending {
+  margin-top: 14px;
+  color: var(--danger);
+  font-size: 13px;
+  text-align: center;
+}
+.tc-equal { color: var(--success); }
+.tc-pending { color: var(--muted); min-height: 30dvh; }
+.tc-summary {
+  margin: 14px 0 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.tc-counts { gap: 14px; }
+.tc-counts [data-kind=新增] { color: var(--success); }
+.tc-counts [data-kind=删除] { color: var(--danger); }
+.tc-counts [data-kind=修改] { color: var(--syntax-key); }
+.tc-move { gap: 5px; }
+.tc-lines {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  height: clamp(120px, 35dvh, 440px);
+  overflow: auto;
+  user-select: text;
+  overscroll-behavior: contain;
+}
+.tc-row { position: relative; }
+.tc-line {
+  display: flex;
+  min-height: 26px;
+  line-height: 22px;
+  padding: 2px 0;
+}
+.tc-line + .tc-line { border-left: 1px solid var(--line); }
+.tc-no {
+  flex: none;
+  width: 5.6ch;
+  padding-right: 8px;
+  color: var(--muted);
+  font: 12px/22px var(--mono);
+  text-align: right;
+  user-select: none;
+}
+.tc-line code {
+  min-width: 0;
+  padding: 0 8px 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/22px var(--mono);
+  tab-size: 4;
+}
+.tc-blank { color: var(--hint); }
+.tc-row[data-kind=新增] { --diff: var(--success); }
+.tc-row[data-kind=删除] { --diff: var(--danger); }
+.tc-row[data-kind=修改] { --diff: var(--syntax-key); }
+.tc-row:not([data-kind=相同]) .tc-line {
+  background: color-mix(in srgb, var(--diff) 11%, var(--panel));
+}
+.tc-row:not([data-kind=相同]) .tc-no { color: var(--diff); }
+.tc-row .tc-line[data-empty=true] { background: var(--soft); }
+.tc-row[aria-current=true]::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--diff);
+}
+.tc-line mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--diff) 25%, transparent);
+  border-radius: 2px;
+}
+.tc-pages { justify-content: center; margin-top: 8px; gap: 14px; }
+.tc-pages button:hover:enabled { color: var(--accent); }
+@media (max-width: 600px) {
+  .modal.text-compare > div { padding: 12px; }
+  .tc-editors { gap: 8px; }
+  .tc-editors textarea { padding: 8px; }
+  .tc-actions { gap: 6px; }
+  .tc-actions .primary, .tc-actions .button { padding-inline: 9px; }
+  .tc-actions kbd { display: none; }
+  .tc-label span { margin: 0; }
+  .tc-counts { gap: 8px; }
+  .tc-no { font-size: 10px; padding-right: 2px; }
+}

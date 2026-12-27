@@ -6,12 +6,12 @@ function containsIdentity(object: Branch, key: string, identity: string): boolea
     field.name === key && field.raw !== undefined && scalarKey(field.raw) === identity)
 }
 
-export function matches(root: Branch, search: string, embeddedOnly = false) {
+export function matches(root: Branch, search: string, embeddedOnly = false, literal = false) {
   if (!search) return
-  const byPath = !root.xml && /^\$(?:$|\.|\[)/.test(search)
+  const byPath = !literal && !root.xml && /^\$(?:$|\.|\[)/.test(search)
   // Accept the absolute XPath shown by the details pane as a literal address.
   // Other slash-prefixed text (URLs, file paths) still searches node values.
-  const xpath = root.xml && (search === root.path || search.startsWith(root.path + '/'))
+  const xpath = !literal && root.xml && (search === root.path || search.startsWith(root.path + '/'))
   const query = byPath || xpath ? '' : search.toLowerCase()
   const steps = byPath ? selectors(search) : undefined
   const hits: Branch[] = []
@@ -52,5 +52,5 @@ export function matches(root: Branch, search: string, embeddedOnly = false) {
     !steps ? '请输入有效的 JSONPath，如 $.items[0].id' :
     embeddedOnly ? '内嵌 JSON 中没有匹配的路径' :
     innerCount ? '当前文档无匹配，可切换到「内嵌 JSON」查看' : '没有匹配的 JSONPath'
-  return { included, hits, query, empty, outerCount, innerCount }
+  return { included, hits, query, empty, outerCount, innerCount, pathSearch: byPath || !!xpath }
 }

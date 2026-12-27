@@ -42,3 +42,8 @@ preview/*
 !preview/fxxkkit-pending.png
 !preview/fxxkkit-multi.png
 !preview/fxxkkit-xml-copy.png
+!preview/fxxkkit-sql.png
+!preview/fxxkkit-sql-quick.png
+!preview/fxxkkit-diff.png
+!preview/fxxkkit-jwt.png
+!preview/fxxkkit-tools.png

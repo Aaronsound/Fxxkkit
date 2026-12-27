@@ -22,7 +22,8 @@ import {
   PanelRightOpen,
   X,
 } from 'lucide-react'
-import { downloadResult, mod, sample, type Draft, type ToolId } from './catalog'
+import { downloadResult, mod, operations, sample, type Draft, type ToolId } from './catalog'
+import { looksLikeJwt } from './jwt'
 import { background, isLargeText, workerThreshold } from './background'
 import TextPages, { type PageLayout } from './TextPages'
 import { editedText, pasteText, TextMirror, useScrollPair, useTextSearch } from './TextTools'
@@ -35,9 +36,9 @@ import { usePaneSplit } from './PaneDivider'
 import { detectPaste } from './detectPaste'
 import { fileAction, textSummary } from './useQuickFiles'
 import { readDocumentFile } from './readTextFile'
-import { IconButton } from './ui'
+import { Choice, IconButton } from './ui'
 import { MarkdownPreview, useMarkdownFormat } from './Markdown'
-import { Tree } from './Editor'
+import { SqlPreview, Tree } from './Editor'
 import type { TreeView } from './treeView'
 import { EditorCompare } from './CompareDialog'
 import { JsonTools, JsonTrail, JsonViewSwitch } from './QuickJsonTools'
@@ -70,6 +71,9 @@ type PasteState = {
 }
 type Cleared = {
   input: string
+  action: Action
+  manual: boolean
+  tree: boolean
   clearUndo?: QuickWindow['clearUndo']
   treeFolds?: QuickStep['treeFolds']
   jsonSteps?: JsonStep[]
@@ -105,6 +109,7 @@ type Props = {
   indent: string
   onVault: () => void
   onNotes: () => void
+  onUtility: (id: 'diff' | 'jwt', input?: string, right?: string) => void
   copy: (text: string) => Promise<boolean>
   initialDraft?: QuickDraft
   onSaved: (key: string, filename: string, content: string) => void
@@ -134,6 +139,7 @@ export default function QuickMode({
   indent,
   onVault,
   onNotes,
+  onUtility,
   copy,
   initialDraft,
   onDraft,
@@ -385,7 +391,9 @@ export default function QuickMode({
     else if (next !== action) documentKey.current = Symbol()
     if (value === '' || next.id !== action.id) setTreeFolds(undefined)
     setFileError('')
-    setCleared(undefined)
+    // Changing only the operation must not discard the source or restart its
+    // undo deadline. Generator parameters stay local to their own operation.
+    if (value !== undefined || generator) setCleared(undefined)
     setDetecting(undefined)
     conversion.reset(next !== action || generator || value === '')
     if (value !== undefined) {
@@ -476,6 +484,12 @@ export default function QuickMode({
       return pasteText(event, part, replace)
     const text = event.clipboardData.getData('text/plain')
     if (!text) return
+    // Keep a token out of the normal editor, its history and the window title.
+    if (canDetect && looksLikeJwt(text)) {
+      event.preventDefault()
+      onUtility('jwt', text)
+      return
+    }
     const large = isLargeText(text)
     const next = canDetect && !large ? resolveDetectedAction(action, detectPaste(text), manualChoice) : action
     // Only the textarea's existing whitespace has been normalized to LF.
@@ -581,7 +595,8 @@ export default function QuickMode({
     // Only the previous unsaved draft can cross the close/reopen boundary.
     // The active draft is empty immediately. Keep file handles and edit history local.
     const clearUndo = !generator && hasQuickInput(initialDraft) ? { draft: initialDraft, expiresAt } : undefined
-    setCleared({ input, clearUndo, filename, openedFilename, bom, documentKey: documentKey.current, baseline,
+    setCleared({ input, action, manual: manualChoice, tree, clearUndo, filename, openedFilename, bom,
+      documentKey: documentKey.current, baseline,
       steps, future, edited, jsonSteps, expiresAt, detection: detecting, treeFolds,
       paused, view, restoreEdits, restoreDocument })
     if (!generator) {
@@ -606,8 +621,9 @@ export default function QuickMode({
   function undoClear() {
     if (!cleared || input || Date.now() >= cleared.expiresAt) return
     const completed = cleared.restoreDocument?.()
-    documentKey.current = cleared.documentKey
-    edit(cleared.input)
+    edit(cleared.input, cleared.action, cleared.documentKey)
+    setManualChoice(cleared.manual)
+    setTree(cleared.tree)
     setTreeFolds(cleared.treeFolds)
     setJsonSteps(cleared.jsonSteps)
     cleared.restoreEdits()
@@ -622,7 +638,7 @@ export default function QuickMode({
     if (cleared.paused) conversion.pause(cleared.paused)
     const view = cleared.view
     if (view && isLargeText(cleared.input)) {
-      if (markdown) setMdPage({ offset: view.offset })
+      if (cleared.action.id === 'md') setMdPage({ offset: view.offset })
       else setJump({ offset: view.offset })
     }
     requestAnimationFrame(() => {
@@ -677,6 +693,8 @@ export default function QuickMode({
     try {
       const { text, bom } = await readDocumentFile(source, controller.signal)
       if (controller.signal.aborted) return
+      if (canDetect && looksLikeJwt(text) && active && !document.querySelector('dialog[open]'))
+        return onUtility('jwt', text)
       const next = pinned ? action : await fileAction(source.name, text, autoDetectPaste, controller.signal,
         manualChoice ? action : undefined)
       if (controller.signal.aborted) return
@@ -857,6 +875,7 @@ export default function QuickMode({
               <ActionPicker
                 action={action}
                 onNotes={onNotes}
+                utility={tool => onUtility(tool, generator ? '' : sourceText)}
                 compare={() => setComparing('input')}
                 choose={(next) => {
                   choose(next)
@@ -909,6 +928,8 @@ export default function QuickMode({
                   </button>
                 )}
                 {json && <JsonTools action={action} choose={choose} pending={busy} compare={() => setComparing('result')} />}
+                {id === 'sql' && <Choice name="SQL 方言" choices={operations.sql!} value={mode}
+                  onSelect={value => choose(actions.find(item => item.id === 'sql' && item.mode === value)!)} />}
                 <IconButton label="收起结果" icon={PanelRightClose} run={() => setFolded(true)} />
                 {focusButton}
               </div>
@@ -958,7 +979,8 @@ export default function QuickMode({
                             />
                           ) : (
                             <pre className="quick-output" aria-label={active ? '处理结果' : undefined} tabIndex={0}>
-                              {id === 'password' && !reveal ? '•'.repeat(result.length) : part}
+                              {id === 'password' && !reveal ? '•'.repeat(result.length) :
+                                id === 'sql' ? <SqlPreview text={part} mode={mode} /> : part}
                             </pre>
                           )
                         }

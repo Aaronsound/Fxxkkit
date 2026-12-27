@@ -55,6 +55,8 @@
 }
 .tree-scope {
   display: flex;
+  align-items: center;
+  color: var(--muted);
   flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 8px;
@@ -88,6 +90,16 @@
   padding-block: 16px;
   color: var(--muted);
   text-align: center;
+}
+.tree-empty button {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--tint);
+}
+.tree-empty button:hover {
+  text-decoration: underline;
 }
 .tree .tree-line {
   display: flex;

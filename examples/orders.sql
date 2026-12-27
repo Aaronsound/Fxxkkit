@@ -1,0 +1,1 @@
+select o.id, c.name, sum(i.quantity * i.price) as total from orders o join customers c on o.customer_id = c.id join order_items i on o.id = i.order_id where o.status = 'paid' and o.created_at >= :start_date group by o.id, c.name order by total desc limit 20;

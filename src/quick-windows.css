@@ -78,7 +78,18 @@
   left: -35px;
   right: auto;
 }
-.temporary-label {
+.quick-tab .quick-file-title,
+.window-matches .quick-file-title {
+  display: flex;
+  gap: 4px;
+}
+.quick-file-title > b {
+  min-width: 0;
+  font-weight: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quick-input-label {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -86,7 +97,7 @@
   white-space: nowrap;
   color: var(--icon);
 }
-.temporary-label .icon-button {
+.quick-input-label .icon-button {
   width: 22px;
   height: 22px;
 }
@@ -110,10 +121,10 @@
     padding-inline: 8px;
     gap: 3px;
   }
-  .quick-shell header .temporary-label {
+  .quick-shell header .quick-input-label {
     font-size: 12px;
   }
-  .quick-shell header .temporary-label > svg {
+  .quick-shell header .quick-input-label > svg {
     display: none;
   }
 }

@@ -4,7 +4,7 @@ export type Expansion = 'initial' | 'all' | 'none'
 export type TreeFolds = { mode: Expansion; toggles: ReadonlyMap<string, boolean> }
 export type TreeView = { tree?: boolean; treeFolds?: TreeFolds }
 
-type Offset = { row: number; left: number; bottom: boolean }
+type Offset = { row: number; left: number; bottom: boolean; hitVisible?: boolean }
 type Navigation = {
   id: number
   detailsOpen?: boolean
@@ -16,6 +16,7 @@ type Navigation = {
   match?: Offset
   search?: string
   embeddedOnly?: boolean
+  literal?: boolean
   cursor?: number
   results?: TreeFolds
 }

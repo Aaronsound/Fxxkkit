@@ -15,6 +15,7 @@ export function resolveDetectedAction(
   if (detected === 'json' && (current.id === 'json' || (current.id === 'csv' && current.mode === 1)))
     return current
   if (detected === 'xml' && current.id === 'xml') return current
+  if (detected === 'sql' && current.id === 'sql') return current
   if (current.id === 'number' && suggested.id === 'number' && current.from === suggested.from)
     return current
   return suggested
