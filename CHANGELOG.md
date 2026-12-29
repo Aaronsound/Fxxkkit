@@ -1,5 +1,41 @@
 # 版本说明
 
+## [v0.15.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.15.0) · 双模式切换、新图标与文本对比修复
+
+2026-12-29
+
+在极简模式粘贴一段响应，点左下角的「返回工作区」，再点同一位置的「极简模式」，就能回到刚才的输入继续编辑。
+
+### 侧栏与模式切换
+
+- **原位切换**　浏览「全部工具」「已打开」或编辑文档时，切换按钮都在左下角。收起侧栏后仍可原位切换，也可以按 `⇧⌘空格`（Windows 用 `Ctrl+Shift+空格`）。
+- **常用功能**　两种模式都能直接打开「随手记」「草稿箱」和「设置」。切换主题、更换挂饰和查看键盘快捷键的入口收进「更多」菜单。
+
+### 新图标与关于页面
+
+应用图标换成象牙白底、黑色 `f` 和蓝色 `>`。点「更多 → 关于 Fxxkkit」可以查看图标寓意、版本和作者，复制联系邮箱和项目地址，或前往 GitHub 查看版本记录、反馈问题。桌面版也可以从 macOS 的「Fxxkkit」菜单或 Windows 的「帮助」菜单进入。
+
+### 文本对比
+
+修复了同一行里内容和空白一起变化时，勾选「忽略空白」仍会高亮空格的问题。例如，对比 `timeout = 20` 和 `timeout=30` 时，行内只高亮 `2` 和 `3`。复制差异仍会保留原文中的空格和制表符。
+
+### 安装与升级
+
+升级前请保存文档、导出密码库加密备份并退出旧版。macOS 版使用本地临时签名，未经 Apple 公证。Windows 安装包未签名。
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS · Apple 芯片 | [Fxxkkit-0.15.0-macOS-arm64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/Fxxkkit-0.15.0-macOS-arm64.dmg) |
+| macOS · Intel | [Fxxkkit-0.15.0-macOS-x64.dmg](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/Fxxkkit-0.15.0-macOS-x64.dmg) |
+| Windows · x64 | [Fxxkkit-0.15.0-Windows-x64-Setup.exe](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/Fxxkkit-0.15.0-Windows-x64-Setup.exe) |
+
+下载 [SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/SHA256SUMS-0.15.0.txt)，在安装包所在目录运行对应命令，将结果与同名文件的校验值核对。
+
+- macOS 终端运行 `shasum -a 256 Fxxkkit-0.15.0-*.dmg`。核对后打开 DMG，将 Fxxkkit 拖到「应用程序」。
+- Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.15.0-Windows-x64-Setup.exe -Algorithm SHA256`。核对后运行 EXE，按提示选择安装目录。
+
+[查看 v0.14.0 以来的全部变更](https://github.com/Aaronsound/Fxxkkit/compare/v0.14.0...v0.15.0)
+
 ## [v0.14.0](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0) · 文本对比、SQL 格式化与 JWT 解析
 
 2026-12-27

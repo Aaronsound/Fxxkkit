@@ -3,7 +3,7 @@
   <h1>Fxxkkit</h1>
   <p>适用于 macOS 和 Windows 的离线开发工具箱 · 18 个工具</p>
   <p>
-    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0">下载 v0.14.0</a> ·
+    <a href="https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.15.0">下载 v0.15.0</a> ·
     <a href="CHANGELOG.md">版本说明</a> ·
     <a href="examples">示例文件</a>
   </p>
@@ -11,7 +11,7 @@
 
 **Fxxkkit** 把接口调试和日常开发常用的工具放在同一个窗口。把响应粘贴到极简模式，按 Enter，左边保留原文，右边查看结果。切换到工作区，可以同时打开多份 JSON、XML 或 SQL，比较改动，把待办记进随手记。所有工具都能离线运行。
 
-**[v0.14.0 更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0)**　新增文本对比、SQL 格式化和 JWT 解析。极简模式从「选择操作」进入，工作区从[「全部工具」](preview/fxxkkit-tools.png)进入。
+**[v0.15.0 更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.15.0)**　极简模式和工作区可以在左下角同一位置来回切换。新增「关于 Fxxkkit」，更新应用图标，修复文本对比勾选「忽略空白」后仍高亮空格的问题。
 
 ## 关于 Fxxkkit
 
@@ -21,18 +21,18 @@
 
 ## 下载与安装
 
-| 平台 | 下载 v0.14.0 | 安装方式 |
+| 平台 | 下载 v0.15.0 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
-| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/Fxxkkit-0.14.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
+| macOS · Apple 芯片 | [下载 ARM64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/Fxxkkit-0.15.0-macOS-arm64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| macOS · Intel | [下载 x64 版](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/Fxxkkit-0.15.0-macOS-x64.dmg) | 打开 DMG，把 Fxxkkit 拖到“应用程序” |
+| Windows · x64 | [下载安装程序](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/Fxxkkit-0.15.0-Windows-x64-Setup.exe) | 运行 EXE，选择安装目录 |
 
 Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临时签名，未经 Apple 公证。Windows 安装包未签名。升级前请保存正在编辑的文档，使用密码库的用户建议先导出加密备份，然后退出旧版。
 
-[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.14.0/SHA256SUMS-0.14.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
+[下载 SHA-256 校验文件](https://github.com/Aaronsound/Fxxkkit/releases/download/v0.15.0/SHA256SUMS-0.15.0.txt) 后，在安装包所在目录运行以下命令之一，将结果与校验文件中对应文件名那一行比对。
 
-- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.14.0-*.dmg`
-- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.14.0-Windows-x64-Setup.exe -Algorithm SHA256`
+- 在 macOS 终端运行 `shasum -a 256 Fxxkkit-0.15.0-*.dmg`
+- 在 Windows PowerShell 运行 `Get-FileHash .\Fxxkkit-0.15.0-Windows-x64-Setup.exe -Algorithm SHA256`
 
 ## 对比两份配置
 
