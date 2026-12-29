@@ -1,5 +1,5 @@
 import { Activity, useEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, Search, PanelLeft, PanelLeftOpen, Pencil, Plus, Settings2, SquarePen, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Copy, EyeOff, LoaderCircle, Search, PanelLeft, PanelLeftOpen, Pencil, Plus, SquarePen, X, XCircle } from 'lucide-react'
 import { adjacent } from './WindowPicker'
 import { mod } from './catalog'
 import QuickMode from './QuickMode'
@@ -18,11 +18,8 @@ import './quick-windows.css'
 type Props = Pick<ComponentProps<typeof QuickMode>, 'autoDetectPaste' | 'manualFirst' | 'onVault' | 'onNotes' | 'onUtility' | 'indent' | 'copy' | 'onOpen' | 'confirmReplace' | 'charm' | 'focused' | 'toggleFocus'> & {
   windows: ReturnType<typeof useQuickWindows>
   logo: ReactNode
-  charmShortcut: ReactNode
-  shortcuts: ReactNode
+  sidebarFooter: ReactNode
   visible: boolean
-  onExit: () => void
-  onSettings: () => void
   onPick: (pendingOnly?: boolean) => void
   remember: (items: QuickWindow[]) => void
   notify: (message: string) => void
@@ -56,7 +53,7 @@ function snapshotForClose(item: QuickWindow): QuickWindow {
 }
 
 export default function QuickWindows({
-  windows, visible, logo, charmShortcut, shortcuts, onExit, onSettings, notify, ask, remember, onPick, ...props
+  windows, visible, logo, sidebarFooter, notify, ask, remember, onPick, ...props
 }: Props) {
   const { items, current, vault, setVault, select, create, close, update, submit, rename } = windows
   const [renaming, setRenaming] = useState<string>()
@@ -312,13 +309,7 @@ export default function QuickWindows({
           <div ref={list} className="quick-list" aria-label="已打开的窗口" {...sort.list(0)}>
             {keys.map(windowRow)}
           </div>
-          {shortcuts}
-          <div className="side-bottom">
-            <button onClick={onSettings}><Settings2 size={17} />设置</button>
-            {charmShortcut}
-            <div className="spacer" />
-            <button aria-label="返回工作区" onClick={onExit}><ArrowLeft size={15} />返回工作区</button>
-          </div>
+          {sidebarFooter}
         </aside>
       )}
       <main onClick={() => { if (!collapsed && compact()) setCollapsed(true) }}>
@@ -329,13 +320,6 @@ export default function QuickWindows({
             {newMenu}
             {!!pending.length && <IconButton label="继续输入" className="quick-resume" icon={SquarePen} run={resume} />}
             {inputLabel}
-            <div className="spacer" />
-            {shortcuts}
-            <button className="subtle" aria-label="返回工作区" title="返回工作区" onClick={onExit}>
-              <ArrowLeft size={15} /><span>返回工作区</span>
-            </button>
-            {charmShortcut}
-            <IconButton label="设置" icon={Settings2} run={onSettings} />
           </header>
         )}
         {items.map(({ key, draft, submitted, temporary, launch }) => {
@@ -361,6 +345,7 @@ export default function QuickWindows({
             } />
           </section>
         )}
+        {collapsed && !props.focused && sidebarFooter}
       </main>
       {context && (contextItem || context.key === 'vault') && (
         <ContextMenu x={context.x} y={context.y}

@@ -1,9 +1,12 @@
-import { Activity, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import brand from './brand.png?inline'
 import {
+  ArrowLeftRight,
   Check,
+  Ellipsis,
   GripVertical,
+  Info,
   Layers,
   LayoutGrid,
   RectangleEllipsis,
@@ -39,7 +42,8 @@ import QuickWindows, { windowInfo } from './QuickWindows'
 import { useQuickWindows } from './useQuickWindows'
 import { fileAction, textSummary } from './useQuickFiles'
 import { readDocumentFile } from './readTextFile'
-import TabMenu from './TabMenu'
+import TabMenu, { ContextMenu } from './TabMenu'
+import About from './About'
 import JsonPair from './JsonPair'
 import TextCompare from './TextCompare'
 import JwtViewer from './JwtViewer'
@@ -105,12 +109,9 @@ function App() {
   const closed = useClosedWindows()
   const changeCharm = (charm: CharmId) => {
     preferences({ charm })
-    if (charm === 'none') toast('已关闭挂饰，可从设置旁的星光图标重新开启')
+    if (charm === 'none') toast('已关闭挂饰，可从「更多 → 开启挂饰」重新开启')
     else if (prefs.charm === 'none') setNotice('')
   }
-  const charmShortcut = charm === 'none' && (
-    <IconButton label="开启挂饰" icon={Sparkles} size={17} run={() => setDialog('charm')} />
-  )
   const session = useTabs(prefs)
   const { tabs, current, active } = session
   const page = active?.id ?? (current === 'opened' ? 'opened' : 'all')
@@ -118,6 +119,16 @@ function App() {
   const [context, setContext] = useState<{ key: TabKey; x: number; y: number }>()
   const contextTab = context && tabs.find((tab) => tab.key === context.key)
   const [dialog, setDialog] = useState<WindowName>()
+  const [more, setMore] = useState<HTMLButtonElement>()
+  const [about, setAbout] = useState(false)
+  useLayoutEffect(() => {
+    function showAbout() {
+      setMore(undefined)
+      setAbout(true)
+    }
+    window.addEventListener('fxxkkit-about', showAbout)
+    return () => window.removeEventListener('fxxkkit-about', showAbout)
+  }, [])
   const [prompt, setPrompt] = useState<Prompt>()
   const [notice, setNotice] = useState('')
   const [focused, setFocused] = useState(false)
@@ -188,16 +199,37 @@ function App() {
       toast(noteError(err))
     }
   }
-  const shortcuts = (
-    <div className="local-tools">
-      <button className="draft-shortcut notes-shortcut" aria-label="随手记"
-        title={'随手记 (' + mod + ' Shift M)' + (outstanding ? ' · ' + outstanding + ' 项待办' : '')} onClick={openNotes}>
-        <NotebookPen size={17} /><span>随手记</span>
-        {outstanding > 0 && <small>{outstanding > 99 ? '99+' : outstanding}</small>}
-      </button>
-      <button className="draft-shortcut" aria-label="草稿箱" title="草稿箱"
-        onClick={() => { finishNavigation(); drafts.openManager() }}>
-        <FolderClock size={17} /><span>草稿箱</span>
+  function runMore(action: () => void) {
+    more?.focus({ preventScroll: true })
+    setMore(undefined)
+    action()
+  }
+  const modeLabel = minimal ? '返回工作区' : '极简模式'
+  const sidebarFooter = (
+    <div className="side-footer">
+      <div className="side-actions" role="group" aria-label="常用功能">
+        <button aria-label="随手记" className="notes-shortcut" onClick={openNotes}
+          title={'随手记 (' + mod + ' Shift M)' + (outstanding ? ' · ' + outstanding + ' 项待办' : '')}>
+          <NotebookPen size={17} /><span>随手记</span>
+          {outstanding > 0 && <small>{outstanding > 99 ? '99+' : outstanding}</small>}
+        </button>
+        <button aria-label="草稿箱" title="草稿箱" onClick={() => { finishNavigation(); drafts.openManager() }}>
+          <FolderClock size={17} /><span>草稿箱</span>
+        </button>
+        <button aria-label="设置" title="设置" onClick={() => { endSearch(); setDialog('settings') }}>
+          <Settings2 size={17} /><span>设置</span>
+        </button>
+        <button aria-label="更多功能" title="更多功能" aria-haspopup="menu" aria-expanded={!!more}
+          onClick={(e) => setMore(more ? undefined : e.currentTarget)}>
+          <Ellipsis size={18} /><span>更多</span>
+        </button>
+      </div>
+      <button className="mode-switch" aria-label={modeLabel}
+        aria-keyshortcuts={mac ? 'Meta+Shift+Space' : 'Control+Shift+Space'}
+        title={modeLabel + ' (' + mod + ' Shift 空格)'} onClick={() => switchMode(!minimal)}>
+        {minimal ? <LayoutGrid size={17} /> : <RectangleEllipsis size={17} />}
+        <span>{modeLabel}</span>
+        <ArrowLeftRight size={15} />
       </button>
     </div>
   )
@@ -255,6 +287,7 @@ function App() {
   }
   function finishNavigation() {
     navigation.current++
+    setMore(undefined)
     setContext(undefined)
     setHint(undefined)
     setDialog(undefined)
@@ -477,6 +510,7 @@ function App() {
       )
         return
       const modKey = e.metaKey || e.ctrlKey
+      if (more && modKey) setMore(undefined)
       if (modKey && !e.altKey) {
         if (e.code === 'KeyM' && e.shiftKey) {
           e.preventDefault()
@@ -820,32 +854,9 @@ function App() {
             </>
           )}
         </nav>
-        {!searching && shortcuts}
-        <div className="side-bottom" onClick={endSearch}>
-          <button aria-label="设置" title="设置" onClick={() => setDialog('settings')}>
-            <Settings2 size={17} />
-            <span>设置</span>
-          </button>
-          <div className="spacer" />
-          {charmShortcut}
-          {tool && (
-            <IconButton
-              label="极简模式"
-              icon={RectangleEllipsis}
-              run={() => switchMode(true)}
-              size={18}
-            />
-          )}
-          <IconButton label="键盘快捷键" icon={Keyboard} run={() => setDialog('shortcuts')} size={18} />
-          <IconButton
-            label={dark ? '切换到浅色' : '切换到深色'}
-            icon={dark ? Sun : Moon}
-            run={() => preferences({ dark: !dark })}
-            size={17}
-          />
-        </div>
+        {!minimal && sidebarFooter}
       </aside>
-      {hint && !dialog && (
+      {hint && !dialog && !more && (
         <div role="tooltip" className="rail-hint" style={{ top: hint.y }}>
           {hint.text}
         </div>
@@ -897,10 +908,6 @@ function App() {
               <div className="tool-head">
                 <h1>{titleOf(page)}</h1>
                 <div className="spacer" />
-                <button className="subtle" onClick={() => switchMode(true)}>
-                  <RectangleEllipsis size={16} />
-                  极简模式
-                </button>
                 <button className="button" onClick={() => upload.current?.click()}>
                   <FolderOpen size={16} />
                   打开文件
@@ -956,8 +963,7 @@ function App() {
           ask={ask}
           notify={toast}
           logo={<Logo />}
-          charmShortcut={charmShortcut}
-          shortcuts={shortcuts}
+          sidebarFooter={minimal && sidebarFooter}
           onNotes={openNotes}
           onUtility={openUtility}
           charm={minimal && <Charm value={charm} onChange={changeCharm} />}
@@ -966,8 +972,6 @@ function App() {
           onVault={openQuickVault}
           indent={prefs.indent}
           copy={copy}
-          onExit={() => switchMode(false)}
-          onSettings={() => setDialog('settings')}
           onOpen={open}
           confirmReplace={(kind, task) =>
             ask(kind === 'branch' ? {
@@ -998,6 +1002,23 @@ function App() {
       {pair && (
         <JsonPair files={pair} autoDetectPaste={prefs.autoDetectPaste} close={() => setPair(undefined)} copy={copy}
           open={() => { setPair(undefined); loadFiles(pair, true) }} />
+      )}
+      {more && (
+        <ContextMenu anchor={more} label="更多功能" dismiss={() => setMore(undefined)}>
+          <button role="menuitem" tabIndex={-1} onClick={() => runMore(() => preferences({ dark: !dark }))}>
+            {dark ? <Sun size={16} /> : <Moon size={16} />}{dark ? '切换到浅色' : '切换到深色'}
+          </button>
+          <button role="menuitem" tabIndex={-1} onClick={() => runMore(() => setDialog('charm'))}>
+            <Sparkles size={16} />{charm === 'none' ? '开启挂饰' : '更换挂饰'}
+          </button>
+          <button role="menuitem" tabIndex={-1} onClick={() => runMore(() => setDialog('shortcuts'))}>
+            <Keyboard size={16} />键盘快捷键<kbd aria-hidden="true">{mod} /</kbd>
+          </button>
+          <hr />
+          <button role="menuitem" tabIndex={-1} onClick={() => runMore(() => setAbout(true))}>
+            <Info size={16} />关于 Fxxkkit
+          </button>
+        </ContextMenu>
       )}
       {context && contextTab && (
         <TabMenu
@@ -1079,9 +1100,9 @@ function App() {
         </Modal>
       )}
       {dialog === 'charm' && (
-        <Modal title="开启挂饰" close={closeDialog} className="charm-dialog">
+        <Modal title={charm === 'none' ? '开启挂饰' : '更换挂饰'} close={closeDialog} className="charm-dialog">
           <CharmPicker value={charm} onChange={(id) => {
-            if (id !== 'none') changeCharm(id)
+            changeCharm(id)
             closeDialog()
           }} />
         </Modal>
@@ -1181,6 +1202,7 @@ function App() {
           </div>
         </Modal>
       )}
+      {about && <About close={() => setAbout(false)} copy={copy} />}
       {dialog === 'shortcuts' && (
         <Modal title="键盘快捷键" close={closeDialog} className="keyboard-help">
           {Object.entries({

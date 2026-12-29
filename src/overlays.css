@@ -417,9 +417,6 @@
   .search {
     margin-bottom: 9px;
   }
-  .side-bottom {
-    height: 45px;
-  }
 }
 @media (max-width: 1120px) {
   .app {
@@ -445,10 +442,8 @@
 @media (max-width: 950px) {
   .app {
     --side: 178px;
+    --side-pad: 8px;
     --pad: 12px;
-  }
-  aside {
-    padding: 0 8px;
   }
   .brandline {
     padding: 0 2px;
@@ -459,6 +454,7 @@
   }
   .brand > img {
     width: 29px;
+    height: 29px;
   }
   .nav-item {
     gap: 8px;
@@ -487,9 +483,11 @@
   }
 }
 @media (max-width: 820px) {
+  .app {
+    --side-pad: 7px;
+  }
   .app aside {
     width: 56px;
-    padding: 0 7px;
   }
   .app .brandline {
     display: none;
@@ -514,33 +512,15 @@ aside {
     box-shadow: 6px 0 24px #11142914;
   }
 }
-@container (115px < width < 175px) {
-  .side-bottom {
-    gap: 0;
-    padding: 0;
-  }
-  .side-bottom button:first-child {
-    padding-inline: 5px;
-    gap: 7px;
-  }
-}
 @container (max-width:115px) {
   .brandline .brand,
   .nav-item span,
   .opened-title span,
   .opened-heading .icon-button,
   .opened-row .close-tool,
-  .side-bottom span,
   .search kbd,
-  .search span,
-  .side-bottom .spacer,
-  .side-bottom .icon-button[aria-label='键盘快捷键'] {
+  .search span {
     display: none;
-  }
-  .side-bottom {
-    flex-direction: column;
-    height: auto;
-    padding: 7px 0;
   }
   .nav-item,
   .opened-row .tool-row,
@@ -613,13 +593,13 @@ aside {
   }
   .app {
     --pad: 9px;
+    --side-pad: 4px;
   }
   .nav-item {
     height: 35px;
   }
   .app aside {
     width: 46px;
-    padding: 0 4px;
   }
   .app .md-work .md-format {
     flex-wrap: wrap;

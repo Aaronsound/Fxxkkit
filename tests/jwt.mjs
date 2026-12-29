@@ -123,7 +123,8 @@ try {
 
   await button('返回工作区').click()
   await button('全部工具').click()
-  await button('切换到深色').click()
+  await button('更多功能').click()
+  await page.getByRole('menuitem', { name: '切换到深色' }).click()
   await page.locator('.open-card b').getByText('JWT 解析', { exact: true }).click()
   assert.equal(await editor.inputValue(), '')
   await editor.fill(sample)

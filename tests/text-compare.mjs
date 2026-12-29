@@ -15,6 +15,18 @@ assert.equal(compare('x', 'x\n').counts.新增, 1)
 assert.equal(compare('', '文\n本').counts.新增, 2)
 assert.equal(compare('x\t y', 'xy', true).groups.length, 0)
 assert.equal(compare('x\t y', 'xy', true).rows[0].left.text, 'x\t y')
+const highlights = line => line.parts.filter(part => part.changed).map(part => part.value)
+assert.deepEqual(highlights(compare('a b1', 'ab2').rows[0].left), [' ', '1'])
+const mixed = compare('a b1', 'ab2', true)
+assert.deepEqual(highlights(mixed.rows[0].left), ['1'])
+assert.deepEqual(highlights(mixed.rows[0].right), ['2'])
+assert.equal(copyReport(mixed), '@@ -1 +1 @@\n- a b1\n+ ab2')
+const unicode = compare(' 🐳\t甲 乙', '🐳丙\u3000丁 ', true).rows[0]
+assert.deepEqual(highlights(unicode.left), ['甲', '乙'])
+assert.deepEqual(highlights(unicode.right), ['丙', '丁'])
+for (const line of [unicode.left, unicode.right]) {
+  assert.equal(line.parts.map(part => part.value).join(''), line.text)
+}
 assert.throws(() => compare('\n'.repeat(50001), ''), /5 万行/)
 for (const text of ['A\nB\nA\nC', '😀\n 😀\nA', '\n\n\n', '']) {
   for (const ignoreSpaces of [true, false]) {
@@ -65,8 +77,11 @@ try {
   assert.equal(await original.inputValue(), right)
   await click('复制对比文本')
   assert.equal(await page.evaluate(() => window.copied), left)
-  await original.fill(left.replace('订单', ' 订\t单'))
+  await original.fill(left.replace('订单-11', ' 订\t单-12'))
   await field('忽略空白').check()
+  await dialog.getByText('1 / 1 处').waitFor()
+  assert.deepEqual(await dialog.locator('mark').allTextContents(), ['2', '1'])
+  await original.fill(left.replace('订单', ' 订\t单'))
   await dialog.getByText('两份文本内容一致').waitFor()
   assert.equal(await button('复制差异').isDisabled(), true)
   await field('打开原始文本文件').setInputFiles({ name: 'file.txt', mimeType: 'text/plain', buffer: Buffer.from(right) })

@@ -1,0 +1,95 @@
+.modal.about {
+  width: min(450px, 95vw);
+  max-height: 92dvh;
+  overflow: auto;
+}
+.about-brand, .about dt, .about dd, .about footer a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.about-brand {
+  margin-top: 20px;
+  gap: 12px;
+}
+.about-brand strong {
+  font-size: 24px;
+  letter-spacing: -0.6px;
+}
+.about-brand span {
+  background: var(--tint);
+  color: var(--accent);
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+.about p {
+  font-size: 13px;
+  margin: 12px 0 18px;
+}
+.about-mark {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.about-mark code {
+  font-family: var(--mono);
+  color: var(--ink);
+}
+.about-mark strong code {
+  margin-right: 4px;
+  font-size: 16px;
+}
+.about-mark .prompt-symbol {
+  color: #1263da;
+}
+.dark .about-mark .prompt-symbol {
+  color: #79b6ff;
+}
+.about-mark p {
+  margin: 4px 0 0;
+  text-wrap: balance;
+}
+.about dl {
+  margin: 0;
+  font-size: 13px;
+  border-block: 1px solid var(--line);
+}
+.about dl > div {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  min-height: 46px;
+  padding-block: 5px;
+}
+.about dt, .about dd span {
+  color: var(--icon);
+}
+.about dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.about dd button {
+  margin-left: auto;
+}
+.about a {
+  text-decoration: none;
+  color: var(--accent);
+}
+.about a:hover {
+  text-decoration: underline;
+}
+.about .copied {
+  color: var(--success);
+}
+.about footer {
+  justify-content: space-between;
+  font-size: 13px;
+}
+@media (max-width: 430px) {
+  .modal.about > div { padding: 16px; }
+  .about dl > div { grid-template-columns: 1fr; padding-block: 8px; gap: 3px; }
+}

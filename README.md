@@ -13,6 +13,12 @@
 
 **[v0.14.0 更新](https://github.com/Aaronsound/Fxxkkit/releases/tag/v0.14.0)**　新增文本对比、SQL 格式化和 JWT 解析。极简模式从「选择操作」进入，工作区从[「全部工具」](preview/fxxkkit-tools.png)进入。
 
+## 关于 Fxxkkit
+
+作者 [Alosan（@Aaronsound）](https://github.com/Aaronsound) · 联系邮箱 [hanwalter@163.com](mailto:hanwalter@163.com) · [GitHub 项目](https://github.com/Aaronsound/Fxxkkit) · [问题反馈](https://github.com/Aaronsound/Fxxkkit/issues)
+
+极简模式和工作区共用左下角的「随手记」「草稿箱」「设置」和「更多」。点「更多 → 关于 Fxxkkit」可以查看版本、复制邮箱和项目地址。主题、挂饰和键盘快捷键也在「更多」中。
+
 ## 下载与安装
 
 | 平台 | 下载 v0.14.0 | 安装方式 |
@@ -34,7 +40,7 @@ Mac 用户可以在“关于本机”中查看芯片类型。macOS 版使用临�
 
 ![文本对比标出新增、删除和行内修改，支持逐处跳转和复制差异](preview/fxxkkit-diff.png)
 
-用「上一处」「下一处」跳转，点「复制差异」把改动发给同事。勾选「忽略空白」会忽略行内空格、制表符等空白，保留换行。每侧最多对比 5 万行。
+用「上一处」「下一处」跳转，点「复制差异」把改动发给同事。勾选「忽略空白」后，逐行对比和行内高亮都会忽略空格、制表符等行内空白，保留换行。复制差异时保留原文中的空白。每侧最多对比 5 万行。
 
 ## 整理 SQL 查询
 
@@ -202,7 +208,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | 同时处理多份内容 | 多次打开同一工具，拖动侧栏排序，双击重命名，右键复制窗口或关闭其他窗口。拖入多个文件可分别打开。 |
 | 大文件 | 支持单个文件最大 20 MiB，建议使用 UTF-8。长文本分段编辑，复制和保存使用全文。JSON 结果、XML 原文或 XML 结果超过 2,097,152 个字符时使用分段代码视图。JSON 对比中，超过该限制的一侧仍可定位源码和复制路径。 |
 
-可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
+点左下角的「返回工作区」或「极简模式」切换模式，再点同一位置即可切回来。可在“设置 → 启动时打开”选择[极简模式](preview/fxxkkit-home.png)或工作区。拖动中间分割线调整左右宽度，双击恢复等宽。按 Esc 退出放大。
 
 ## 窗口与快捷键
 
@@ -213,6 +219,7 @@ eyJvcmRlcklkIjoiT1JELTAwMSIsInN0YXR1cyI6InBhaWQifQ==
 | 首次执行 / 换行 | Enter / Shift+Enter | Enter / Shift+Enter |
 | 重新执行 | ⌘Enter | Ctrl+Enter |
 | 新建窗口 | ⌥⌘N | Ctrl+Alt+N |
+| 切换极简模式和工作区 | ⇧⌘空格 | Ctrl+Shift+空格 |
 | 搜索已打开窗口 | ⌘P | Ctrl+P |
 | 打开随手记 | ⇧⌘M | Ctrl+Shift+M |
 | 关闭当前工具窗口 | ⌘W | Ctrl+W |

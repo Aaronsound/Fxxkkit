@@ -17,9 +17,9 @@ type Props = {
   closeOthers?: () => void
 }
 
-export function ContextMenu({ x, y, label, dismiss, rename, children }: {
-  x: number
-  y: number
+type MenuPosition = { x: number; y: number; anchor?: never } | { anchor: HTMLElement; x?: never; y?: never }
+
+export function ContextMenu({ x, y, anchor, label, dismiss, rename, children }: MenuPosition & {
   label: string
   dismiss: () => void
   rename?: () => void
@@ -31,16 +31,21 @@ export function ContextMenu({ x, y, label, dismiss, rename, children }: {
   useLayoutEffect(() => {
     const el = menu.current!
     const { width, height } = el.getBoundingClientRect()
-    el.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + 'px'
-    el.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + 'px'
-    if (document.activeElement instanceof HTMLElement && !el.contains(document.activeElement)) {
+    const rect = anchor?.getBoundingClientRect()
+    const left = rect ? rect.right - width : x!
+    const top = rect ? rect.top - height - 6 : y!
+    el.style.left = Math.max(8, Math.min(left, window.innerWidth - width - 8)) + 'px'
+    el.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px'
+    if (anchor) previous.current = anchor
+    else if (document.activeElement instanceof HTMLElement && !el.contains(document.activeElement)) {
       previous.current = document.activeElement
     }
     el.querySelector('button')?.focus({ preventScroll: true })
-  }, [x, y, label, rename !== undefined])
+  }, [x, y, anchor, label, rename !== undefined])
 
   useEffect(() => {
     function outside(event: Event) {
+      if (event.type === 'pointerdown' && anchor?.contains(event.target as Node)) return
       if (!menu.current?.contains(event.target as Node)) dismiss()
     }
     document.addEventListener('pointerdown', outside, true)
@@ -53,7 +58,7 @@ export function ContextMenu({ x, y, label, dismiss, rename, children }: {
       window.removeEventListener('resize', dismiss)
       window.removeEventListener('blur', dismiss)
     }
-  }, [dismiss])
+  }, [dismiss, anchor])
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     const { key } = event

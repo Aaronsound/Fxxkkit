@@ -1,18 +1,4 @@
-.local-tools {
-  display: flex;
-  align-items: center;
-  flex: none;
-}
-aside .local-tools {
-  justify-content: space-between;
-  margin: 2px 3px 8px;
-}
-aside .local-tools .draft-shortcut {
-  gap: 6px;
-  padding-inline: 7px;
-  margin: 0;
-}
-.notes-shortcut small, .notes-filters small {
+.notes-filters small {
   border-radius: 6px;
   padding: 1px 6px;
   font-size: 11px;
@@ -20,11 +6,6 @@ aside .local-tools .draft-shortcut {
   background: var(--tint);
   color: var(--accent);
   font-weight: 600;
-}
-.quick-shell header .notes-shortcut small { display: none; }
-@container (max-width:115px) {
-  aside .local-tools { flex-direction: column; margin: 4px 0; }
-  .notes-shortcut small { display: none; }
 }
 
 .notes-dialog {

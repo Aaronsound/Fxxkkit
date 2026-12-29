@@ -114,9 +114,6 @@
   animation: working 1s linear infinite;
 }
 @media (max-width: 480px) {
-  .quick-shell header .subtle span {
-    display: none;
-  }
   .quick-shell header {
     padding-inline: 8px;
     gap: 3px;
@@ -135,10 +132,6 @@
   }
   .quick-shell header .quick-new-options {
     margin-left: 0;
-  }
-  .quick-shell header .draft-shortcut,
-  .quick-shell header .subtle {
-    padding-inline: 5px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

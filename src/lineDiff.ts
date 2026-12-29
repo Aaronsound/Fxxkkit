@@ -1,7 +1,8 @@
-import { diffArrays, diffChars } from 'diff'
+import { diffArrays, diffChars, type Change } from 'diff'
 
 export type TextComparison = { left: string; right: string; ignoreSpaces: boolean }
-type Line = { number: number; text: string; parts?: { value: string; changed: boolean }[] }
+type Part = { value: string; changed: boolean }
+type Line = { number: number; text: string; parts?: Part[] }
 export type TextRow = { left?: Line; right?: Line; kind: '新增' | '删除' | '修改' | '相同'; group?: number }
 
 function lines(text: string) {
@@ -12,12 +13,30 @@ function lines(text: string) {
   return values
 }
 
+function lineParts(text: string, key: string, parts: Change[], mark: 'added' | 'removed'): Part[] {
+  if (text === key) return parts.map(part => ({ value: part.value, changed: part[mark] }))
+  // diffChars counts Unicode code points. Ignored whitespace stays in the
+  // source but consumes no position in the normalized diff.
+  const flags = parts.flatMap(part => Array<boolean>(part.count).fill(part[mark]))
+  const result: Part[] = []
+  let index = 0
+  for (const value of text) {
+    const changed = !/\s/u.test(value) && flags[index++]
+    const last = result.at(-1)
+    if (last?.changed === changed) last.value += value
+    else result.push({ value, changed })
+  }
+  return result
+}
+
 export function compareText({ left, right, ignoreSpaces }: TextComparison) {
   const before = lines(left)
   const after = lines(right)
   // Compare normalized keys only. Rendering and copying always use the source.
   const keys = (values: string[]) => ignoreSpaces ? values.map(value => value.replace(/\s+/gu, '')) : values
-  const changes = diffArrays(keys(before), keys(after), { timeout: 1800, maxEditLength: 6000 })
+  const beforeKeys = keys(before)
+  const afterKeys = keys(after)
+  const changes = diffArrays(beforeKeys, afterKeys, { timeout: 1800, maxEditLength: 6000 })
   if (!changes) throw new Error('两份文本的差异过多，请分段对比')
   const rows: TextRow[] = []
   const groups: number[] = []
@@ -53,10 +72,12 @@ export function compareText({ left, right, ignoreSpaces }: TextComparison) {
         const size = left.text.length + right.text.length
         if (size <= Math.min(2048, charBudget)) {
           charBudget -= size
-          const parts = diffChars(left.text, right.text, { maxEditLength: 120 })
+          const leftKey = beforeKeys[left.number - 1]
+          const rightKey = afterKeys[right.number - 1]
+          const parts = diffChars(leftKey, rightKey, { maxEditLength: 120 })
           if (parts) {
-            left.parts = parts.filter(p => !p.added).map(p => ({ value: p.value, changed: p.removed }))
-            right.parts = parts.filter(p => !p.removed).map(p => ({ value: p.value, changed: p.added }))
+            left.parts = lineParts(left.text, leftKey, parts.filter(p => !p.added), 'removed')
+            right.parts = lineParts(right.text, rightKey, parts.filter(p => !p.removed), 'added')
           }
         }
       }

@@ -45,7 +45,8 @@ try {
   await page.locator('.quick-brand').getByText('Fxxkkit', { exact: true }).waitFor()
   await button('圣诞帽').click({ button: 'right' })
   await button('不挂').click()
-  await button('开启挂饰').click()
+  await button('更多功能').click()
+  await page.getByRole('menuitem', { name: '开启挂饰' }).click()
   await button('红灯笼').click()
   await button('红灯笼').waitFor()
   for (const [text, action, expected] of [

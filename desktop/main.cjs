@@ -199,18 +199,18 @@ function showWindow() {
   return win
 }
 
-function openFile() {
+function dispatchMenuAction(action) {
   const contents = showWindow().webContents
-  // Preserve a user gesture for the existing file chooser, without reading files in Node.
-  const choose = () => {
+  const dispatch = () => {
     if (isAppWindow(contents)) {
+      // Only the file chooser needs a user gesture.
       contents
-        .executeJavaScript('window.dispatchEvent(new Event("fxxkkit-open-file"))', true)
+        .executeJavaScript(`window.dispatchEvent(new Event(${JSON.stringify(action)}))`, action === 'fxxkkit-open-file')
         .catch(() => {})
     }
   }
-  if (contents.isLoadingMainFrame()) contents.once('did-finish-load', choose)
-  else choose()
+  if (contents.isLoadingMainFrame()) contents.once('did-finish-load', dispatch)
+  else dispatch()
 }
 
 // Menu commands can run while the source is unfocused (for example after
@@ -229,11 +229,12 @@ function editHistory(redo) {
 }
 
 function installMenu() {
+  const about = { id: 'about', label: '关于 Fxxkkit', click: () => dispatchMenuAction('fxxkkit-about') }
   const menu = [
     {
       label: '文件',
       submenu: [
-        { id: 'open-file', label: '打开文件…', accelerator: 'CmdOrCtrl+O', click: openFile },
+        { id: 'open-file', label: '打开文件…', accelerator: 'CmdOrCtrl+O', click: () => dispatchMenuAction('fxxkkit-open-file') },
         { type: 'separator' },
         { label: '关闭应用窗口', role: 'close', accelerator: mac ? 'Cmd+Shift+W' : 'Alt+F4' },
       ],
@@ -264,7 +265,7 @@ function installMenu() {
     menu.unshift({
       label: 'Fxxkkit',
       submenu: [
-        { label: '关于 Fxxkkit', role: 'about' },
+        about,
         { type: 'separator' },
         { label: '隐藏 Fxxkkit', role: 'hide' },
         { label: '隐藏其他应用', role: 'hideOthers' },
@@ -273,6 +274,7 @@ function installMenu() {
         { label: '退出 Fxxkkit', role: 'quit' },
       ],
     })
+  else menu.push({ label: '帮助', submenu: [about] })
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu))
 }
 

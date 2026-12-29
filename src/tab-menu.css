@@ -1,3 +1,9 @@
+
+.tab-menu hr {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
 .tab-menu {
   position: fixed;
   z-index: 60;
